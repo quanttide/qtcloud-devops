@@ -113,7 +113,7 @@ fn execute_plan(
     );
 
     // 6. Git tag + push + GitHub Release
-    execute_release(&plan.version, repo_path, registry)?;
+    execute_release(&plan.version, repo_path, &plan.scope_dir, registry)?;
 
     Ok(())
 }
@@ -211,9 +211,22 @@ fn git_commit_all(plan: &ReleasePlan, repo_path: &Path, anything_changed: bool) 
     println!("✓ Git 提交: {}", msg);
 }
 
+/// Release 正文取哪份 CHANGELOG：scope 自己的优先，没有才回退到仓根。
+///
+/// scope 与仓根同目录（`(root)`）时两份路径相同。
+fn changelog_for_notes(repo_path: &Path, scope_dir: &Path) -> PathBuf {
+    let scoped = scope_dir.join("CHANGELOG.md");
+    if scoped.exists() {
+        scoped
+    } else {
+        repo_path.join("CHANGELOG.md")
+    }
+}
+
 fn execute_release(
     version: &str,
     repo_path: &Path,
+    scope_dir: &Path,
     registry: Option<PublishTarget>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if !super::create_tag(version, repo_path) {
@@ -225,7 +238,7 @@ fn execute_release(
     }
     println!("✓ 标签 {} 已创建并推送", version);
 
-    let changelog_path = repo_path.join("CHANGELOG.md");
+    let changelog_path = changelog_for_notes(repo_path, scope_dir);
     let notes = super::extract_notes(version, &changelog_path);
     if let Some(repo) = super::get_remote_repo(repo_path) {
         if !super::create_release(version, notes.as_deref().unwrap_or(""), &repo) {
@@ -410,5 +423,37 @@ mod tests {
             lockfile_needs_update: false,
         };
         assert!(!maybe_update_lockfile(&plan));
+    }
+
+    #[test]
+    fn test_changelog_for_notes_prefers_scope() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let scope = root.join("src/lite");
+        std::fs::create_dir_all(&scope).unwrap();
+        std::fs::write(root.join("CHANGELOG.md"), "## [1.0.0]\n\nroot\n").unwrap();
+        std::fs::write(scope.join("CHANGELOG.md"), "## [1.0.0]\n\nscope\n").unwrap();
+        assert_eq!(
+            changelog_for_notes(root, &scope),
+            scope.join("CHANGELOG.md")
+        );
+    }
+
+    #[test]
+    fn test_changelog_for_notes_falls_back_to_root() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let scope = root.join("src/lite");
+        std::fs::create_dir_all(&scope).unwrap();
+        std::fs::write(root.join("CHANGELOG.md"), "## [1.0.0]\n\nroot\n").unwrap();
+        assert_eq!(changelog_for_notes(root, &scope), root.join("CHANGELOG.md"));
+    }
+
+    #[test]
+    fn test_changelog_for_notes_root_scope_is_root() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        std::fs::write(root.join("CHANGELOG.md"), "## [1.0.0]\n\nroot\n").unwrap();
+        assert_eq!(changelog_for_notes(root, root), root.join("CHANGELOG.md"));
     }
 }
