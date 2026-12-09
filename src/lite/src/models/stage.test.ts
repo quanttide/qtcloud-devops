@@ -31,6 +31,22 @@ describe('八阶段规则契约', () => {
     }
   })
 
+  it('部署是两个交付目标：官网直上、平台提审，各带准入', () => {
+    const deploy = getStage('deploy')
+    expect(deploy?.targets?.map((target) => target.name)).toEqual(['官网', '平台包'])
+    for (const target of deploy!.targets!) {
+      expect(target.how.length, `${target.name} 缺怎么上线`).toBeGreaterThan(8)
+      expect(target.gate.length, `${target.name} 缺准入`).toBeGreaterThan(8)
+    }
+  })
+
+  it('单出口的阶段不填交付目标，不提前抽象', () => {
+    const others = STAGES.filter((stage) => stage.key !== 'deploy')
+    for (const stage of others) {
+      expect(stage.targets, `${stage.name} 不该有交付目标`).toBeUndefined()
+    }
+  })
+
   it('规则一句话不写具体仓名，例证才写', () => {
     for (const stage of STAGES) {
       expect(stage.rule, `${stage.name} 的规则里出现了仓名`).not.toMatch(/qtgame|index\.html/)

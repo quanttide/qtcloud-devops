@@ -41,6 +41,27 @@ function Stage() {
         </ul>
       </section>
 
+      {stage.targets ? (
+        <section className="stageBlock">
+          <h3 className="stageLabel">交付目标（各走各的门）</h3>
+          <ul className="targetList">
+            {stage.targets.map((target) => (
+              <li key={target.name} className="target">
+                <p className="targetName">{target.name}</p>
+                <p className="targetLine">
+                  <span className="targetTag">怎么上线</span>
+                  {target.how}
+                </p>
+                <p className="targetLine">
+                  <span className="targetTag">准入</span>
+                  {target.gate}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       <section className="stageBlock">
         <h3 className="stageLabel">怎么算做完</h3>
         <p className="stageText">{stage.gate}</p>

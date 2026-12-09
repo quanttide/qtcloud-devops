@@ -35,6 +35,13 @@ describe('外壳与页签冒烟', () => {
     expect(screen.getByText(/第 1 \/ 8 步/)).toBeInTheDocument()
   })
 
+  it('部署详情页把两个交付目标都列出来', () => {
+    window.history.pushState({}, '', '/stages/deploy')
+    const { container } = render(<App />)
+    const names = Array.from(container.querySelectorAll('.targetName')).map((node) => node.textContent)
+    expect(names).toEqual(['官网', '平台包'])
+  })
+
   it('阶段详情页也把「流程」页签标为当前页', () => {
     window.history.pushState({}, '', '/stages/test')
     const { container } = render(<App />)
