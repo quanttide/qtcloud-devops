@@ -1,16 +1,18 @@
 # 部署 lite（量潮 DevOps 轻端）：推送 lite/* tag 时构建 Vite 静态站，
 # 上传 OSS 桶 qtcloud-devops-lite 并刷新 CDN。
 #
-# 链路（对齐仓族其他 app 的 deploy-lite.yml）：
+# 链路（对齐 qtcloud-code / qtcloud-execute 的 deploy-lite.yml）：
 #   lite/* tag → Actions（npm ci + npm test + vite build，ossutil cp）→ OSS 桶（静态网站托管）
 #   → CDN（lite.devops.cloud.quanttide.com）→ 用户浏览器
 #
 # 不接手动触发、不认分支推送：能发出去的内容必须对应一个 tag。
 #
-# 前置条件（尚未就绪，首发前要建好）：
-#   - OSS 桶 qtcloud-devops-lite：静态网站托管，默认首页 index.html、错误页 404.html
-#   - CDN 域名 lite.devops.cloud.quanttide.com：源站回该桶，配 https_force 与未知路径回 index.html
-#   - 泛域名证书与 DNS CNAME
+# 前置（2026-12-09 首版 alpha 已建好，IaC 见 manifests/terraform/lite.tf）：
+#   - OSS 桶 qtcloud-devops-lite：public-read + 静态网站托管，index_document 与
+#     error_document 都是 index.html（未知路径回单页，/stages/<key> 直开也能渲染）
+#   - CDN 域名 lite.devops.cloud.quanttide.com：源站回该桶，https_force 已开
+#   - 证书：acme.sh 单域名（四层子域泛域名不覆盖），续期脚本自动重绑 CDN
+#   - DNS：quanttide.com 下 lite.devops.cloud CNAME → CDN
 #
 # 所需 GitHub secrets（org / repo 级）：
 #   - ALIYUN_ACCESS_KEY_ID / ALIYUN_ACCESS_KEY_SECRET：RAM 用户 AccessKey（OSS 上传 + CDN 刷新）
@@ -66,16 +68,15 @@ jobs:
         working-directory: src/lite
         run: |
           ossutil cp dist/ oss://${{ env.OSS_BUCKET }}/ -r -f \
-            --exclude "index.html" --exclude "404.html" \
+            --exclude "index.html" \
             --meta "Cache-Control:public,max-age=31536000"
 
-      # 入口与单页回退：/stages/<key> 深链要能落到 index.html，404.html 由 index.html 复制
-      - name: Upload entry files
+      # 入口 no-cache：固定名没有哈希指纹，缓存住就会发版后拿到旧文件
+      # 深链（/stages/<key>）由桶的静态托管 error_document=index.html 兜住，不需要额外产物
+      - name: Upload entry file
         working-directory: src/lite
         run: |
-          cp dist/index.html dist/404.html
           ossutil cp dist/index.html oss://${{ env.OSS_BUCKET }}/index.html -f --meta "Cache-Control:no-cache"
-          ossutil cp dist/404.html oss://${{ env.OSS_BUCKET }}/404.html -f --meta "Cache-Control:no-cache"
 
       - name: Refresh CDN
         run: |

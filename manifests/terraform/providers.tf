@@ -1,0 +1,6 @@
+# 阿里云凭证通过环境变量注入（不在代码中写死）：
+#   export ALICLOUD_ACCESS_KEY=...
+#   export ALICLOUD_SECRET_KEY=...
+provider "alicloud" {
+  region = var.region
+}

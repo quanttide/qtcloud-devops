@@ -56,6 +56,9 @@ npm test
 
 ## 部署
 
-链路：推送 `lite/*` tag → GitHub Actions（`npm test` + `npm run build`）→ OSS 桶 `qtcloud-devops-lite` → CDN `lite.devops.cloud.quanttide.com`。见 `.github/workflows/deploy-lite.yml`（`lite/**` tag 触发，不接手动触发）。
+链路：推送 `lite/*` tag → GitHub Actions（`npm test` + `npm run build`）→ OSS 桶 `qtcloud-devops-lite`（public-read + 静态托管）→ CDN `lite.devops.cloud.quanttide.com`。见 `.github/workflows/deploy-lite.yml`（`lite/**` tag 触发，不接手动触发）。
 
-基础设施（OSS 桶 + CDN + 证书 + DNS）尚未建，`lite.tf` 也未落位；首发前要先建好，再切 `lite/<版本>` tag。
+- 线上：<https://lite.devops.cloud.quanttide.com/>（`https_force` 已开，http 301 到 https）
+- 基础设施：`manifests/terraform/lite.tf`（桶 / CDN / https_force / DNS；远程状态 `qtcloud-devops/terraform.tfstate`）
+- 证书：四层子域泛域名不覆盖，acme.sh 单域名证书，续期脚本 `~/.acme.sh/deploy-cdn-cert-devops-cloud-lite.sh` 自动重绑 CDN
+- 深链：桶的静态托管 `error_document` 指向 `index.html`，`/stages/<key>` 直开也能渲染（HTTP 状态仍是 404）
