@@ -219,7 +219,16 @@ export default function Flow() {
           群反馈
         </text>
 
-        {/* 人在这一处过手：有审核的那条通道 */}
+        {placed.map((box, index) => (
+          <Station
+            key={box.code}
+            box={box}
+            lit={phase > index}
+            onOpen={box.key ? () => navigate(stagePath(instance.key, box.key!)) : undefined}
+          />
+        ))}
+
+        {/* 人在这一处过手：有审核的那条通道；画在卡片之后，才不会被盖住 */}
         {placed
           .filter((box) => box.lane && /人工|提审/.test(box.sub + (box.gates ?? []).join('')))
           .slice(-1)
@@ -232,15 +241,6 @@ export default function Flow() {
               <path d="M0 0 l0 20 l5 -4 l4 8 l4 -2 l-4 -8 l6 0 z" />
             </g>
           ))}
-
-        {placed.map((box, index) => (
-          <Station
-            key={box.code}
-            box={box}
-            lit={phase > index}
-            onOpen={box.key ? () => navigate(stagePath(instance.key, box.key!)) : undefined}
-          />
-        ))}
       </svg>
     </main>
   )

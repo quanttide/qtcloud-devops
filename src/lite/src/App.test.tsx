@@ -68,6 +68,18 @@ describe('管线图', () => {
     expect(container.querySelector('.qglyph')?.textContent).toBe('?')
   })
 
+  it('人工审核那条通道上有光标，且画在卡片之后', () => {
+    at('/p/product')
+    const { container } = render(<App />)
+    const cursor = container.querySelector('.cursor')
+    expect(cursor).not.toBeNull()
+    const stations = container.querySelectorAll('.station')
+    const lastStation = stations[stations.length - 1]
+    const follows =
+      lastStation.compareDocumentPosition(cursor!) & Node.DOCUMENT_POSITION_FOLLOWING
+    expect(follows, '光标要画在卡片之后，否则被盖住').toBeTruthy()
+  })
+
   it('图上不写说明：没有图例与主张句', () => {
     at('/p/game')
     const { container } = render(<App />)
