@@ -1,10 +1,10 @@
 :root {
-  --ink: #1f2937;
-  --ink-soft: #6b7280;
-  --accent: #4f46e5;
-  --line: rgba(31, 41, 55, 0.14);
-  --card: #fff;
-  --bg: #f3f4f6;
+  --ink: #20272a;
+  --ink-soft: #8a8375;
+  --accent: #b39a63;
+  --line: #ded8c9;
+  --card: #fbfaf6;
+  --bg: #f7f8f3;
   font-family:
     Inter, "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   font-synthesis: none;

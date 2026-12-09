@@ -14,38 +14,43 @@ describe('外壳与页签冒烟', () => {
     expect(screen.getByRole('link', { name: /本仓/ })).toBeInTheDocument()
   })
 
-  it('管线上八步齐全，每步只上一句规则短语', () => {
+  it('图上八步齐全，每步一个站，名与规则都在', () => {
     window.history.pushState({}, '', '/')
     const { container } = render(<App />)
-    expect(container.querySelectorAll('.pipeStep')).toHaveLength(STAGES.length)
-    const rules = Array.from(container.querySelectorAll('.pipeRule')).map((node) => node.textContent)
-    expect(rules).toEqual(STAGES.map((stage) => stage.rule))
+    expect(container.querySelectorAll('.station:not(.lane)')).toHaveLength(STAGES.length)
+    const names = Array.from(container.querySelectorAll('.station:not(.lane) .name')).map(
+      (node) => node.textContent,
+    )
+    expect(names).toEqual(STAGES.map((stage) => stage.name))
   })
 
-  it('部署在轴上分叉成两条通道', () => {
+  it('部署分出两条通道：官网与平台包', () => {
     window.history.pushState({}, '', '/')
     const { container } = render(<App />)
-    expect(container.querySelectorAll('.pipeLanes')).toHaveLength(1)
-    const lanes = Array.from(container.querySelectorAll('.laneName')).map((node) => node.textContent)
+    expect(container.querySelectorAll('.station.lane')).toHaveLength(2)
+    const lanes = Array.from(container.querySelectorAll('.station.lane .name')).map(
+      (node) => node.textContent,
+    )
     expect(lanes).toEqual(['官网', '平台包'])
   })
 
-  it('监控一格是空的：虚线框', () => {
+  it('监控一格是虚线卡 + 问号', () => {
     window.history.pushState({}, '', '/')
     const { container } = render(<App />)
-    expect(container.querySelectorAll('.pipeStep--hollow')).toHaveLength(1)
+    expect(container.querySelectorAll('.station.ghost')).toHaveLength(1)
+    expect(container.querySelector('.qglyph')?.textContent).toBe('?')
   })
 
-  it('末端一条回流到第一步', () => {
+  it('人在一处过手：光标只出现在平台包那一格', () => {
     window.history.pushState({}, '', '/')
-    render(<App />)
-    expect(screen.getByText('⑧ → ① 群里的反馈就是信号')).toBeInTheDocument()
+    const { container } = render(<App />)
+    expect(container.querySelectorAll('.cursor')).toHaveLength(1)
   })
 
   it('点节点进阶段详情：规则短语 + 形状 + 两行元信息', () => {
     window.history.pushState({}, '', '/')
     const { container: page } = render(<App />)
-    fireEvent.click(page.querySelectorAll('.pipeNode')[0])
+    fireEvent.click(page.querySelectorAll('.station')[0])
     expect(window.location.pathname).toBe('/stages/plan')
     expect(screen.getAllByText(STAGES[0].rule).length).toBeGreaterThan(0)
     expect(screen.getByText('1 / 8')).toBeInTheDocument()

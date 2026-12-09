@@ -16,9 +16,9 @@ function Repo() {
         <dt>是谁</dt>
         <dd>量潮 DevOps 的轻端：手机上看八阶段规则，只看不写。写入在命令行与工作台。</dd>
         <dt>数据</dt>
-        <dd>规则在 src/models/stage.ts，版本线在 src/models/release.ts，改数据不动页面。</dd>
+        <dd>八条规则在 src/models/stage.ts，改数据不动页面；图是 pages/Flow.tsx。</dd>
         <dt>上线</dt>
-        <dd>没上。桶与 CDN 域名未建，deploy-lite.yml 只认 lite/* tag。</dd>
+        <dd>lite.devops.cloud.quanttide.com，推 lite/* tag 由 CI 发；图与配色照 product.cloud 的发布图。</dd>
       </dl>
 
       <div className="formBlock">

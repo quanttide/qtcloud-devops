@@ -74,6 +74,9 @@
 .liteSectionTitle {
   padding: 0.9rem 0 0.2rem;
   font-size: 1.3rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--ink);
 }
 
 .liteHint {
@@ -83,192 +86,7 @@
   line-height: 1.6;
 }
 
-/* 管线：一根主轴串八步，箭头在轴上行进；部署在轴上分叉成两条通道 */
-.pipe {
-  list-style: none;
-  margin: 1.1rem 0 0;
-  padding: 0;
-  position: relative;
-}
-
-.pipeStep {
-  position: relative;
-  padding-left: 2.1rem;
-  padding-bottom: 1.15rem;
-}
-
-/* 主轴：从第一步的圆点到最后一步的圆点 */
-.pipeStep::before {
-  content: '';
-  position: absolute;
-  left: 0.66rem;
-  top: 1.15rem;
-  bottom: -0.15rem;
-  width: 2px;
-  background: var(--line);
-}
-
-.pipeStep:last-child::before {
-  display: none;
-}
-
-/* 轴上的箭头 */
-.pipeStep + .pipeStep::after {
-  content: '▼';
-  position: absolute;
-  left: 0.42rem;
-  top: -0.55rem;
-  color: var(--ink-soft);
-  font-size: 0.6rem;
-  line-height: 1;
-}
-
-.pipeNo {
-  position: absolute;
-  left: 0;
-  top: 0.1rem;
-  width: 1.4rem;
-  height: 1.4rem;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--accent);
-  color: #fff;
-  font-size: 0.72rem;
-  font-weight: 600;
-}
-
-/* 名与规则同一行：名左对齐定宽，规则跟在后面，读起来是一张表 */
-.pipeNode {
-  display: flex;
-  align-items: baseline;
-  gap: 0.7rem;
-  padding: 0.3rem 0.6rem;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 9px;
-}
-
-.pipeName {
-  flex: none;
-  width: 2.6rem;
-  font-size: 0.95rem;
-  font-weight: 600;
-}
-
-.pipeRule {
-  font-size: 0.86rem;
-  color: var(--ink);
-}
-
-/* 空着的阶段：虚线框、空心序号 */
-.pipeStep--hollow .pipeNode {
-  border-style: dashed;
-}
-
-.pipeStep--hollow .pipeNo {
-  background: var(--bg);
-  color: var(--ink-soft);
-  border: 1px dashed var(--ink-soft);
-}
-
-/* 分叉：两条通道并排，各带生效节奏与准入 */
-.pipeLanes {
-  list-style: none;
-  margin: 0.55rem 0 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.4rem;
-  position: relative;
-}
-
-/* 分叉：从节点底边拉一条横线，两条通道各接一根竖线下来 */
-.pipeLanes::before {
-  content: '';
-  position: absolute;
-  left: 12%;
-  right: 12%;
-  top: -0.35rem;
-  height: 1px;
-  background: var(--line);
-}
-
-.pipeLane {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  padding: 0.4rem 0.5rem;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-left: 2px solid var(--accent);
-  border-radius: 8px;
-}
-
-/* 通道与横线之间的竖线 */
-.pipeLane::before {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: -0.35rem;
-  width: 1px;
-  height: 0.35rem;
-  background: var(--line);
-}
-
-.laneName {
-  font-size: 0.86rem;
-  font-weight: 600;
-}
-
-.laneLag {
-  font-size: 0.72rem;
-  color: var(--accent);
-}
-
-.laneGate {
-  font-size: 0.72rem;
-  line-height: 1.45;
-  color: var(--ink-soft);
-}
-
-/* 回流：⑧ → ① */
-.pipeLoop {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  margin-left: 0;
-  padding: 0.45rem 0.6rem;
-  border: 1px dashed var(--line);
-  border-radius: 9px;
-  position: relative;
-}
-
-.pipeLoop::before {
-  content: '↑';
-  position: absolute;
-  left: 0.5rem;
-  bottom: 100%;
-  margin-bottom: 0.15rem;
-  color: var(--ink-soft);
-  font-size: 0.7rem;
-}
-
-.pipeNo--loop {
-  position: static;
-  background: none;
-  border: 1px solid var(--line);
-  color: var(--ink-soft);
-}
-
-.pipeLoopText {
-  font-size: 0.82rem;
-  color: var(--ink-soft);
-}
-
-/* 阶段详情 */
+/* 阶段详情：纸面卡与金色小标题，同 publish 图一套色 */
 .stageEn {
   margin-left: 0.45rem;
   font-size: 0.78rem;
@@ -285,9 +103,10 @@
 
 .stageRule {
   margin: 0.5rem 0 0;
-  font-size: 1rem;
-  font-weight: 600;
-  line-height: 1.5;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.4;
 }
 
 /* 规则的三种形状 */
@@ -301,8 +120,10 @@
 
 .formTitle {
   margin: 0 0 0.5rem;
-  font-size: 0.78rem;
-  color: var(--ink-soft);
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--accent);
 }
 
 .formTableWrap {
