@@ -5,7 +5,7 @@ import App from './App'
 import { STAGES } from './models/stage'
 import { RELEASES, latestVersion } from './models/release'
 
-// 外壳冒烟：三页签、流程图节点、点进详情、三页都渲染、未知路由回流程页
+// 外壳冒烟：三页签、流程图规则、点进详情、三页都渲染、未知路由回流程页
 describe('外壳与页签冒烟', () => {
   it('渲染品牌与三页签', () => {
     window.history.pushState({}, '', '/')
@@ -16,26 +16,22 @@ describe('外壳与页签冒烟', () => {
     expect(screen.getByRole('link', { name: /本仓/ })).toBeInTheDocument()
   })
 
-  it('流程图节点数与阶段数据一致，每步都一句话实况', () => {
+  it('流程图节点数与阶段数据一致，每步只上一句规则', () => {
     window.history.pushState({}, '', '/')
     const { container } = render(<App />)
     expect(container.querySelectorAll('.flowStep')).toHaveLength(STAGES.length)
-    expect(screen.getAllByText(/qtgame-onet/).length).toBeGreaterThan(0)
+    const rules = Array.from(container.querySelectorAll('.flowRule')).map((node) => node.textContent)
+    expect(rules).toEqual(STAGES.map((stage) => stage.rule))
   })
 
-  it('详情页把缺口直说', () => {
-    window.history.pushState({}, '', '/stages/deploy')
-    render(<App />)
-    expect(screen.getByText('还空着')).toBeInTheDocument()
-    expect(screen.getByText(STAGES[5].gap!)).toBeInTheDocument()
-  })
-
-  it('点流程图节点进阶段详情', () => {
+  it('点流程图节点进阶段详情，规则与判据都在', () => {
     window.history.pushState({}, '', '/')
     render(<App />)
     fireEvent.click(screen.getByRole('link', { name: new RegExp(STAGES[0].name) }))
     expect(window.location.pathname).toBe('/stages/plan')
-    expect(screen.getByText(STAGES[0].onet)).toBeInTheDocument()
+    expect(screen.getByText(STAGES[0].acts[0])).toBeInTheDocument()
+    expect(screen.getByText(STAGES[0].gate)).toBeInTheDocument()
+    expect(screen.getByText(STAGES[0].evidence)).toBeInTheDocument()
     expect(screen.getByText(/第 1 \/ 8 步/)).toBeInTheDocument()
   })
 

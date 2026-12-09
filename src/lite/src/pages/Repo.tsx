@@ -12,14 +12,14 @@ function Repo() {
     <main>
       <h2 className="liteSectionTitle">这个端是什么</h2>
       <p className="liteHint">
-        量潮 DevOps 的轻端入口：手机上一屏一屏看八阶段，只看不写。写入仍然在 qtcloud-devops 的命令行与工作台里做。
+        量潮 DevOps 的轻端入口：手机上一屏一屏看八阶段规则，只看不写。写入仍然在 qtcloud-devops 的命令行与工作台里做。
       </p>
 
       <section className="stageBlock">
         <h3 className="stageLabel">内容从哪来</h3>
         <p className="stageText">
-          一道真题，不是教程：八个阶段的实况全部取自 qtgame-onet 那个仓的 README、CHANGELOG 与 workflow。改那一版的
-          事实，就改这里的数据文件（<code>src/models/</code>），页面不动。
+          规则是从 qtgame-onet 六版实践里读出来的，不是通用教程：每条规则挂一句例证，取自那个仓的 README、CHANGELOG
+          与 workflow。改规则或换例证，只改数据文件（<code>src/models/</code>），页面不动。
         </p>
       </section>
 

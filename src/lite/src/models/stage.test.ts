@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { STAGES, getStage, stageIndex } from './stage'
 
-// 契约：八阶段与 handbook 口径同名同序；每步都挂着一句实况；取不到不乱返回
-describe('八阶段契约', () => {
+// 契约：八阶段与 handbook 口径同名同序；每步都写成规则（一句话 + 条目 + 产物 + 判据 + 例证）
+describe('八阶段规则契约', () => {
   it('八步，顺序与 handbook 一致', () => {
     expect(STAGES.map((stage) => stage.name)).toEqual([
       '规划',
@@ -21,12 +21,19 @@ describe('八阶段契约', () => {
     expect(new Set(STAGES.map((stage) => stage.en)).size).toBe(STAGES.length)
   })
 
-  it('每步都有实况、产物与工具，缺一不可', () => {
+  it('每步都有一句话规则、规则条目、产物与判据', () => {
     for (const stage of STAGES) {
-      expect(stage.oneLine.length, `${stage.name} 缺一行实况`).toBeGreaterThan(0)
-      expect(stage.onet.length, `${stage.name} 缺实况正文`).toBeGreaterThan(30)
+      expect(stage.rule.length, `${stage.name} 缺一句话规则`).toBeGreaterThan(8)
+      expect(stage.acts.length, `${stage.name} 规则条目太少`).toBeGreaterThanOrEqual(3)
       expect(stage.outputs.length, `${stage.name} 缺产物`).toBeGreaterThan(0)
-      expect(stage.tools.length, `${stage.name} 缺工具`).toBeGreaterThan(0)
+      expect(stage.gate.length, `${stage.name} 缺判据`).toBeGreaterThan(8)
+      expect(stage.evidence.length, `${stage.name} 缺例证`).toBeGreaterThan(8)
+    }
+  })
+
+  it('规则一句话不写具体仓名，例证才写', () => {
+    for (const stage of STAGES) {
+      expect(stage.rule, `${stage.name} 的规则里出现了仓名`).not.toMatch(/qtgame|index\.html/)
     }
   })
 

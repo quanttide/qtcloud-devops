@@ -2,13 +2,13 @@ import { Link } from 'react-router-dom'
 import { STAGES } from '../models/stage'
 import { stagePath } from '../routes'
 
-// 流程图：八阶段一路往下，点一步看那一步的实况
+// 流程图：八阶段的规则一路往下，点一步看那一步的规则怎么落地
 function Flow() {
   return (
     <main>
-      <h2 className="liteSectionTitle">八阶段</h2>
+      <h2 className="liteSectionTitle">八阶段规则</h2>
       <p className="liteHint">
-        一道真题走查：qtgame-onet 从规划走到监控，每一步做了什么、留下什么、哪里还空着。点一步看细节。
+        一条阶段一条规则：这一步做什么、留下什么、怎么算做完。点开看规则条目与判据，例证取自 qtgame-onet 走过的六版。
       </p>
 
       <ol className="flow">
@@ -21,8 +21,7 @@ function Flow() {
                   {stage.name}
                   <span className="flowEn">{stage.en}</span>
                 </span>
-                <span className="flowGist">{stage.gist}</span>
-                <span className="flowOnet">{stage.oneLine}</span>
+                <span className="flowRule">{stage.rule}</span>
               </span>
             </Link>
           </li>
@@ -30,7 +29,7 @@ function Flow() {
       </ol>
 
       <p className="flowLoop">
-        监控里的一条反馈（群里「第三关过不去」）就回到第 1 步。这条回流是人把话带回去的，不是指标自动触发。
+        最后一步回到第一步：群里的一条反馈就是监控信号，收进下一版清单——这一步是人做的，不是指标自动触发。
       </p>
     </main>
   )

@@ -162,15 +162,9 @@
   letter-spacing: 0.04em;
 }
 
-.flowGist {
-  font-size: 0.9rem;
+.flowRule {
+  font-size: 0.92rem;
   line-height: 1.5;
-}
-
-.flowOnet {
-  font-size: 0.82rem;
-  line-height: 1.5;
-  color: var(--ink-soft);
 }
 
 .flowLoop {
@@ -198,8 +192,17 @@
   border-radius: 12px;
 }
 
-.stageBlock--gap {
+.stageBlock--evidence {
+  background: none;
   border-style: dashed;
+}
+
+/* 规则那一句话：比正文重一档，与流程图节点同一句 */
+.stageRule {
+  margin: 0.5rem 0 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.5;
 }
 
 .stageLabel {
