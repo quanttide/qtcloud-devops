@@ -17,27 +17,6 @@ const ICONS: Record<TabIcon, ReactNode> = {
       />
     </svg>
   ),
-  cases: (
-    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-      <rect
-        x="5"
-        y="4.5"
-        width="14"
-        height="16"
-        rx="2"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.7"
-      />
-      <path
-        d="M8.5 9.5h7M8.5 13.5h7M8.5 17h4"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-      />
-    </svg>
-  ),
   repo: (
     <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
       <path

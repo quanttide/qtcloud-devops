@@ -3,7 +3,6 @@ import AppBar from './components/AppBar'
 import TabBar from './components/TabBar'
 import Flow from './pages/Flow'
 import Stage from './pages/Stage'
-import Cases from './pages/Cases'
 import Repo from './pages/Repo'
 import { ROUTE_PATHS } from './routes'
 import './App.css'
@@ -14,7 +13,6 @@ export function AppRoutes() {
     <Routes>
       <Route path={ROUTE_PATHS.flow} element={<Flow />} />
       <Route path={ROUTE_PATHS.stage} element={<Stage />} />
-      <Route path={ROUTE_PATHS.cases} element={<Cases />} />
       <Route path={ROUTE_PATHS.repo} element={<Repo />} />
       <Route path="*" element={<Navigate to={ROUTE_PATHS.flow} replace />} />
     </Routes>

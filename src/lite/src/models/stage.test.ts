@@ -16,9 +16,22 @@ describe('八阶段规则契约', () => {
     ])
   })
 
-  it('每步一句话规则都短：不超过 40 字', () => {
+  it('规则是图上的短语：不超过 14 字', () => {
     for (const stage of STAGES) {
-      expect(stage.rule.length, `${stage.name} 的规则太长，成了废话`).toBeLessThanOrEqual(40)
+      expect(stage.rule.length, `${stage.name} 的规则太长，图上放不下`).toBeLessThanOrEqual(14)
+      expect(stage.rule, `${stage.name} 的规则带句号，像句子`).not.toMatch(/。/)
+    }
+  })
+
+  it('只有部署有分叉，两条通道各带节奏与准入', () => {
+    const deploy = getStage('deploy')
+    expect(deploy?.lanes?.map((lane) => lane.name)).toEqual(['官网', '平台包'])
+    for (const lane of deploy!.lanes!) {
+      expect(lane.lag.length, `${lane.name} 缺生效节奏`).toBeGreaterThan(0)
+      expect(lane.gate.length, `${lane.name} 缺准入`).toBeGreaterThan(4)
+    }
+    for (const stage of STAGES.filter((item) => item.key !== 'deploy')) {
+      expect(stage.lanes, `${stage.name} 不该分叉`).toBeUndefined()
     }
   })
 
@@ -62,7 +75,7 @@ describe('八阶段规则契约', () => {
     ])
   })
 
-  it('一句话规则里不出现仓名与文件名，那些只进形状与例证', () => {
+  it('规则短语里不出现仓名与文件名，那些只进形状', () => {
     for (const stage of STAGES) {
       expect(stage.rule, `${stage.name} 的规则里混进了实现细节`).not.toMatch(
         /qtgame|index\.html|CDN|bucket|oss/i,
@@ -70,12 +83,17 @@ describe('八阶段规则契约', () => {
     }
   })
 
-  it('每步都有产物、判据与例证，且判据不超过一句话', () => {
+  it('每步都有产物与判据，判据是一句话不带句号', () => {
     for (const stage of STAGES) {
       expect(stage.outputs.length).toBeGreaterThan(0)
       expect(stage.gate.length).toBeGreaterThan(4)
       expect(stage.gate).not.toMatch(/。/)
-      expect(stage.evidence.length).toBeGreaterThan(4)
+    }
+  })
+
+  it('页面不再承载实况：没有例证字段', () => {
+    for (const stage of STAGES) {
+      expect(Object.keys(stage)).not.toContain('evidence')
     }
   })
 

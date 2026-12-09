@@ -53,7 +53,7 @@ function FormView({ form }: { form: Form }) {
   )
 }
 
-// 阶段详情：一句话规则 + 形状 + 产物 / 判据 / 例证三行
+// 阶段详情：规则短语 + 形状；产物与判据各一行
 function Stage() {
   const { key } = useParams()
   const stage = key ? getStage(key) : undefined
@@ -70,7 +70,7 @@ function Stage() {
       </p>
       <h2 className="liteSectionTitle">
         {stage.name}
-        <span className="flowEn">{stage.en}</span>
+        <span className="stageEn">{stage.en}</span>
       </h2>
       <p className="stageRule">{stage.rule}</p>
 
@@ -83,8 +83,6 @@ function Stage() {
         <dd>{stage.outputs.join(' · ')}</dd>
         <dt>判据</dt>
         <dd>{stage.gate}</dd>
-        <dt>例证</dt>
-        <dd>{stage.evidence}</dd>
       </dl>
 
       <nav className="stageNav" aria-label="相邻阶段">

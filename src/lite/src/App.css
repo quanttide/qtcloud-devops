@@ -83,106 +83,200 @@
   line-height: 1.6;
 }
 
-/* 流程图：一根竖轴串八个节点，节点之间画箭头 */
-.flow {
+/* 管线：一根主轴串八步，箭头在轴上行进；部署在轴上分叉成两条通道 */
+.pipe {
   list-style: none;
   margin: 1.1rem 0 0;
-  padding: 0 0 0 1.55rem;
+  padding: 0;
   position: relative;
 }
 
-.flow::before {
+.pipeStep {
+  position: relative;
+  padding-left: 2.1rem;
+  padding-bottom: 1.15rem;
+}
+
+/* 主轴：从第一步的圆点到最后一步的圆点 */
+.pipeStep::before {
   content: '';
   position: absolute;
-  left: 0.55rem;
-  top: 0.6rem;
-  bottom: 0.6rem;
+  left: 0.66rem;
+  top: 1.15rem;
+  bottom: -0.15rem;
   width: 2px;
   background: var(--line);
 }
 
-.flowStep {
-  position: relative;
+.pipeStep:last-child::before {
+  display: none;
 }
 
-.flowStep + .flowStep {
-  margin-top: 0.7rem;
-}
-
-.flowStep + .flowStep::before {
-  content: '↓';
+/* 轴上的箭头 */
+.pipeStep + .pipeStep::after {
+  content: '▼';
   position: absolute;
-  left: -1.28rem;
-  top: -0.62rem;
+  left: 0.42rem;
+  top: -0.55rem;
   color: var(--ink-soft);
-  font-size: 0.8rem;
+  font-size: 0.6rem;
   line-height: 1;
 }
 
-.flowCard {
-  display: flex;
-  gap: 0.7rem;
-  padding: 0.7rem 0.85rem;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
-
-.flowNo {
-  flex: none;
-  width: 1.5rem;
-  height: 1.5rem;
+.pipeNo {
+  position: absolute;
+  left: 0;
+  top: 0.1rem;
+  width: 1.4rem;
+  height: 1.4rem;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   background: var(--accent);
   color: #fff;
-  font-size: 0.78rem;
+  font-size: 0.72rem;
   font-weight: 600;
 }
 
-.flowNo--loop {
+/* 名与规则同一行：名左对齐定宽，规则跟在后面，读起来是一张表 */
+.pipeNode {
+  display: flex;
+  align-items: baseline;
+  gap: 0.7rem;
+  padding: 0.3rem 0.6rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.pipeName {
+  flex: none;
+  width: 2.6rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.pipeRule {
+  font-size: 0.86rem;
+  color: var(--ink);
+}
+
+/* 空着的阶段：虚线框、空心序号 */
+.pipeStep--hollow .pipeNode {
+  border-style: dashed;
+}
+
+.pipeStep--hollow .pipeNo {
+  background: var(--bg);
+  color: var(--ink-soft);
+  border: 1px dashed var(--ink-soft);
+}
+
+/* 分叉：两条通道并排，各带生效节奏与准入 */
+.pipeLanes {
+  list-style: none;
+  margin: 0.55rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+  position: relative;
+}
+
+/* 分叉：从节点底边拉一条横线，两条通道各接一根竖线下来 */
+.pipeLanes::before {
+  content: '';
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  top: -0.35rem;
+  height: 1px;
+  background: var(--line);
+}
+
+.pipeLane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.4rem 0.5rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--accent);
+  border-radius: 8px;
+}
+
+/* 通道与横线之间的竖线 */
+.pipeLane::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -0.35rem;
+  width: 1px;
+  height: 0.35rem;
+  background: var(--line);
+}
+
+.laneName {
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.laneLag {
+  font-size: 0.72rem;
+  color: var(--accent);
+}
+
+.laneGate {
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+/* 回流：⑧ → ① */
+.pipeLoop {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-left: 0;
+  padding: 0.45rem 0.6rem;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  position: relative;
+}
+
+.pipeLoop::before {
+  content: '↑';
+  position: absolute;
+  left: 0.5rem;
+  bottom: 100%;
+  margin-bottom: 0.15rem;
+  color: var(--ink-soft);
+  font-size: 0.7rem;
+}
+
+.pipeNo--loop {
+  position: static;
   background: none;
   border: 1px solid var(--line);
   color: var(--ink-soft);
 }
 
-.flowBody {
-  display: flex;
-  flex-direction: column;
-  gap: 0.18rem;
+.pipeLoopText {
+  font-size: 0.82rem;
+  color: var(--ink-soft);
 }
 
-.flowName {
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-.flowEn {
+/* 阶段详情 */
+.stageEn {
   margin-left: 0.45rem;
-  font-size: 0.74rem;
+  font-size: 0.78rem;
   font-weight: 400;
   color: var(--ink-soft);
   letter-spacing: 0.04em;
 }
 
-.flowRule {
-  font-size: 0.92rem;
-  line-height: 1.5;
-}
-
-/* 末端回流：⑧ → ① */
-.flowLoop {
-  display: flex;
-  gap: 0.7rem;
-  margin-top: 0.9rem;
-  padding: 0.7rem 0.85rem;
-  border: 1px dashed var(--line);
-  border-radius: 12px;
-}
-
-/* 阶段详情 */
 .stageCrumb {
   margin: 0.9rem 0 0;
   font-size: 0.78rem;
@@ -312,53 +406,4 @@
 
 .stageNavLink {
   color: var(--accent);
-}
-
-/* 真题版本线 */
-.releaseList {
-  list-style: none;
-  margin: 1rem 0 0;
-  padding: 0;
-}
-
-.release {
-  padding: 0.7rem 0.85rem;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
-
-.release + .release {
-  margin-top: 0.65rem;
-}
-
-.releaseHead {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.6rem;
-}
-
-.releaseVersion {
-  font-size: 0.98rem;
-  font-weight: 600;
-}
-
-.releaseShipped {
-  font-size: 0.78rem;
-  color: var(--ink-soft);
-  text-align: right;
-}
-
-.releaseLine {
-  margin: 0.4rem 0 0;
-  font-size: 0.86rem;
-  line-height: 1.6;
-}
-
-.releaseTag {
-  display: inline-block;
-  min-width: 4.2rem;
-  font-size: 0.76rem;
-  color: var(--ink-soft);
 }
