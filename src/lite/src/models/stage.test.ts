@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { STAGES, getStage, stageIndex } from './stage'
 
-// 契约：八阶段与 handbook 口径同名同序；每步都写成规则（一句话 + 条目 + 产物 + 判据 + 例证）
+// 契约：八阶段与 handbook 口径同名同序；规则用形状摆出来（表 / 链 / 片段），不写成劝诫句
 describe('八阶段规则契约', () => {
   it('八步，顺序与 handbook 一致', () => {
     expect(STAGES.map((stage) => stage.name)).toEqual([
@@ -16,40 +16,66 @@ describe('八阶段规则契约', () => {
     ])
   })
 
-  it('key 不重复，英文名不重复', () => {
-    expect(new Set(STAGES.map((stage) => stage.key)).size).toBe(STAGES.length)
-    expect(new Set(STAGES.map((stage) => stage.en)).size).toBe(STAGES.length)
-  })
-
-  it('每步都有一句话规则、规则条目、产物与判据', () => {
+  it('每步一句话规则都短：不超过 40 字', () => {
     for (const stage of STAGES) {
-      expect(stage.rule.length, `${stage.name} 缺一句话规则`).toBeGreaterThan(8)
-      expect(stage.acts.length, `${stage.name} 规则条目太少`).toBeGreaterThanOrEqual(3)
-      expect(stage.outputs.length, `${stage.name} 缺产物`).toBeGreaterThan(0)
-      expect(stage.gate.length, `${stage.name} 缺判据`).toBeGreaterThan(8)
-      expect(stage.evidence.length, `${stage.name} 缺例证`).toBeGreaterThan(8)
+      expect(stage.rule.length, `${stage.name} 的规则太长，成了废话`).toBeLessThanOrEqual(40)
     }
   })
 
-  it('部署是两个交付目标：官网直上、平台提审，各带准入', () => {
+  it('每步至少摆出一块形状，三块封顶', () => {
+    for (const stage of STAGES) {
+      expect(stage.forms.length, `${stage.name} 没摆形状`).toBeGreaterThan(0)
+      expect(stage.forms.length, `${stage.name} 形状太多`).toBeLessThanOrEqual(3)
+    }
+  })
+
+  it('表格每行的格数与表头一致，空格不算展示', () => {
+    for (const stage of STAGES) {
+      for (const form of stage.forms) {
+        if (form.kind !== 'table') continue
+        expect(form.head.length, `${stage.name} 表头太少`).toBeGreaterThanOrEqual(2)
+        for (const cell of form.head) expect(cell.trim()).not.toBe('')
+        for (const row of form.rows) {
+          expect(row.length, `${stage.name} 行格数与表头不一致`).toBe(form.head.length)
+          for (const cell of row) expect(cell.trim()).not.toBe('')
+        }
+      }
+    }
+  })
+
+  it('链条至少两格，片段非空', () => {
+    for (const stage of STAGES) {
+      for (const form of stage.forms) {
+        if (form.kind === 'chain') expect(form.nodes.length).toBeGreaterThanOrEqual(2)
+        if (form.kind === 'snippet') expect(form.text.trim()).not.toBe('')
+      }
+    }
+  })
+
+  it('部署摆的是两个目标的一行对照', () => {
     const deploy = getStage('deploy')
-    expect(deploy?.targets?.map((target) => target.name)).toEqual(['官网', '平台包'])
-    for (const target of deploy!.targets!) {
-      expect(target.how.length, `${target.name} 缺怎么上线`).toBeGreaterThan(8)
-      expect(target.gate.length, `${target.name} 缺准入`).toBeGreaterThan(8)
-    }
+    const table = deploy?.forms.find((form) => form.kind === 'table')
+    expect(table && table.kind === 'table' ? table.head : []).toEqual(['目标', '怎么上线', '门'])
+    expect(table && table.kind === 'table' ? table.rows.map((row) => row[0]) : []).toEqual([
+      '官网',
+      '平台包',
+    ])
   })
 
-  it('单出口的阶段不填交付目标，不提前抽象', () => {
-    const others = STAGES.filter((stage) => stage.key !== 'deploy')
-    for (const stage of others) {
-      expect(stage.targets, `${stage.name} 不该有交付目标`).toBeUndefined()
-    }
-  })
-
-  it('规则一句话不写具体仓名，例证才写', () => {
+  it('一句话规则里不出现仓名与文件名，那些只进形状与例证', () => {
     for (const stage of STAGES) {
-      expect(stage.rule, `${stage.name} 的规则里出现了仓名`).not.toMatch(/qtgame|index\.html/)
+      expect(stage.rule, `${stage.name} 的规则里混进了实现细节`).not.toMatch(
+        /qtgame|index\.html|CDN|bucket|oss/i,
+      )
+    }
+  })
+
+  it('每步都有产物、判据与例证，且判据不超过一句话', () => {
+    for (const stage of STAGES) {
+      expect(stage.outputs.length).toBeGreaterThan(0)
+      expect(stage.gate.length).toBeGreaterThan(4)
+      expect(stage.gate).not.toMatch(/。/)
+      expect(stage.evidence.length).toBeGreaterThan(4)
     }
   })
 

@@ -20,26 +20,53 @@ describe('外壳与页签冒烟', () => {
     window.history.pushState({}, '', '/')
     const { container } = render(<App />)
     expect(container.querySelectorAll('.flowStep')).toHaveLength(STAGES.length)
-    const rules = Array.from(container.querySelectorAll('.flowRule')).map((node) => node.textContent)
+    const rules = Array.from(container.querySelectorAll('.flowStep .flowRule')).map(
+      (node) => node.textContent,
+    )
     expect(rules).toEqual(STAGES.map((stage) => stage.rule))
   })
 
-  it('点流程图节点进阶段详情，规则与判据都在', () => {
+  it('点流程图节点进阶段详情：一句话规则 + 形状 + 三行元信息', () => {
     window.history.pushState({}, '', '/')
-    render(<App />)
-    fireEvent.click(screen.getByRole('link', { name: new RegExp(STAGES[0].name) }))
+    const { container: flowPage } = render(<App />)
+    fireEvent.click(flowPage.querySelectorAll('.flowCard')[0])
     expect(window.location.pathname).toBe('/stages/plan')
-    expect(screen.getByText(STAGES[0].acts[0])).toBeInTheDocument()
+    expect(screen.getAllByText(STAGES[0].rule).length).toBeGreaterThan(0)
     expect(screen.getByText(STAGES[0].gate)).toBeInTheDocument()
     expect(screen.getByText(STAGES[0].evidence)).toBeInTheDocument()
-    expect(screen.getByText(/第 1 \/ 8 步/)).toBeInTheDocument()
+    expect(screen.getByText('1 / 8')).toBeInTheDocument()
   })
 
-  it('部署详情页把两个交付目标都列出来', () => {
+  it('规划摆的是版本段的原样片段', () => {
+    window.history.pushState({}, '', '/stages/plan')
+    const { container } = render(<App />)
+    expect(container.querySelectorAll('.formSnippet')).toHaveLength(1)
+    expect(container.querySelector('.formSnippet')?.textContent).toContain('### Changed')
+  })
+
+  it('测试摆的是两张表：红线与实测', () => {
+    window.history.pushState({}, '', '/stages/test')
+    const { container } = render(<App />)
+    const heads = Array.from(container.querySelectorAll('.formTable thead')).map(
+      (node) => node.textContent,
+    )
+    expect(heads).toEqual(['指标红线越线', '关通关率余量'])
+  })
+
+  it('构建摆的是两条链条加一份 zip 结构', () => {
+    window.history.pushState({}, '', '/stages/build')
+    const { container } = render(<App />)
+    expect(container.querySelectorAll('.formChain')).toHaveLength(2)
+    expect(container.querySelector('.formSnippet')?.textContent).toContain('qtgame-onet/')
+  })
+
+  it('部署详情页摆出两个目标的一行对照', () => {
     window.history.pushState({}, '', '/stages/deploy')
     const { container } = render(<App />)
-    const names = Array.from(container.querySelectorAll('.targetName')).map((node) => node.textContent)
-    expect(names).toEqual(['官网', '平台包'])
+    const firstCells = Array.from(container.querySelectorAll('.formTable tbody tr')).map(
+      (row) => row.querySelector('td')?.textContent,
+    )
+    expect(firstCells).toEqual(['官网', '平台包'])
   })
 
   it('阶段详情页也把「流程」页签标为当前页', () => {
@@ -65,9 +92,10 @@ describe('外壳与页签冒烟', () => {
     expect(versions[0]).toBe(latestVersion())
   })
 
-  it('本仓页列出命令', () => {
+  it('本仓页把命令摆成表', () => {
     window.history.pushState({}, '', '/repo')
-    render(<App />)
+    const { container } = render(<App />)
+    expect(container.querySelectorAll('.formTable tbody tr')).toHaveLength(5)
     expect(screen.getByText('npm run build')).toBeInTheDocument()
   })
 
