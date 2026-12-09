@@ -46,6 +46,26 @@ resource "alicloud_cdn_domain_new" "lite" {
   }
 }
 
+# 前端路由改写：/stages/<key>、/cases、/repo 这类路由在桶里没有对应文件，
+# 静态托管的 error_document 能返回 index.html 但状态码是 404；改写到 /index.html 后回到 200。
+# 只列本应用实际的路由前缀，别用宽泛正则，避免把 assets 也改写掉。
+resource "alicloud_cdn_domain_config" "lite_route_rewrite" {
+  domain_name   = alicloud_cdn_domain_new.lite.domain_name
+  function_name = "back_to_origin_url_rewrite"
+  function_args {
+    arg_name  = "source_url"
+    arg_value = "^/(stages|cases|repo)(/.*)?$"
+  }
+  function_args {
+    arg_name  = "target_url"
+    arg_value = "/index.html"
+  }
+  function_args {
+    arg_name  = "flag"
+    arg_value = "break"
+  }
+}
+
 # 强制 HTTPS：证书绑定到 CDN 后再打开（首次部署不带，绑证书后单独 apply）
 resource "alicloud_cdn_domain_config" "lite_https_force" {
   domain_name   = alicloud_cdn_domain_new.lite.domain_name

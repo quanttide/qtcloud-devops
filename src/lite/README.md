@@ -61,4 +61,4 @@ npm test
 - 线上：<https://lite.devops.cloud.quanttide.com/>（`https_force` 已开，http 301 到 https）
 - 基础设施：`manifests/terraform/lite.tf`（桶 / CDN / https_force / DNS；远程状态 `qtcloud-devops/terraform.tfstate`）
 - 证书：四层子域泛域名不覆盖，acme.sh 单域名证书，续期脚本 `~/.acme.sh/deploy-cdn-cert-devops-cloud-lite.sh` 自动重绑 CDN
-- 深链：桶的静态托管 `error_document` 指向 `index.html`，`/stages/<key>` 直开也能渲染（HTTP 状态仍是 404）
+- 深链：CDN 把 `^(/stages|cases|repo)(/.*)?$` 改写到 `/index.html`，直开与刷新都是 200；只列本应用实际路由前缀，不动 `assets/`

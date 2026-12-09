@@ -14,4 +14,5 @@
 - 真题版本线：qtgame-onet 六版（v0.1.0 → v0.2.3），每版写清谁推的、动了什么、发到哪，作规划规则的例证
 - 契约测试 25 条：八阶段同名同序、一句话规则不超过 40 字且不混实现细节、表格每行格数等于表头且不留空格、链条至少两格、部署表首列是官网 / 平台包、版本线倒序、页签高亮、点节点进详情、未知路由与未知阶段回退
 - 上线 alpha：桶 `qtcloud-devops-lite`（public-read + 静态托管）、CDN `lite.devops.cloud.quanttide.com`（https_force 已开）、acme.sh 单域名证书与续期重绑脚本、DNS CNAME；基础设施见 `manifests/terraform/lite.tf`，远程状态 `qtcloud-devops/terraform.tfstate`
+- 前端路由改写：CDN 对 `/stages|cases|repo` 三条前缀改写到 `index.html`，深链直开与刷新返回 200（此前靠 `error_document` 兜底，页面能渲染但状态码是 404）
 - 发布流水线 `deploy-lite.yml`（`lite/**` tag → 构建 → 上传桶 → 刷 CDN）与 `lite-ci.yml`（`src/lite/**` 变更跑 lint / test / build）

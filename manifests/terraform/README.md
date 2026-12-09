@@ -29,4 +29,4 @@ terraform apply
 
 ## 首次上线
 
-2026-12-09 首版 alpha：桶 / CDN / 证书 / DNS 由本清单一次 apply 建好，`https_force` 在证书绑定后单独打开。
+2026-12-09 首版 alpha（`lite/v0.1.0-alpha.1`）：桶 / CDN / DNS 先 apply，acme.sh 签发单域名证书并绑到 CDN，再单独 apply `https_force` 与前端路由改写（`lite_route_rewrite`）。
