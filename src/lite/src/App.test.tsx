@@ -11,7 +11,7 @@ describe('外壳', () => {
   it('渲染品牌、三个实例与两个页签', () => {
     at('/p/game')
     render(<App />)
-    expect(screen.getAllByText('量潮 DevOps').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('量潮DevOps云').length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: '游戏' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '产品' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '文档' })).toBeInTheDocument()

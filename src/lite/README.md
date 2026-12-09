@@ -1,4 +1,4 @@
-# 量潮 DevOps Lite
+# 量潮DevOps云 Lite
 
 DevOps 的轻端入口：手机上一屏一屏看八阶段，只看不写。写入仍在 qtcloud-devops 的命令行与工作台里。
 
