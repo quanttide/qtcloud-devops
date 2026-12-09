@@ -46,7 +46,7 @@ resource "alicloud_cdn_domain_new" "lite" {
   }
 }
 
-# 前端路由改写：/stages/<key>、/repo 这类路由在桶里没有对应文件，
+# 前端路由改写：/p/<实例>（含 /stages/<key>）、/repo 这类路由在桶里没有对应文件，
 # 静态托管的 error_document 能返回 index.html 但状态码是 404；改写到 /index.html 后回到 200。
 # 只列本应用实际的路由前缀，别用宽泛正则，避免把 assets 也改写掉。
 resource "alicloud_cdn_domain_config" "lite_route_rewrite" {
@@ -54,7 +54,7 @@ resource "alicloud_cdn_domain_config" "lite_route_rewrite" {
   function_name = "back_to_origin_url_rewrite"
   function_args {
     arg_name  = "source_url"
-    arg_value = "^(/stages|/repo)(/.*)?$"
+    arg_value = "^(/p|/repo)(/.*)?$"
   }
   function_args {
     arg_name  = "target_url"

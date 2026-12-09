@@ -7,7 +7,7 @@ import './Flow.css'
 // 图自己说话：多出口的步骤在轴上分出通道，未定的通道画虚线卡加问号
 const C_W = 400
 const CARD = { x: 52, w: 296, h: 70 }
-const LANE = { x: 76, w: 272, h: 90 }
+const LANE = { x: 76, w: 272, h: 100 }
 const RAIL_X = 62
 const TOP = 8
 const GAP = 18
@@ -131,12 +131,12 @@ function Station({ box, lit, onOpen }: { box: Placed; lit: boolean; onOpen?: () 
       >
         {box.sub}
       </text>
-      {box.gates?.slice(0, 2).map((gate, index) => (
+      {box.gates?.slice(0, 3).map((gate, index) => (
         <text
           className="gate"
           key={gate}
           x={box.x + box.w / 2}
-          y={box.y + 71 + index * 11}
+          y={box.y + 70 + index * 11}
           textAnchor="middle"
         >
           {gate}
