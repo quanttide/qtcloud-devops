@@ -1,0 +1,95 @@
+# 部署 lite（量潮 DevOps 轻端）：推送 lite/* tag 时构建 Vite 静态站，
+# 上传 OSS 桶 qtcloud-devops-lite 并刷新 CDN。
+#
+# 链路（对齐仓族其他 app 的 deploy-lite.yml）：
+#   lite/* tag → Actions（npm ci + npm test + vite build，ossutil cp）→ OSS 桶（静态网站托管）
+#   → CDN（lite.devops.cloud.quanttide.com）→ 用户浏览器
+#
+# 不接手动触发、不认分支推送：能发出去的内容必须对应一个 tag。
+#
+# 前置条件（尚未就绪，首发前要建好）：
+#   - OSS 桶 qtcloud-devops-lite：静态网站托管，默认首页 index.html、错误页 404.html
+#   - CDN 域名 lite.devops.cloud.quanttide.com：源站回该桶，配 https_force 与未知路径回 index.html
+#   - 泛域名证书与 DNS CNAME
+#
+# 所需 GitHub secrets（org / repo 级）：
+#   - ALIYUN_ACCESS_KEY_ID / ALIYUN_ACCESS_KEY_SECRET：RAM 用户 AccessKey（OSS 上传 + CDN 刷新）
+
+name: Deploy Lite
+
+on:
+  push:
+    tags:
+      - 'lite/**'
+
+concurrency:
+  group: deploy-lite
+  cancel-in-progress: true
+
+env:
+  OSS_BUCKET: qtcloud-devops-lite
+  OSS_ENDPOINT: oss-cn-hangzhou.aliyuncs.com
+  CDN_DOMAIN: lite.devops.cloud.quanttide.com
+
+jobs:
+  build-and-deploy:
+    name: Build Lite & Deploy to OSS
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: src/lite/package-lock.json
+
+      - name: Install
+        working-directory: src/lite
+        run: npm ci
+
+      # 构建前先跑测试：流程图的实况与契约断了就别发
+      - name: Test & Build
+        working-directory: src/lite
+        run: npm test && npm run build
+
+      - uses: manyuanrong/setup-ossutil@v3.0
+        with:
+          endpoint: ${{ env.OSS_ENDPOINT }}
+          access-key-id: ${{ secrets.ALIYUN_ACCESS_KEY_ID }}
+          access-key-secret: ${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}
+
+      # 缓存策略：哈希资源长缓存；固定名入口文件必须 no-cache，否则发版后拿到旧文件
+      - name: Upload long-cache assets
+        working-directory: src/lite
+        run: |
+          ossutil cp dist/ oss://${{ env.OSS_BUCKET }}/ -r -f \
+            --exclude "index.html" --exclude "404.html" \
+            --meta "Cache-Control:public,max-age=31536000"
+
+      # 入口与单页回退：/stages/<key> 深链要能落到 index.html，404.html 由 index.html 复制
+      - name: Upload entry files
+        working-directory: src/lite
+        run: |
+          cp dist/index.html dist/404.html
+          ossutil cp dist/index.html oss://${{ env.OSS_BUCKET }}/index.html -f --meta "Cache-Control:no-cache"
+          ossutil cp dist/404.html oss://${{ env.OSS_BUCKET }}/404.html -f --meta "Cache-Control:no-cache"
+
+      - name: Refresh CDN
+        run: |
+          pip install aliyun-python-sdk-cdn
+          python -c "
+          from aliyunsdkcore.client import AcsClient
+          from aliyunsdkcdn.request.v20180510.RefreshObjectCachesRequest import RefreshObjectCachesRequest
+          import os
+          cli = AcsClient(os.environ['ALIYUN_ACCESS_KEY_ID'], os.environ['ALIYUN_ACCESS_KEY_SECRET'], 'cn-hangzhou')
+          req = RefreshObjectCachesRequest()
+          req.set_ObjectPath('https://${{ env.CDN_DOMAIN }}/')
+          req.set_ObjectType('Directory')
+          cli.do_action_with_exception(req)
+          "
+        env:
+          ALIYUN_ACCESS_KEY_ID: ${{ secrets.ALIYUN_ACCESS_KEY_ID }}
+          ALIYUN_ACCESS_KEY_SECRET: ${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}

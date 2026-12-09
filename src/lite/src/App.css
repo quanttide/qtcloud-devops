@@ -1,0 +1,291 @@
+.liteApp {
+  max-width: 760px;
+  margin: 0 auto;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+/* 顶部 AppBar（微信式）：居中标题 */
+.appBar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.4rem;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+
+.appBarTitle {
+  margin: 0;
+  text-align: center;
+  font-size: 1.02rem;
+  font-weight: 600;
+}
+
+.appBarSlot {
+  display: block;
+  width: 44px;
+}
+
+/* 底部导航（微信式）：图标在上、文字在下，当前页着色 */
+.tabBar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  background: var(--card);
+  border-top: 1px solid var(--line);
+}
+
+.tabItem {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 0.35rem 0 0.4rem;
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+
+.tabItem.active {
+  color: var(--accent);
+}
+
+.tabIcon {
+  display: inline-flex;
+}
+
+.tabLabel {
+  font-size: 0.72rem;
+}
+
+.liteMain {
+  padding: 0 1.1rem 5rem;
+  flex: 1;
+}
+
+.liteSectionTitle {
+  padding: 0.9rem 0 0.2rem;
+  font-size: 1.3rem;
+}
+
+.liteHint {
+  margin: 0.5rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.94rem;
+  line-height: 1.6;
+}
+
+/* 流程图：一根竖轴串八个节点，节点之间画箭头 */
+.flow {
+  list-style: none;
+  margin: 1.1rem 0 0;
+  padding: 0 0 0 1.55rem;
+  position: relative;
+}
+
+.flow::before {
+  content: '';
+  position: absolute;
+  left: 0.55rem;
+  top: 0.6rem;
+  bottom: 0.6rem;
+  width: 2px;
+  background: var(--line);
+}
+
+.flowStep {
+  position: relative;
+}
+
+/* 节点之间的向下箭头 */
+.flowStep + .flowStep {
+  margin-top: 0.7rem;
+}
+
+.flowStep + .flowStep::before {
+  content: '↓';
+  position: absolute;
+  left: -1.28rem;
+  top: -0.62rem;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  line-height: 1;
+}
+
+.flowCard {
+  display: flex;
+  gap: 0.7rem;
+  padding: 0.75rem 0.85rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.flowNo {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.flowBody {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+}
+
+.flowName {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.flowEn {
+  margin-left: 0.45rem;
+  font-size: 0.74rem;
+  font-weight: 400;
+  color: var(--ink-soft);
+  letter-spacing: 0.04em;
+}
+
+.flowGist {
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.flowOnet {
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.flowLoop {
+  margin: 1.2rem 0 0;
+  padding: 0.7rem 0.85rem;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+
+/* 阶段详情 */
+.stageCrumb {
+  margin: 0.9rem 0 0;
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+
+.stageBlock {
+  margin-top: 1.1rem;
+  padding: 0.8rem 0.85rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.stageBlock--gap {
+  border-style: dashed;
+}
+
+.stageLabel {
+  margin: 0 0 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.stageText {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.7;
+}
+
+.stageList {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.92rem;
+  line-height: 1.8;
+}
+
+.stageList code,
+.stageText code {
+  padding: 0.05rem 0.3rem;
+  border-radius: 5px;
+  background: var(--bg);
+  font-size: 0.86em;
+}
+
+.stageNav {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 1.2rem;
+  font-size: 0.88rem;
+}
+
+.stageNavLink {
+  color: var(--accent);
+}
+
+/* 真题版本线 */
+.releaseList {
+  list-style: none;
+  margin: 1.1rem 0 0;
+  padding: 0;
+}
+
+.release {
+  padding: 0.75rem 0.85rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.release + .release {
+  margin-top: 0.7rem;
+}
+
+.releaseHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.releaseVersion {
+  font-size: 0.98rem;
+  font-weight: 600;
+}
+
+.releaseShipped {
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+  text-align: right;
+}
+
+.releaseLine {
+  margin: 0.4rem 0 0;
+  font-size: 0.88rem;
+  line-height: 1.6;
+}
+
+.releaseTag {
+  display: inline-block;
+  min-width: 4.2rem;
+  font-size: 0.76rem;
+  color: var(--ink-soft);
+}

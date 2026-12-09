@@ -1,0 +1,32 @@
+name: lite-ci
+on:
+  push:
+    paths:
+      - 'src/lite/**'
+      - '.github/workflows/lite-ci.yml'
+  pull_request:
+    paths:
+      - 'src/lite/**'
+      - '.github/workflows/lite-ci.yml'
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/lite
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: src/lite/package-lock.json
+      - name: install
+        run: npm ci
+      - name: lint
+        run: npm run lint
+      - name: test
+        run: npm test
+      - name: build
+        run: npm run build
