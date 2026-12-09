@@ -204,7 +204,7 @@
   padding: 0.6rem 0 0;
   border-top: 1px solid var(--line);
   display: grid;
-  grid-template-columns: 3.2rem 1fr;
+  grid-template-columns: 5rem 1fr;
   gap: 0.35rem 0.6rem;
   font-size: 0.82rem;
   line-height: 1.6;

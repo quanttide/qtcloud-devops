@@ -24,13 +24,13 @@ describe('外壳与页签冒烟', () => {
     expect(names).toEqual(STAGES.map((stage) => stage.name))
   })
 
-  it('编号 1–8，部署分叉跟着编 6.1 / 6.2', () => {
+  it('编号 1–8，构建与部署的分岔跟着编 3.1/3.2、6.1/6.2', () => {
     window.history.pushState({}, '', '/')
     const { container } = render(<App />)
     const codes = Array.from(container.querySelectorAll('.station .idx')).map(
       (node) => node.textContent,
     )
-    expect(codes).toEqual(['1', '2', '3', '4', '5', '6', '6.1', '6.2', '7', '8'])
+    expect(codes).toEqual(['1', '2', '3', '3.1', '3.2', '4', '5', '6', '6.1', '6.2', '7', '8'])
   })
 
   it('图上不写说明：没有图例与主张句', () => {
@@ -39,14 +39,14 @@ describe('外壳与页签冒烟', () => {
     expect(container.querySelectorAll('.legend, .claim')).toHaveLength(0)
   })
 
-  it('部署分出两条通道：官网与平台包', () => {
+  it('构建与部署各分出两条通道：官网与平台包', () => {
     window.history.pushState({}, '', '/')
     const { container } = render(<App />)
-    expect(container.querySelectorAll('.station.lane')).toHaveLength(2)
+    expect(container.querySelectorAll('.station.lane')).toHaveLength(4)
     const lanes = Array.from(container.querySelectorAll('.station.lane .name')).map(
       (node) => node.textContent,
     )
-    expect(lanes).toEqual(['官网', '平台包'])
+    expect(lanes).toEqual(['官网', '平台包', '官网', '平台包'])
   })
 
   it('监控一格是虚线卡 + 问号', () => {
@@ -84,23 +84,21 @@ describe('外壳与页签冒烟', () => {
     const heads = Array.from(container.querySelectorAll('.formTable thead')).map(
       (node) => node.textContent,
     )
-    expect(heads).toEqual(['指标红线越线', '关通关率余量'])
+    expect(heads).toEqual(['指标红线越线处理', '关卡通关率余量'])
   })
 
-  it('构建摆的是两条链条加一份 zip 结构', () => {
+  it('构建摆的是压缩包结构，不再重复两条通道', () => {
     window.history.pushState({}, '', '/stages/build')
     const { container } = render(<App />)
-    expect(container.querySelectorAll('.formChain')).toHaveLength(2)
+    expect(container.querySelectorAll('.formChain')).toHaveLength(0)
     expect(container.querySelector('.formSnippet')?.textContent).toContain('qtgame-onet/')
   })
 
-  it('部署摆出两个目标的一行对照', () => {
+  it('部署摆的是「同一版只发一半」的记录', () => {
     window.history.pushState({}, '', '/stages/deploy')
     const { container } = render(<App />)
-    const firstCells = Array.from(container.querySelectorAll('.formTable tbody tr')).map(
-      (row) => row.querySelector('td')?.textContent,
-    )
-    expect(firstCells).toEqual(['官网', '平台包'])
+    expect(container.querySelectorAll('.formTable')).toHaveLength(0)
+    expect(container.querySelector('.formSnippet')?.textContent).toContain('平台包 ⛔')
   })
 
   it('阶段详情页也把「流程」页签标为当前页', () => {

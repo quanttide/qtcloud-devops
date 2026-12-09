@@ -1,24 +1,22 @@
 /**
- * 八阶段的契约：一阶段一个节点，规则用形状摆出来，不写成劝人该怎么做的话。
+ * 八阶段的契约：一阶段一个节点，写这一步的规则，不写某个仓的经过。
  *
  * 阶段名与顺序取 handbook 的八阶段口径（规划→编码→构建→测试→发布→部署→运维→监控）。
- * 每种规则只挑最贴形状的一种展示：
- *   table   有对照关系的（谁能进运行时、红线、两个目标、硬闸）
- *   chain   有先后搬运关系的（一份源到产物）
- *   snippet 有固定格式的（版本段、目录树）
+ * 文案口径照 lite.code.cloud：名词用正式叫法，解释写成人话，不写口号、不用口语。
+ * 构建与部署都是多出口：同一个阶段落两种交付物，所以带 `lanes`，图上分岔。
  */
 export type Form =
   | { kind: 'table'; title?: string; head: string[]; rows: string[][] }
   | { kind: 'chain'; title?: string; nodes: string[] }
   | { kind: 'snippet'; title?: string; text: string }
 
-/** 多出口阶段在流程图上的分叉：一条通道一行 */
+/** 多出口阶段在图上分出去的通道 */
 export type Lane = {
   /** 通道名，如「官网」「平台包」 */
   name: string
-  /** 多久生效 */
-  lag: string
-  /** 准入，短语 */
+  /** 这条通道怎么成、或多久生效 */
+  how: string
+  /** 准入：满足什么才算数 */
   gate: string
 }
 
@@ -28,16 +26,16 @@ export type Stage = {
   name: string
   /** 阶段英文，阶段名旁边那行小字 */
   en: string
-  /** 规则短语：图上节点里就是这一行，不超过 14 字 */
+  /** 规则短语：图上节点里就是这一行 */
   rule: string
-  /** 分叉：只有多出口的阶段有（现在只有部署） */
+  /** 分岔：多出口的阶段才有 */
   lanes?: Lane[]
-  /** 规则摆出来的形状，一步一到三块 */
+  /** 规则摆出来的形状，一步一块 */
   forms: Form[]
-  /** 这一步必须留下什么，短语 */
+  /** 这一步产出什么 */
   outputs: string[]
-  /** 判据：一句话，不带句号 */
-  gate: string
+  /** 怎么算做完 */
+  done: string
 }
 
 export const STAGES: Stage[] = [
@@ -45,11 +43,11 @@ export const STAGES: Stage[] = [
     key: 'plan',
     name: '规划',
     en: 'plan',
-    rule: '群反馈 → 本版清单',
+    rule: '把群里的反馈整理成本版改动清单',
     forms: [
       {
         kind: 'snippet',
-        title: 'CHANGELOG 版本段的形状',
+        title: '版本说明的段落结构',
         text: `## v0.2.3
 
 > 群里第二轮反馈：第三关过不去。
@@ -62,73 +60,75 @@ export const STAGES: Stage[] = [
 - 看广告 +15 秒`,
       },
     ],
-    outputs: ['CHANGELOG 版本段', 'README 现状表'],
-    gate: '说不清回的是哪条反馈 = 没规划完',
+    outputs: ['版本说明的段落', '现状表'],
+    done: '能指出这一版回的是哪一条反馈',
   },
   {
     key: 'code',
     name: '编码',
     en: 'code',
-    rule: '一个文件，零依赖',
+    rule: '运行时只保留一个入口文件',
     forms: [
       {
         kind: 'table',
-        head: ['东西', '在哪', '进运行时吗'],
+        head: ['东西', '位置', '是否进入运行时'],
         rows: [
-          ['整局游戏', 'src/index.html', '唯一入口'],
+          ['整局游戏', 'src/index.html', '是，唯一入口'],
           ['素材与打包脚本', 'scripts/', '否'],
           ['playwright-core', 'devDependencies', '否'],
-          ['打包器', '没有', '要加先问'],
+          ['打包器', '未引入', '需要时先确认'],
         ],
       },
     ],
-    outputs: ['src/index.html'],
-    gate: '双击能玩、控制台无报错',
+    outputs: ['一个入口文件'],
+    done: '双击入口文件即可运行，控制台无报错',
   },
   {
     key: 'build',
     name: '构建',
     en: 'build',
-    rule: '一份源，两条搬运',
-    forms: [
-      { kind: 'chain', title: '官网', nodes: ['src/index.html', '改名 index.html', '桶根'] },
+    rule: '同一份源码产出两种交付物',
+    lanes: [
+      { name: '官网', how: '源码直接上线', gate: '文件改名为 index.html' },
       {
-        kind: 'chain',
-        title: '平台包',
-        nodes: ['src/index.html', 'pack-taptap.mjs', 'qtgame-onet/index.html', 'zip'],
+        name: '平台包',
+        how: '脚本打成压缩包',
+        gate: '包内只有一个目录 · 入口文件在第一层',
       },
+    ],
+    forms: [
       {
         kind: 'snippet',
-        title: 'zip 结构（平台硬要求）',
+        title: '压缩包结构（平台要求）',
         text: `qtgame-onet-taptap-v0.2.0.zip
 └── qtgame-onet/
     └── index.html   ← 第一层`,
       },
     ],
-    outputs: ['src/index.html', '<平台包>.zip'],
-    gate: '干净检出一路 npm ci → 脚本 → 产物，零手改',
+    outputs: ['入口文件', '平台包（压缩包）'],
+    done: '从干净检出执行安装与脚本即可得到两种交付物，无需手工改动',
   },
   {
     key: 'test',
     name: '测试',
     en: 'test',
-    rule: '红线先于参数',
+    rule: '先写验收红线，再调参数',
     forms: [
       {
         kind: 'table',
-        title: '红线（按普通档机器人）',
-        head: ['指标', '红线', '越线'],
+        title: '验收红线（普通水平）',
+        head: ['指标', '红线', '越线处理'],
         rows: [
-          ['三关通关率', '快手中 ≥ 60%', '退出码 1'],
+          ['三关通关率', '快手 ≥ 60%', '退出码 1'],
           ['末关余量', '逐关递减，末关 ≤ 50%', '退出码 1'],
-          ['每找一对看几眼', '接近 1 = 太容易', '提示改难度'],
-          ['提示与洗牌消耗', '3 次不该次次用光', '提示太难'],
+          ['找一对的查看次数', '接近 1 说明过易', '调整难度'],
+          ['提示与洗牌消耗', '不应每局用尽', '难度偏高'],
         ],
       },
       {
         kind: 'table',
         title: 'v0.2.0 实测',
-        head: ['关', '通关率', '余量'],
+        head: ['关卡', '通关率', '余量'],
         rows: [
           ['L1', '100%', '68%'],
           ['L2', '100%', '57%'],
@@ -136,92 +136,92 @@ export const STAGES: Stage[] = [
         ],
       },
     ],
-    outputs: ['红线函数 verdict()', '三档机器人的数字'],
-    gate: '改参数前后各跑一次，数字动没动说得出来',
+    outputs: ['红线函数', '三个水平机器人的实测数字'],
+    done: '改参数前后各运行一次，数字变化可以说明原因',
   },
   {
     key: 'release',
     name: '发布',
     en: 'release',
-    rule: '一个 tag，两份交付物',
+    rule: '打一次标签产出全部交付物',
     forms: [
-      { kind: 'chain', title: '官网 job', nodes: ['push v* tag', 'deploy', '站点产物'] },
+      { kind: 'chain', title: '官网任务', nodes: ['推送版本标签', '构建', '官网产物'] },
       {
         kind: 'chain',
-        title: '平台 job',
-        nodes: ['push v* tag', '素材核对', 'pack-taptap', 'zip + 素材 → artifact'],
+        title: '平台任务',
+        nodes: ['推送版本标签', '素材核对', '打压缩包', '包与素材留存'],
       },
     ],
-    outputs: ['tag', 'artifact（产物 + 素材，留 90 天）', 'CHANGELOG 定版段'],
-    gate: 'tag 到产物全自动，中间零手工上传',
+    outputs: ['版本标签', '产物与素材（留存 90 天）', '版本说明定版'],
+    done: '从打标签到取得产物全自动，中间没有手工上传',
   },
   {
     key: 'deploy',
     name: '部署',
     en: 'deploy',
-    rule: '两个目标，各走各的门',
+    rule: '官网与平台各走一条上线通道',
     lanes: [
-      { name: '官网', lag: '秒级', gate: '入口 no-cache · 未知路径回 index.html' },
-      { name: '平台包', lag: '审核天计', gate: '结构合规 · id 已注入 · 版本号登记' },
+      {
+        name: '官网',
+        how: '秒级生效',
+        gate: '入口文件不缓存 · 未知路径回首页',
+      },
+      {
+        name: '平台包',
+        how: '以天计，等审核',
+        gate: '压缩包结构符合要求 · 广告标识已写入 · 提审版本号已登记',
+      },
     ],
     forms: [
       {
-        kind: 'table',
-        head: ['目标', '怎么上线', '门'],
-        rows: [
-          ['官网', '上传桶根 → 刷 CDN', '入口 no-cache · 未知路径回 index.html'],
-          ['平台包', '交提审，通过才上线（在途不改代码）', '结构合规 · id 已注入 · 版本号登记'],
-        ],
-      },
-      {
         kind: 'snippet',
-        title: '允许不同步：同一版只发一半',
-        text: `v0.2.1  官网 ✅   平台包 ⛔ 广告位 id 未下
+        title: '同一版可以只发一半',
+        text: `v0.2.1  官网 ✅   平台包 ⛔ 广告标识未下发
 v0.2.3  官网 ✅   平台包 ⛔ 同上
 v0.2.0  官网 ✅   平台包 ✅ 提审通过`,
       },
     ],
-    outputs: ['桶根 index.html 与 assets/', 'CDN 缓存刷新', '提审用的 zip 与素材'],
-    gate: '两个目标各自能单独回答「这一版上没上」',
+    outputs: ['官网目录下的 index.html 与静态资源', '缓存刷新', '提审用的包与素材'],
+    done: '两个通道各自能单独回答「这一版上没上」',
   },
   {
     key: 'operate',
     name: '运维',
     en: 'operate',
-    rule: '续期与回源自动跑',
+    rule: '证书与回源自动维护',
     forms: [
       {
         kind: 'table',
-        head: ['自动跑的', '谁跑', '坏了会怎样'],
+        head: ['自动维护项', '由谁执行', '失效后果'],
         rows: [
-          ['证书续期 + 子域重绑', '本机 acme.sh 续期脚本', '证书过期，全站打不开'],
-          ['回源取私有桶', 'CDN 私有回源角色', '403，白屏'],
-          ['发版入口', '只有 tag', 'push main 不上线，易误判'],
+          ['证书续期与子域重新绑定', '本机续期脚本（acme.sh）', '证书过期，全站无法访问'],
+          ['私有桶回源', '内容分发网络的回源角色', '403，页面空白'],
+          ['发版入口', '只有版本标签', '推送主分支不上线，容易误判'],
         ],
       },
     ],
     outputs: ['可访问的站点', '自动续期的证书'],
-    gate: '连续几版没人动控制台，站点与证书都还活着',
+    done: '连续几版无人登录控制台，站点与证书仍正常',
   },
   {
     key: 'monitor',
     name: '监控',
     en: 'monitor',
-    rule: '先立硬闸，指标空着',
+    rule: '发布关口已设，线上指标未建',
     forms: [
       {
         kind: 'table',
-        head: ['缺什么', '谁拦', '结果'],
+        head: ['缺什么', '由谁拦截', '结果'],
         rows: [
-          ['广告位 id secret', '平台 job 第一步', '流水线红，不出包'],
-          ['包结构（根下单一目录）', '包体自检', '流水线红'],
-          ['开关与 id 注入', '包体自检', '流水线红'],
-          ['访问量 / 错误率', '无人', '空着'],
+          ['广告标识', '平台任务第一步', '流程失败，不产出包'],
+          ['压缩包结构（根下单一目录）', '包体自检', '流程失败'],
+          ['开关与标识是否写入', '包体自检', '流程失败'],
+          ['访问量 / 错误率', '无人', '尚未建立'],
         ],
       },
     ],
-    outputs: ['CI 硬闸', '包体自检'],
-    gate: '抽掉一个 secret，流水线确实红',
+    outputs: ['发布关口', '包体自检'],
+    done: '去掉一个密钥，流程确实失败',
   },
 ]
 

@@ -16,22 +16,34 @@ describe('八阶段规则契约', () => {
     ])
   })
 
-  it('规则是图上的短语：不超过 14 字', () => {
+  it('规则是图上的短语：不超过 16 字，不带句号', () => {
     for (const stage of STAGES) {
-      expect(stage.rule.length, `${stage.name} 的规则太长，图上放不下`).toBeLessThanOrEqual(14)
+      expect(stage.rule.length, `${stage.name} 的规则太长，图上放不下`).toBeLessThanOrEqual(16)
       expect(stage.rule, `${stage.name} 的规则带句号，像句子`).not.toMatch(/。/)
     }
   })
 
-  it('只有部署有分叉，两条通道各带节奏与准入', () => {
-    const deploy = getStage('deploy')
-    expect(deploy?.lanes?.map((lane) => lane.name)).toEqual(['官网', '平台包'])
-    for (const lane of deploy!.lanes!) {
-      expect(lane.lag.length, `${lane.name} 缺生效节奏`).toBeGreaterThan(0)
-      expect(lane.gate.length, `${lane.name} 缺准入`).toBeGreaterThan(4)
+  it('构建与部署是仅有的两个多出口阶段，各两条通道', () => {
+    const forked = STAGES.filter((stage) => stage.lanes)
+    expect(forked.map((stage) => stage.key)).toEqual(['build', 'deploy'])
+    for (const stage of forked) {
+      expect(stage.lanes?.map((lane) => lane.name)).toEqual(['官网', '平台包'])
+      for (const lane of stage.lanes!) {
+        expect(lane.how.length, `${lane.name} 缺成法或节奏`).toBeGreaterThan(0)
+        expect(lane.gate.length, `${lane.name} 缺准入`).toBeGreaterThan(4)
+      }
     }
-    for (const stage of STAGES.filter((item) => item.key !== 'deploy')) {
-      expect(stage.lanes, `${stage.name} 不该分叉`).toBeUndefined()
+    for (const stage of STAGES.filter((item) => !item.lanes)) {
+      expect(stage.lanes, `${stage.name} 不该分岔`).toBeUndefined()
+    }
+  })
+
+  it('文案不口语化：不出现「别」「顺手」「要加先问」这类口气', () => {
+    for (const stage of STAGES) {
+      const text = [stage.rule, stage.done, ...stage.outputs, ...(stage.lanes ?? []).flatMap((lane) => [lane.how, lane.gate])]
+      for (const phrase of ['别', '顺手', '先问', '别忘', '就好', '就行']) {
+        expect(text.join(' '), `${stage.name} 出现口语词「${phrase}」`).not.toContain(phrase)
+      }
     }
   })
 
@@ -65,14 +77,12 @@ describe('八阶段规则契约', () => {
     }
   })
 
-  it('部署摆的是两个目标的一行对照', () => {
-    const deploy = getStage('deploy')
-    const table = deploy?.forms.find((form) => form.kind === 'table')
-    expect(table && table.kind === 'table' ? table.head : []).toEqual(['目标', '怎么上线', '门'])
-    expect(table && table.kind === 'table' ? table.rows.map((row) => row[0]) : []).toEqual([
-      '官网',
-      '平台包',
-    ])
+  it('分岔阶段的形状不与通道重复：构建摆包结构，部署摆只发一半的记录', () => {
+    for (const stage of STAGES.filter((item) => item.lanes)) {
+      expect(stage.forms.some((form) => form.kind === 'table'), `${stage.name} 又用表说了一遍通道`).toBe(false)
+    }
+    expect(getStage('build')?.forms[0].kind).toBe('snippet')
+    expect(getStage('deploy')?.forms[0].kind).toBe('snippet')
   })
 
   it('规则短语里不出现仓名与文件名，那些只进形状', () => {
@@ -83,11 +93,11 @@ describe('八阶段规则契约', () => {
     }
   })
 
-  it('每步都有产物与判据，判据是一句话不带句号', () => {
+  it('每步都有产出与完成判据，判据是一句话不带句号', () => {
     for (const stage of STAGES) {
       expect(stage.outputs.length).toBeGreaterThan(0)
-      expect(stage.gate.length).toBeGreaterThan(4)
-      expect(stage.gate).not.toMatch(/。/)
+      expect(stage.done.length).toBeGreaterThan(4)
+      expect(stage.done).not.toMatch(/。/)
     }
   })
 

@@ -79,10 +79,10 @@ function Stage() {
       ))}
 
       <dl className="stageMeta">
-        <dt>留下</dt>
+        <dt>产出</dt>
         <dd>{stage.outputs.join(' · ')}</dd>
-        <dt>判据</dt>
-        <dd>{stage.gate}</dd>
+        <dt>怎么算做完</dt>
+        <dd>{stage.done}</dd>
       </dl>
 
       <nav className="stageNav" aria-label="相邻阶段">
