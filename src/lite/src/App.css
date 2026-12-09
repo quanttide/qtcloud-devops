@@ -33,6 +33,35 @@
   width: 44px;
 }
 
+/* 实例切换：三套流程共用一条轴，点哪套就展开哪套的通道 */
+.scopeBar {
+  position: sticky;
+  top: 44px;
+  z-index: 9;
+  display: flex;
+  gap: 0.4rem;
+  padding: 0.5rem 1.1rem 0.2rem;
+  background: var(--bg);
+}
+
+.scopeItem {
+  flex: 1;
+  padding: 0.35rem 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.scopeItem.current {
+  border-color: var(--accent);
+  color: #8a6f34;
+}
+
 /* 底部导航（微信式）：图标在上、文字在下，当前页着色 */
 .tabBar {
   position: sticky;

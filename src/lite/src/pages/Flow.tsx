@@ -1,62 +1,49 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { STAGES } from '../models/stage'
+import { useNavigate, useParams } from 'react-router-dom'
+import { STAGES, getInstance, lanesOf, ruleOf, type Instance, type Lane } from '../models/stage'
 import { stagePath } from '../routes'
 import './Flow.css'
 
-// 图自己说话：两个多出口的阶段在轴上分岔，监控还没建所以是虚线卡
+// 图自己说话：多出口的步骤在轴上分出通道，未定的通道画虚线卡加问号
 const C_W = 400
-const CARD = { x: 52, w: 296, h: 70, rx: 16 }
-const LANE_W = 150
-const LANE_H = 106
-const LANE_X = [44, 206]
+const CARD = { x: 52, w: 296, h: 70 }
+const LANE = { x: 76, w: 272, h: 90 }
+const RAIL_X = 62
 const TOP = 8
 const GAP = 18
-const FORK_GAP = 20
-const REJOIN_GAP = 22
+const FORK_GAP = 16
+const ROW_GAP = 6
+const REJOIN_GAP = 18
 const CENTER = C_W / 2
 
 type Placed = {
-  /** 图上编号：1…8，分岔通道为 3.1 / 6.2 这类 */
   code: string
   name: string
   sub: string
-  /** 只有站能点，通道不单开页 */
   key?: string
   x: number
   y: number
   w: number
   h: number
   lane?: boolean
+  pending?: boolean
   ghost?: boolean
-  /** 通道的准入，一行一条 */
   gates?: string[]
-}
-
-type Fork = {
-  from: number
-  laneTop: number
-  laneBottom: number
-  xs: number[]
-  to: number
 }
 
 type Wire = { d: string; after: number }
 
-const laneCenter = (index: number) => LANE_X[index] + LANE_W / 2
-
-/** 顺着阶段列表往下排：有通道的阶段排一张卡 + 两条通道，再汇回主线 */
-function layout() {
+/** 顺着阶段往下排：有通道的步骤排一张卡、一条竖轨、若干通道卡，再汇回主线 */
+function layout(instance: Instance) {
   const placed: Placed[] = []
-  const forks: Fork[] = []
+  const wires: Wire[] = []
   let y = TOP
 
   STAGES.forEach((stage, index) => {
-    const code = String(index + 1)
     placed.push({
-      code,
+      code: String(index + 1),
       name: stage.name,
-      sub: stage.rule,
+      sub: ruleOf(instance, stage),
       key: stage.key,
       x: CARD.x,
       y,
@@ -65,83 +52,58 @@ function layout() {
       ghost: stage.key === 'monitor',
     })
 
-    if (stage.lanes) {
-      const laneTop = y + CARD.h + FORK_GAP
-      stage.lanes.forEach((lane, laneIndex) => {
-        placed.push({
-          code: `${code}.${laneIndex + 1}`,
-          name: lane.name,
-          sub: lane.how,
-          x: LANE_X[laneIndex],
-          y: laneTop,
-          w: LANE_W,
-          h: LANE_H,
-          lane: true,
-          gates: lane.gate.split(' · '),
-        })
-      })
-      forks.push({
-        from: placed.length - stage.lanes.length - 1,
-        laneTop,
-        laneBottom: laneTop + LANE_H,
-        xs: stage.lanes.map((_, laneIndex) => laneCenter(laneIndex)),
-        to: placed.length,
-      })
-      y = laneTop + LANE_H + REJOIN_GAP
-    } else {
-      y += CARD.h + GAP
-    }
-  })
-
-  return { placed, forks, height: y + 12 }
-}
-
-const { placed: PLACED, forks: FORKS, height: C_H } = layout()
-
-/** 站与站之间直下、分岔、汇回，都算一条连线；after 是点亮它的序号 */
-function wires(): Wire[] {
-  const list: Wire[] = []
-  let stationSeen = 0
-  PLACED.forEach((box, index) => {
-    if (box.lane) return
-    const next = PLACED[index + 1]
-    if (!next) return
-    stationSeen = index
-    if (next.lane) {
-      const fork = FORKS.find((item) => item.from === index)
-      if (!fork) return
-      list.push({
-        d: `M${CENTER} ${box.y + box.h} L${CENTER} ${fork.laneTop - 12} M${fork.xs[0]} ${fork.laneTop - 12} L${fork.xs[fork.xs.length - 1]} ${fork.laneTop - 12} ${fork.xs
-          .map((x) => `M${x} ${fork.laneTop - 12} L${x} ${fork.laneTop}`)
-          .join(' ')}`,
-        after: index,
-      })
+    const lanes: Lane[] = lanesOf(instance, stage)
+    if (lanes.length === 0) {
+      const nextY = y + CARD.h + GAP
+      wires.push({ d: `M${CENTER} ${y + CARD.h} L${CENTER} ${nextY}`, after: placed.length - 1 })
+      y = nextY
       return
     }
-    list.push({
-      d: `M${CENTER} ${box.y + box.h} L${CENTER} ${next.y}`,
-      after: index,
-    })
-    void stationSeen
-  })
-  FORKS.forEach((fork) => {
-    const target = PLACED[fork.to]
-    const xs = fork.xs
-    list.push({
-      d: `M${xs[0]} ${fork.laneBottom} L${xs[0]} ${fork.laneBottom + 12} L${xs[xs.length - 1]} ${fork.laneBottom + 12} M${CENTER} ${fork.laneBottom + 12} L${CENTER} ${target.y}`,
-      after: fork.to,
-    })
-  })
-  return list
-}
 
-const WIRES = wires()
+    const railTop = y + CARD.h
+    const firstLaneY = railTop + FORK_GAP
+    const lastLaneY = firstLaneY + (lanes.length - 1) * (LANE.h + ROW_GAP)
+    const laneCenterY = lastLaneY + LANE.h / 2
+    const rejoinY = lastLaneY + LANE.h + REJOIN_GAP
+
+    lanes.forEach((lane, laneIndex) => {
+      placed.push({
+        code: `${index + 1}.${laneIndex + 1}`,
+        name: lane.name,
+        sub: lane.how,
+        x: LANE.x,
+        y: firstLaneY + laneIndex * (LANE.h + ROW_GAP),
+        w: LANE.w,
+        h: LANE.h,
+        lane: true,
+        pending: lane.pending,
+        gates: lane.gate.split(' · '),
+      })
+    })
+
+    const ticks = lanes
+      .map((_, laneIndex) => {
+        const center = firstLaneY + laneIndex * (LANE.h + ROW_GAP) + LANE.h / 2
+        return `M${RAIL_X} ${center} L${LANE.x} ${center}`
+      })
+      .join(' ')
+
+    wires.push({
+      d: `M${CENTER} ${railTop} L${CENTER} ${railTop + 8} L${RAIL_X} ${railTop + 8} L${RAIL_X} ${rejoinY} ${ticks} M${RAIL_X} ${rejoinY} L${CENTER} ${rejoinY} L${CENTER} ${rejoinY + REJOIN_GAP}`,
+      after: placed.length - lanes.length - 1,
+    })
+    void laneCenterY
+    y = rejoinY + REJOIN_GAP
+  })
+
+  return { placed, wires, height: y + 12 }
+}
 
 /** 一站：编号、名、规则三行，右上角一颗进度灯 */
 function Station({ box, lit, onOpen }: { box: Placed; lit: boolean; onOpen?: () => void }) {
   return (
     <g
-      className={`station${lit ? ' lit' : ''}${box.lane ? ' lane' : ''}${box.ghost ? ' ghost' : ''}`}
+      className={`station${lit ? ' lit' : ''}${box.lane ? ' lane' : ''}${box.pending ? ' pending' : ''}${box.ghost ? ' ghost' : ''}`}
       role={onOpen ? 'link' : undefined}
       tabIndex={onOpen ? 0 : undefined}
       aria-label={`${box.code} ${box.name}：${box.sub}`}
@@ -164,26 +126,26 @@ function Station({ box, lit, onOpen }: { box: Placed; lit: boolean; onOpen?: () 
       <text
         className={box.lane ? 'how' : 'rule'}
         x={box.x + box.w / 2}
-        y={box.y + (box.lane ? 58 : 62)}
+        y={box.y + (box.lane ? 59 : 62)}
         textAnchor="middle"
       >
         {box.sub}
       </text>
-      {box.gates?.map((gate, index) => (
+      {box.gates?.slice(0, 2).map((gate, index) => (
         <text
           className="gate"
           key={gate}
           x={box.x + box.w / 2}
-          y={box.y + 73 + index * 11}
+          y={box.y + 71 + index * 11}
           textAnchor="middle"
         >
           {gate}
         </text>
       ))}
-      {box.ghost ? (
+      {box.pending || box.ghost ? (
         <>
-          <circle className="qmark" cx={box.x + box.w - 26} cy={box.y + 38} r="11" />
-          <text className="qglyph" x={box.x + box.w - 26} y={box.y + 43} textAnchor="middle">
+          <circle className="qmark" cx={box.x + box.w - 24} cy={box.y + 24} r="10" />
+          <text className="qglyph" x={box.x + box.w - 24} y={box.y + 28} textAnchor="middle">
             ?
           </text>
         </>
@@ -196,37 +158,44 @@ function Station({ box, lit, onOpen }: { box: Placed; lit: boolean; onOpen?: () 
 
 export default function Flow() {
   const navigate = useNavigate()
+  const { scope } = useParams()
+  const instance = getInstance(scope)
+  const { placed, wires, height } = layout(instance)
   const [phase, setPhase] = useState(0)
 
   useEffect(() => {
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
     if (still) {
-      const id = window.setTimeout(() => setPhase(PLACED.length), 0)
+      const id = window.setTimeout(() => setPhase(placed.length), 0)
       return () => window.clearTimeout(id)
     }
     let step = 0
     const id = window.setInterval(() => {
       step += 1
       setPhase(step)
-      if (step >= PLACED.length) window.clearInterval(id)
-    }, 240)
+      if (step >= placed.length) window.clearInterval(id)
+    }, 200)
     return () => window.clearInterval(id)
-  }, [])
+  }, [placed.length])
 
-  const last = PLACED[PLACED.length - 1]
-  const first = PLACED[0]
-  const loopY = C_H - 12
+  const last = placed[placed.length - 1]
+  const first = placed[0]
+  const loopY = height - 12
 
   return (
     <main className="pipeline">
-      <svg viewBox={`0 0 ${C_W} ${C_H}`} role="img" aria-label="八阶段：规划到监控依次推进，构建与部署各分出两种交付物，监控一段尚未建立">
+      <svg
+        viewBox={`0 0 ${C_W} ${height}`}
+        role="img"
+        aria-label={`${instance.name}：八阶段依次推进，多出口的步骤分出通道，监控一段的线上指标尚未建立`}
+      >
         <defs>
           <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
             <path d="M0 1 L9 5 L0 9" fill="none" stroke="currentColor" strokeWidth="1.6" />
           </marker>
         </defs>
 
-        {WIRES.map((wire, index) => (
+        {wires.map((wire, index) => (
           <path
             key={`w${index}`}
             className={`wire${phase > wire.after + 1 ? ' lit' : ''}`}
@@ -250,25 +219,26 @@ export default function Flow() {
           群反馈
         </text>
 
-        {/* 人在这一处过手：平台包提审 */}
-        {PLACED.filter((box) => box.lane)
+        {/* 人在这一处过手：有审核的那条通道 */}
+        {placed
+          .filter((box) => box.lane && /人工|提审/.test(box.sub + (box.gates ?? []).join('')))
           .slice(-1)
           .map((box) => (
             <g
               key="cursor"
               className="cursor"
-              transform={`translate(${box.x + box.w - 34} ${box.y + 56})`}
+              transform={`translate(${box.x + box.w - 34} ${box.y + 48})`}
             >
               <path d="M0 0 l0 20 l5 -4 l4 8 l4 -2 l-4 -8 l6 0 z" />
             </g>
           ))}
 
-        {PLACED.map((box, index) => (
+        {placed.map((box, index) => (
           <Station
             key={box.code}
             box={box}
             lit={phase > index}
-            onOpen={box.key ? () => navigate(stagePath(box.key!)) : undefined}
+            onOpen={box.key ? () => navigate(stagePath(instance.key, box.key!)) : undefined}
           />
         ))}
       </svg>

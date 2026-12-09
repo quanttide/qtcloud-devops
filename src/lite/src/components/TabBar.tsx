@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { TABS, isTabActive, type TabIcon } from '../routes'
+import { TABS, isTabActive, tabHref, type TabIcon } from '../routes'
 
 // 线性图标：流程=一列节点加连线、真题=清单、本仓=方盒；当前页着色
 const ICONS: Record<TabIcon, ReactNode> = {
@@ -39,7 +39,7 @@ function TabBar() {
       {TABS.map((tab) => (
         <Link
           key={tab.path}
-          to={tab.path}
+          to={tabHref(tab.path, pathname)}
           className={`tabItem${isTabActive(tab.path, pathname) ? ' active' : ''}`}
           aria-current={isTabActive(tab.path, pathname) ? 'page' : undefined}
         >

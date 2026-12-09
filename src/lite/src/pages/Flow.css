@@ -68,6 +68,32 @@
   fill: #fcfbf7;
 }
 
+/* 未定先后或形态的通道：虚线卡 + 问号 */
+.station.pending .card {
+  fill: #fcfbf7;
+  stroke: #cdc6b5;
+  stroke-dasharray: 7 7;
+}
+
+.station.pending .idx,
+.station.pending .how,
+.station.pending .gate {
+  fill: #a49b88;
+}
+
+.station.pending .qmark {
+  fill: #f3efe4;
+  stroke: #cdc6b5;
+  stroke-width: 1.5;
+  stroke-dasharray: 4 5;
+}
+
+.station.pending .qglyph {
+  font-size: 11px;
+  font-weight: 800;
+  fill: #a49b88;
+}
+
 .station.lane .how {
   font-size: 10px;
   font-weight: 800;

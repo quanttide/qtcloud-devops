@@ -3,7 +3,7 @@
  *
  * 阶段名与顺序取 handbook 的八阶段口径（规划→编码→构建→测试→发布→部署→运维→监控）。
  * 文案口径照 lite.code.cloud：名词用正式叫法，解释写成人话，不写口号、不用口语。
- * 构建与部署都是多出口：同一个阶段落两种交付物，所以带 `lanes`，图上分岔。
+ * 三套流程共用这条轴，差别只在每步的规则与通道（见文末 INSTANCES）。
  */
 export type Form =
   | { kind: 'table'; title?: string; head: string[]; rows: string[][] }
@@ -18,6 +18,25 @@ export type Lane = {
   how: string
   /** 准入：满足什么才算数 */
   gate: string
+  /** 先后或形态还没定：图上画虚线卡加问号 */
+  pending?: boolean
+}
+
+/**
+ * 一套流程实例：共用八阶段这条轴，只换每一步的规则与通道。
+ * 产品、游戏、文档三套流程的差别都在这里，不在轴上。
+ */
+export type Instance = {
+  key: string
+  name: string
+  /** 与轴上默认规则不同的步骤 */
+  rules?: Partial<Record<string, string>>
+  /** 这一步分出去的通道；没写的步骤就是单出口 */
+  lanes?: Partial<Record<string, Lane[]>>
+  /** 这一步产出什么；没写就不展示（不拿别的实例顶数） */
+  outputs?: Partial<Record<string, string[]>>
+  /** 这一步怎么算做完；没写就不展示 */
+  done?: Partial<Record<string, string>>
 }
 
 export type Stage = {
@@ -28,8 +47,6 @@ export type Stage = {
   en: string
   /** 规则短语：图上节点里就是这一行 */
   rule: string
-  /** 分岔：多出口的阶段才有 */
-  lanes?: Lane[]
   /** 规则摆出来的形状，一步一块 */
   forms: Form[]
   /** 这一步产出什么 */
@@ -88,14 +105,6 @@ export const STAGES: Stage[] = [
     name: '构建',
     en: 'build',
     rule: '同一份源码产出两种交付物',
-    lanes: [
-      { name: '官网', how: '源码直接上线', gate: '文件改名为 index.html' },
-      {
-        name: '平台包',
-        how: '脚本打成压缩包',
-        gate: '包内只有一个目录 · 入口文件在第一层',
-      },
-    ],
     forms: [
       {
         kind: 'snippet',
@@ -160,18 +169,6 @@ export const STAGES: Stage[] = [
     name: '部署',
     en: 'deploy',
     rule: '官网与平台各走一条上线通道',
-    lanes: [
-      {
-        name: '官网',
-        how: '秒级生效',
-        gate: '入口文件不缓存 · 未知路径回首页',
-      },
-      {
-        name: '平台包',
-        how: '以天计，等审核',
-        gate: '压缩包结构符合要求 · 广告标识已写入 · 提审版本号已登记',
-      },
-    ],
     forms: [
       {
         kind: 'snippet',
@@ -233,4 +230,132 @@ export function getStage(key: string): Stage | undefined {
 /** 阶段序号从 1 开始，取不到返回 0 */
 export function stageIndex(key: string): number {
   return STAGES.findIndex((stage) => stage.key === key) + 1
+}
+
+/**
+ * 三套流程实例。共用八阶段，通道与规则按实例写，事实来源：
+ *   游戏——qtgame-onet 的发布链路（官网与 TapTap 包）；
+ *   产品——发布操作指南（GitHub Release 制品 → 官网 / FlatPark / Snap / Windows / Mac）；
+ *   文档——MyST 站点发布（仓库 Pages 与文档桶子路径）。
+ */
+export const INSTANCES: Instance[] = [
+  {
+    key: 'game',
+    name: '游戏',
+    lanes: {
+      build: [
+        { name: '官网', how: '源码直接上线', gate: '文件改名为 index.html' },
+        {
+          name: '平台包',
+          how: '脚本打成压缩包',
+          gate: '包内只有一个目录 · 入口文件在第一层',
+        },
+      ],
+      deploy: [
+        { name: '官网', how: '秒级生效', gate: '入口文件不缓存 · 未知路径回首页' },
+        {
+          name: '平台包',
+          how: '以天计，等审核',
+          gate: '压缩包结构符合要求 · 广告标识已写入 · 提审版本号已登记',
+        },
+      ],
+    },
+  },
+  {
+    key: 'product',
+    name: '产品',
+    rules: {
+      build: '不再重新编译，采用已发布的制品',
+      release: '打一次标签产出可下载的制品',
+      deploy: '同一制品按渠道分别递进',
+    },
+    lanes: {
+      build: [
+        { name: '制品', how: '由发布阶段产出', gate: '下载地址公开 · 校验和可对 · 命名稳定' },
+      ],
+      deploy: [
+        { name: '官网', how: '自主发布，即时生效', gate: '无外部审核' },
+        { name: 'FlatPark', how: '每个里程碑提交', gate: '人工审一遍，最慢' },
+        { name: 'Snap', how: 'edge 先上，stable 由人晋升', gate: '机器审核' },
+        { name: 'Windows', how: '先后未定', gate: '排期未定', pending: true },
+        { name: 'Mac', how: '先后未定', gate: '排期未定', pending: true },
+      ],
+    },
+    outputs: {
+      build: ['已发布的制品（下载地址、校验和、命名）'],
+      release: ['版本标签', '制品下载地址与校验和'],
+      deploy: ['计划文件：每渠道 from → to 与门禁结论', '渠道状态记录'],
+    },
+    done: {
+      build: '制品能下载，校验和与声明一致',
+      release: '下载地址公开、校验和可对、命名稳定',
+      deploy: '每个渠道都能说出这一版处在哪个状态',
+    },
+  },
+  {
+    key: 'docs',
+    name: '文档',
+    rules: {
+      build: '把文档编译成静态站点',
+      release: '推送主分支即产出站点',
+      test: '构建通过且目录已注册',
+      deploy: '站点发到仓库 Pages 与文档桶',
+      operate: '证书与缓存由平台托管',
+      monitor: '构建校验已设，线上指标未建',
+    },
+    lanes: {
+      build: [
+        { name: '站点产物', how: 'MyST 编译', gate: '产物在 _build/html · 入口 index.html 存在' },
+      ],
+      deploy: [
+        { name: '仓库 Pages', how: '推送主分支自动发布', gate: '构建立即生效，无外部审核' },
+        {
+          name: '文档站子路径',
+          how: '上传到文档桶的一段路径',
+          gate: '目录前缀固定 · 缓存 5 分钟',
+        },
+      ],
+    },
+    outputs: {
+      build: ['静态站点产物（_build/html）'],
+      test: ['构建通过的站点产物'],
+      release: ['主分支上的文档提交'],
+      deploy: ['仓库 Pages 上的站点', '文档桶内的站点目录'],
+      operate: ['由平台续期的证书与目录缓存'],
+      monitor: ['构建产物校验'],
+    },
+    done: {
+      build: '产物里有 index.html',
+      test: '构建通过且目录已在目录表中注册',
+      release: '推送主分支后站点内容随之更新',
+      deploy: '两个地址打开都是这一版',
+      operate: '站点与证书无需人工介入',
+      monitor: '拿掉一次构建，流程确实失败',
+    },
+  },
+]
+
+/** 按 key 取实例；取不到回落到游戏 */
+export function getInstance(key: string | undefined): Instance {
+  return INSTANCES.find((item) => item.key === key) ?? INSTANCES[0]
+}
+
+/** 某个实例在某一步的规则：实例覆盖优先 */
+export function ruleOf(instance: Instance, stage: Stage): string {
+  return instance.rules?.[stage.key] ?? stage.rule
+}
+
+/** 某个实例在某一步的通道；没有就是单出口 */
+export function lanesOf(instance: Instance, stage: Stage): Lane[] {
+  return instance.lanes?.[stage.key] ?? []
+}
+
+/** 某个实例在某一步的产出：没写就是空，不拿别的实例顶数 */
+export function outputsOf(instance: Instance, stage: Stage): string[] {
+  return instance.outputs?.[stage.key] ?? (instance.key === 'game' ? stage.outputs : [])
+}
+
+/** 某个实例在某一步的完成判据：没写就是空 */
+export function doneOf(instance: Instance, stage: Stage): string {
+  return instance.done?.[stage.key] ?? (instance.key === 'game' ? stage.done : '')
 }
