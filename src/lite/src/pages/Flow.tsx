@@ -40,7 +40,7 @@ function boxes(): Box[] {
     if (index <= 5) {
       list.push({
         key: stage.key,
-        code: String(index),
+        code: String(index + 1),
         name: stage.name,
         rule: stage.rule,
         x: CARD.x,
@@ -55,7 +55,7 @@ function boxes(): Box[] {
   deploy.lanes?.forEach((lane, index) => {
     list.push({
       key: `${deploy.key}-${index}`,
-      code: `5.${index + 1}`,
+      code: `6.${index + 1}`,
       name: lane.name,
       rule: lane.lag,
       x: LANES[index].x,
@@ -68,7 +68,7 @@ function boxes(): Box[] {
   ;[STAGES[6], STAGES[7]].forEach((stage, index) => {
     list.push({
       key: stage.key,
-      code: String(6 + index),
+      code: String(7 + index),
       name: stage.name,
       rule: stage.rule,
       x: CARD.x,
@@ -171,8 +171,6 @@ export default function Flow() {
 
   return (
     <main className="pipeline">
-      <p className="claim">八步，机器走完；人只在一处过手</p>
-
       <svg viewBox={`0 0 ${C_W} ${C_H}`} role="img" aria-label="八阶段：规划到监控一路往下，部署分出官网与平台包两条通道，平台包要人提审">
         <defs>
           <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
@@ -231,11 +229,6 @@ export default function Flow() {
           />
         ))}
       </svg>
-
-      <p className="legend">
-        <span className="legendDash" aria-hidden="true" />
-        虚线是还没建的一段；7 号站的问号是欠着的指标
-      </p>
     </main>
   )
 }

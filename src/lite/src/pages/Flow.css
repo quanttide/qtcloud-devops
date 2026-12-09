@@ -1,16 +1,6 @@
 /* 管线图：纸面底、圆角卡、虚线连线，走一步亮一格（对齐 product.cloud 的发布图） */
 .pipeline {
-  padding-top: 1rem;
-}
-
-/* 一屏一句话：标题就是这句主张 */
-.claim {
-  margin: 0 0 1.1rem;
-  font-size: 1.12rem;
-  font-weight: 800;
-  line-height: 1.35;
-  letter-spacing: -0.01em;
-  color: #20272a;
+  padding-top: 0.8rem;
 }
 
 .pipeline svg {
@@ -148,22 +138,6 @@
 .cursor path {
   fill: #20272a;
   opacity: 0.75;
-}
-
-.legend {
-  margin: 0.6rem 0 0;
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  font-size: 0.76rem;
-  color: #8a8375;
-}
-
-.legendDash {
-  flex: none;
-  width: 1.4rem;
-  height: 0;
-  border-top: 2px dashed #cdc6b5;
 }
 
 @media (prefers-reduced-motion: reduce) {

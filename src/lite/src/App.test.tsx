@@ -24,6 +24,21 @@ describe('外壳与页签冒烟', () => {
     expect(names).toEqual(STAGES.map((stage) => stage.name))
   })
 
+  it('编号 1–8，部署分叉跟着编 6.1 / 6.2', () => {
+    window.history.pushState({}, '', '/')
+    const { container } = render(<App />)
+    const codes = Array.from(container.querySelectorAll('.station .idx')).map(
+      (node) => node.textContent,
+    )
+    expect(codes).toEqual(['1', '2', '3', '4', '5', '6', '6.1', '6.2', '7', '8'])
+  })
+
+  it('图上不写说明：没有图例与主张句', () => {
+    window.history.pushState({}, '', '/')
+    const { container } = render(<App />)
+    expect(container.querySelectorAll('.legend, .claim')).toHaveLength(0)
+  })
+
   it('部署分出两条通道：官网与平台包', () => {
     window.history.pushState({}, '', '/')
     const { container } = render(<App />)
@@ -100,10 +115,11 @@ describe('外壳与页签冒烟', () => {
     expect(window.location.pathname).toBe('/')
   })
 
-  it('本仓页把命令摆成表', () => {
+  it('本仓页只有一张命令表，没有自述', () => {
     window.history.pushState({}, '', '/repo')
     const { container } = render(<App />)
     expect(container.querySelectorAll('.formTable tbody tr')).toHaveLength(5)
+    expect(container.querySelectorAll('.stageMeta')).toHaveLength(0)
   })
 
   it('未知路径回图页', () => {
