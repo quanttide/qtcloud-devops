@@ -444,8 +444,8 @@ jobs:
       - name: Apply infrastructure (Terraform)
         working-directory: manifests/terraform
         env:
-          ALICLOUD_ACCESS_KEY_ID: ${{{{ secrets.ALIYUN_ACCESS_KEY_ID }}}}
-          ALICLOUD_ACCESS_KEY_SECRET: ${{{{ secrets.ALIYUN_ACCESS_KEY_SECRET }}}}
+          ALICLOUD_ACCESS_KEY: ${{{{ secrets.ALIYUN_ACCESS_KEY_ID }}}}
+          ALICLOUD_SECRET_KEY: ${{{{ secrets.ALIYUN_ACCESS_KEY_SECRET }}}}
         run: |
           terraform init \
             -backend-config="bucket=${{{{ secrets.TF_STATE_BUCKET || 'quanttide-terraform-state' }}}}" \
@@ -526,8 +526,8 @@ jobs:
       - name: Apply infrastructure (Terraform)
         working-directory: manifests/terraform
         env:
-          ALICLOUD_ACCESS_KEY_ID: ${{{{ secrets.ALIYUN_ACCESS_KEY_ID }}}}
-          ALICLOUD_ACCESS_KEY_SECRET: ${{{{ secrets.ALIYUN_ACCESS_KEY_SECRET }}}}
+          ALICLOUD_ACCESS_KEY: ${{{{ secrets.ALIYUN_ACCESS_KEY_ID }}}}
+          ALICLOUD_SECRET_KEY: ${{{{ secrets.ALIYUN_ACCESS_KEY_SECRET }}}}
         run: |
           terraform init \
             -backend-config="bucket=${{{{ secrets.TF_STATE_BUCKET || 'quanttide-terraform-state' }}}}" \
@@ -723,8 +723,8 @@ mod tests {
         );
         // terraform 步骤必须带阿里云凭据，否则 backend/provider 拿不到 key
         assert!(
-            wf.content.contains("ALICLOUD_ACCESS_KEY_ID"),
-            "terraform apply 步骤应注入 ALICLOUD_ACCESS_KEY_ID"
+            wf.content.contains("ALICLOUD_ACCESS_KEY:"),
+            "terraform apply 步骤应注入 ALICLOUD_ACCESS_KEY"
         );
     }
 }
