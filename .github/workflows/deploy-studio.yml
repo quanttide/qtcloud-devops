@@ -1,0 +1,68 @@
+# 部署 studio：推送 studio/* tag 时构建 Flutter Web，上传 OSS 桶并刷新 CDN。
+# IaC 由本地 terraform apply 一次性建好（manifests/terraform，state: qtcloud-devops/studio.tfstate，
+# 模块 quanttide-platform//static-site：桶 + CDN + DNS + https_force/私有回源/SPA 回退），
+# workflow 不做 apply——对齐 deploy-site.yml 惯例（qtcloud-code / qtcloud-execute）。
+# 所需 GitHub secrets（org 级）：ALIYUN_ACCESS_KEY_ID / ALIYUN_ACCESS_KEY_SECRET
+
+name: Deploy Studio
+
+on:
+  push:
+    tags:
+      - 'studio/**'
+
+concurrency:
+  group: deploy-studio
+  cancel-in-progress: false
+
+env:
+  OSS_BUCKET: qtcloud-devops-studio
+  OSS_ENDPOINT: oss-cn-hangzhou.aliyuncs.com
+  CDN_DOMAIN: studio.devops.cloud.quanttide.com
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Build web
+        working-directory: src/studio
+        run: |
+          flutter pub get && flutter build web --release
+
+      - name: Setup ossutil
+        uses: manyuanrong/setup-ossutil@v3.0
+        with:
+          endpoint: ${{ env.OSS_ENDPOINT }}
+          access-key-id: ${{ secrets.ALIYUN_ACCESS_KEY_ID }}
+          access-key-secret: ${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}
+      - name: Upload to OSS（产物长缓存）
+        run: ossutil cp src/studio/build/web/ oss://${{ env.OSS_BUCKET }}/ -r -f --meta=Cache-Control:public,max-age=31536000
+      - name: Upload to OSS（入口文件 no-cache）
+        run: |
+          for f in index.html flutter_bootstrap.js flutter_service_worker.js; do
+            if [ -f "src/studio/build/web/${f}" ]; then
+              ossutil cp "src/studio/build/web/${f}" "oss://${{ env.OSS_BUCKET }}/${f}" -f --meta=Cache-Control:no-cache
+            fi
+          done
+
+      - name: Refresh CDN
+        run: |
+          pip install aliyun-python-sdk-cdn
+          python -c "
+          from aliyunsdkcore.client import AcsClient
+          from aliyunsdkcdn.request.v20180510.RefreshObjectCachesRequest import RefreshObjectCachesRequest
+          import os
+          cli = AcsClient(os.environ['ALIYUN_ACCESS_KEY_ID'], os.environ['ALIYUN_ACCESS_KEY_SECRET'], 'cn-hangzhou')
+          req = RefreshObjectCachesRequest()
+          req.set_ObjectPath('https://${{ env.CDN_DOMAIN }}/')
+          req.set_ObjectType('Directory')
+          cli.do_action_with_exception(req)
+          "
+        env:
+          ALIYUN_ACCESS_KEY_ID: ${{ secrets.ALIYUN_ACCESS_KEY_ID }}
+          ALIYUN_ACCESS_KEY_SECRET: ${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}
