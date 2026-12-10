@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## [0.12.0-alpha.1] - 2026-12-10
+
+### Breaking
+
+- `release audit` 重写为历史发布合规对账：删除 `-v/--version` 参数，不再猜版本做发布预检，改为遍历历史 tag / GitHub Release / CHANGELOG / 契约 scope 判违规
+- 删除 `release/precheck.rs`（原仅供 audit 使用）；发布预检语义归 `publish` 的 `validate_plan`
+
+### Changed
+
+- 新增 `gh::list_releases`（`gh api repos/*/releases`），审计全量对账 Release 唯一性、Draft 状态与 body 同步
+- 审计分级：违规（❌）影响退出码；预发布登记不全仅警告（⚠）；无远程或 gh 不可用时 Release 对账跳过不判红
+- `release publish` 预检新增工作区状态与远程仓库两项警告（不阻断）
+- 聚合 `audit` 不再吞掉 release 审计失败，传播退出码
+
 ## [0.11.0] - 2026-07-16
 
 ### Breaking
