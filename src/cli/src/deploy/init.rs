@@ -443,6 +443,9 @@ jobs:
 
       - name: Apply infrastructure (Terraform)
         working-directory: manifests/terraform
+        env:
+          ALICLOUD_ACCESS_KEY_ID: ${{{{ secrets.ALIYUN_ACCESS_KEY_ID }}}}
+          ALICLOUD_ACCESS_KEY_SECRET: ${{{{ secrets.ALIYUN_ACCESS_KEY_SECRET }}}}
         run: |
           terraform init \
             -backend-config="bucket=${{{{ secrets.TF_STATE_BUCKET || 'quanttide-terraform-state' }}}}" \
@@ -522,6 +525,9 @@ jobs:
         uses: hashicorp/setup-terraform@v3
       - name: Apply infrastructure (Terraform)
         working-directory: manifests/terraform
+        env:
+          ALICLOUD_ACCESS_KEY_ID: ${{{{ secrets.ALIYUN_ACCESS_KEY_ID }}}}
+          ALICLOUD_ACCESS_KEY_SECRET: ${{{{ secrets.ALIYUN_ACCESS_KEY_SECRET }}}}
         run: |
           terraform init \
             -backend-config="bucket=${{{{ secrets.TF_STATE_BUCKET || 'quanttide-terraform-state' }}}}" \
@@ -714,6 +720,11 @@ mod tests {
         assert!(
             wf.content.contains("${f}"),
             "入口文件上传应使用 shell 变量 ${{f}}"
+        );
+        // terraform 步骤必须带阿里云凭据，否则 backend/provider 拿不到 key
+        assert!(
+            wf.content.contains("ALICLOUD_ACCESS_KEY_ID"),
+            "terraform apply 步骤应注入 ALICLOUD_ACCESS_KEY_ID"
         );
     }
 }
