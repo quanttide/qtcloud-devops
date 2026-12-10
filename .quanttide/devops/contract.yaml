@@ -40,3 +40,9 @@ scopes:
     build_tool: flutter
     registry: pubdev
     ci_workflow: studio-ci
+  site:
+    dir: src/site
+    language: typescript
+    framework: react
+    build_tool: vite
+    ci_workflow: deploy-site
