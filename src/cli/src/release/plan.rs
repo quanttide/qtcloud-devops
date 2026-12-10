@@ -344,6 +344,29 @@ mod tests {
     }
 
     #[test]
+    fn test_validate_plan_rejects_missing_changelog_entry() {
+        // LLM 不可用时 changelog_content=None，缺条目必须确定性拦下（原集成测试意图下沉）
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("CHANGELOG.md"), "## [1.0.0]\n\ncontent\n").unwrap();
+        let plan = ReleasePlan {
+            version: "v2.0.0".into(),
+            ver: "2.0.0".into(),
+            repo_path: d.path().to_path_buf(),
+            scope_dir: d.path().to_path_buf(),
+            force: false,
+            config_updates: vec![],
+            changelog_content: None,
+            lockfile_needs_update: false,
+        };
+        let result = validate_plan(&plan);
+        assert!(result.is_err(), "缺 CHANGELOG 条目应拒绝");
+        assert!(
+            result.unwrap_err().to_string().contains("未找到 2.0.0"),
+            "错误信息应指明缺失的版本"
+        );
+    }
+
+    #[test]
     fn test_validate_plan_rejects_inconsistent_config() {
         // 无 config_updates 覆盖时，盘上版本不一致应拒绝
         let d = tempfile::tempdir().unwrap();

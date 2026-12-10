@@ -1,5 +1,3 @@
-use std::io::Write;
-
 fn git_init(path: &std::path::Path) -> std::path::PathBuf {
     std::process::Command::new("git")
         .args(["init", "-b", "main"])
@@ -227,23 +225,6 @@ fn test_release_publish_idempotent() {
         None
     )
     .is_ok());
-}
-
-#[test]
-fn test_release_publish_fails_when_changelog_entry_missing() {
-    // 离线（LLM_API_KEY 未配置）时自动生成不可用，缺失版本条目应确定性报错且不破坏原文件。
-    let dir = tempfile::tempdir().unwrap();
-    git_init(dir.path());
-    std::fs::write(dir.path().join("CHANGELOG.md"), "## [1.0.0]\n\ncontent\n").unwrap();
-    let result =
-        qtcloud_devops_cli::release::publish(Some("v2.0.0"), dir.path(), true, false, false, None);
-    assert!(
-        result.is_err(),
-        "离线且缺少 CHANGELOG 条目时应报错, 得到: {:?}",
-        result
-    );
-    let changelog = std::fs::read_to_string(dir.path().join("CHANGELOG.md")).unwrap_or_default();
-    assert!(changelog.contains("## [1.0.0]"), "原有的 v1.0.0 条目应保留");
 }
 
 #[test]
