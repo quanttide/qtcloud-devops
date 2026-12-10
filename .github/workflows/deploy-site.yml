@@ -1,5 +1,7 @@
-# 部署 site：推送 site/* tag 时，应用 IaC（terraform apply -target=module.site）并完成发布/上传。
-# 共享模块源：git::https://github.com/quanttide/quanttide-platform.git//manifests/terraform/modules/static-site|fc
+# 部署 site：推送 site/* tag 时构建 Vite 静态站，上传 OSS 桶并刷新 CDN。
+# IaC 由本地 terraform apply 一次性建好（manifests/terraform，state: qtcloud-devops/site.tfstate，
+# 模块 quanttide-platform//static-site：桶 + CDN + DNS + https_force/私有回源/SPA 回退），
+# workflow 不做 apply——对齐 deploy-site.yml 惯例（qtcloud-code / qtcloud-execute）。
 # 所需 GitHub secrets（org 级）：ALIYUN_ACCESS_KEY_ID / ALIYUN_ACCESS_KEY_SECRET
 
 name: Deploy Site
@@ -26,21 +28,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-
-      - name: Setup terraform
-        uses: hashicorp/setup-terraform@v3
-
-      - name: Apply infrastructure (Terraform)
-        working-directory: manifests/terraform
-        env:
-          ALICLOUD_ACCESS_KEY: ${{ secrets.ALIYUN_ACCESS_KEY_ID }}
-          ALICLOUD_SECRET_KEY: ${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}
-        run: |
-          terraform init \
-            -backend-config="bucket=${{ secrets.TF_STATE_BUCKET || 'quanttide-terraform-state' }}" \
-            -backend-config="key=qtcloud-devops/site.tfstate" \
-            -backend-config="region=cn-hangzhou"
-          terraform apply -input=false -auto-approve -target=module.site
 
       - name: Build site
         working-directory: src/site
