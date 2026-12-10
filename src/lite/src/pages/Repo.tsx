@@ -1,4 +1,4 @@
-import { EDGE, PROJECTS } from '../models/project'
+import { EDGE, PROJECTS, TRIGGER } from '../models/project'
 import './Repo.css'
 
 // 本页只有一个内容：每个项目一张卡——仓库是源，边（GitHub Actions）分到官网与 TapTap
@@ -20,7 +20,10 @@ function Repo() {
 
             <div className="edge" aria-hidden="true">
               <span className="edgeLine" />
-              <span className="edgeLabel">{EDGE}</span>
+              <span className="edgeLabel">
+                {EDGE}
+                <span className="edgeTrigger">触发：{TRIGGER}</span>
+              </span>
             </div>
 
             <div className="targets">

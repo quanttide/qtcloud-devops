@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EDGE, PROJECTS } from './project'
+import { EDGE, PROJECTS, TRIGGER } from './project'
 
 describe('项目节点契约', () => {
   it('两个项目，key 不重复', () => {
@@ -28,7 +28,8 @@ describe('项目节点契约', () => {
     }
   })
 
-  it('边是 Actions，不是节点', () => {
+  it('边是 Actions，触发规则是 vX.Y.Z tag', () => {
     expect(EDGE).toBe('GitHub Actions 自动处理')
+    expect(TRIGGER).toBe('git tag vX.Y.Z')
   })
 })

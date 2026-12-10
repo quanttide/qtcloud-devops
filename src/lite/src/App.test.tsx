@@ -46,13 +46,14 @@ describe('项目卡', () => {
     })
   })
 
-  it('边是 Actions 标注，不是节点', () => {
+  it('边是 Actions 标注，带 vX.Y.Z 触发规则，且不是节点', () => {
     at('/')
     const { container } = render(<App />)
     const edges = container.querySelectorAll('.edge')
     expect(edges).toHaveLength(PROJECTS.length)
     edges.forEach((edge) => {
       expect(edge.textContent).toContain('GitHub Actions 自动处理')
+      expect(edge.textContent).toContain('触发：git tag vX.Y.Z')
       expect(edge.querySelector('a')).toBeNull()
     })
   })

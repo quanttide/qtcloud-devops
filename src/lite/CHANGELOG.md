@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [0.1.0-beta.3] - 2026-12-10
+
+### Added
+
+- 边上标触发规则：发布由 `git tag vX.Y.Z` 触发（models/project.ts 的 TRIGGER 常量）
+
 ## [0.1.0-beta.2] - 2026-12-10
 
 ### Changed

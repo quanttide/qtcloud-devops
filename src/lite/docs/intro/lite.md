@@ -12,12 +12,12 @@
 
 ```text
 GitHub 仓库（源）
-      │  GitHub Actions 自动处理（边）
+      │  GitHub Actions 自动处理（边）——触发：git tag vX.Y.Z
       ├──→ 官网（节点）
       └──→ TapTap（节点）
 ```
 
-仓库是源，Actions 是边，官网与 TapTap 是边上分出去的两个独立节点——一条边两个出口，不是三个节点串成链。先上两个游戏：量潮连连看（qtgame-onet）、量潮模拟经营游戏（qtgame-tycoon）。
+仓库是源，Actions 是边，官网与 TapTap 是边上分出去的两个独立节点——一条边两个出口，不是三个节点串成链。**发布由 `vX.Y.Z` 形态的 git tag 触发**，标在边上。先上两个游戏：量潮连连看（qtgame-onet）、量潮模拟经营游戏（qtgame-tycoon）。
 
 ## 它不做什么
 

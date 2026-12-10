@@ -92,6 +92,14 @@
   padding-left: 12px;
   background: var(--card);
   position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.edgeTrigger {
+  color: var(--accent);
+  font-weight: 600;
 }
 
 /* 两个目标：从竖边分出的横支，各挂一个节点 */

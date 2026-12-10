@@ -19,12 +19,12 @@ Web 形态（Vite + React + TypeScript，不发小程序），与 `src/site` 同
 
 ```text
 GitHub 仓库（源节点）
-      │  GitHub Actions 自动处理（边）
+      │  GitHub Actions 自动处理（边）——触发：git tag vX.Y.Z
       ├──→ 官网（节点）
       └──→ TapTap（节点）
 ```
 
-仓库节点带原始地址，官网与商店节点带上线地址与 App id；边只是标注，不可点。两个目标各自独立生效，一条边分出去，不是三个节点串成链。
+仓库节点带原始地址，官网与商店节点带上线地址与 App id；边只是标注，不可点，**发布由 `vX.Y.Z` 形态的 git tag 触发**。两个目标各自独立生效，一条边分出去，不是三个节点串成链。
 
 ## 结构
 
@@ -49,7 +49,7 @@ src/lite/
 
 内容静态在 `src/models/project.ts` 里，不从服务端取，也不需要登录：页面没有账号，不给登录门，页面全部可见。
 
-- `models/project.ts`：一项目一个节点组——`url`（仓库原始地址）、`targets`（上线目标，官网与 TapTap 各自独立，带 `note` 放 App id），边的文案 `EDGE` 也在这里
+- `models/project.ts`：一项目一个节点组——`url`（仓库原始地址）、`targets`（上线目标，官网与 TapTap 各自独立，带 `note` 放 App id）；边的文案 `EDGE` 与触发规则 `TRIGGER` 也在这里
 
 加项目或换地址只改这一个文件，页面不动；契约由 `src/models/project.test.ts` 锁住：两个项目 key 不重复、每个都是仓库源 + 官网与 TapTap 两节点、地址全 https、TapTap 带 App id、边是 Actions 不是节点。
 
