@@ -1,0 +1,147 @@
+.page {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 3.5rem 1.5rem 4rem;
+}
+
+.hero {
+  padding: 2.5rem 0 3rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--blue);
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.hero h1 {
+  margin: 0.4rem 0 0.8rem;
+  font-size: clamp(2.4rem, 6vw, 3.6rem);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.lede {
+  margin: 0 0 1.6rem;
+  max-width: 46rem;
+  color: var(--muted);
+  font-size: 17px;
+}
+
+.lede b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.install {
+  margin: 0;
+  padding: 0.9rem 1.1rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-x: auto;
+}
+
+.install code {
+  color: var(--green);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.sub {
+  margin: 0.7rem 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+section {
+  margin-top: 3rem;
+}
+
+h2 {
+  margin: 0 0 1.2rem;
+  font-size: 22px;
+  letter-spacing: -0.01em;
+}
+
+.lenses {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 1rem;
+}
+
+.lens {
+  margin: 0;
+  padding: 1.1rem 1.2rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.lens h3 {
+  margin: 0 0 0.5rem;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.lens h3 code {
+  color: var(--text);
+  font-size: 15px;
+}
+
+.lens-when {
+  margin-left: 0.5rem;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.lens p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.lens .lights {
+  display: flex;
+  gap: 0.9rem;
+  margin-top: 0.7rem;
+}
+
+.light {
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.light.pass { color: var(--green); }
+.light.fail { color: var(--red); }
+.light.warn { color: var(--amber); }
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: 3.5rem;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+
+footer a {
+  color: var(--blue);
+  text-decoration: none;
+}
+
+footer a:hover {
+  text-decoration: underline;
+}
+
+.foot-note {
+  color: var(--muted);
+}

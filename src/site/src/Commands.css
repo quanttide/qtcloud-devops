@@ -1,0 +1,31 @@
+.groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+  gap: 0.7rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.8rem;
+  justify-content: space-between;
+  margin: 0;
+  padding: 0.75rem 1rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.group-name {
+  color: var(--blue);
+  font-size: 14px;
+}
+
+.group-duty {
+  color: var(--muted);
+  font-size: 13px;
+}

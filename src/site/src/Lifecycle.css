@@ -1,0 +1,71 @@
+.stages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: stage;
+}
+
+.stage {
+  position: relative;
+  margin: 0;
+  padding: 1.1rem 1.2rem 1.2rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+/* 阶段色条：蓝→绿→黄→红，与流水线语义一致 */
+.stage::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: var(--border);
+}
+
+.tone-blue::before { background: var(--blue); }
+.tone-green::before { background: var(--green); }
+.tone-amber::before { background: var(--amber); }
+.tone-red::before { background: var(--red); }
+
+.stage-index {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.stage h3 {
+  margin: 0.2rem 0 0.3rem;
+  font-family: var(--mono);
+  font-size: 19px;
+}
+
+.stage-duty {
+  margin: 0 0 0.7rem;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.stage-cmd {
+  display: inline-block;
+  color: var(--text);
+  font-size: 13px;
+  padding: 0.15rem 0.5rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+
+.lifecycle-note {
+  margin: 1.2rem 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.lifecycle-note code {
+  color: var(--blue);
+}
