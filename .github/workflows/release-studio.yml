@@ -1,14 +1,14 @@
-name: studio-ci
+name: release-studio
 on:
   push:
     branches: [main]
     paths:
       - 'src/studio/**'
-      - '.github/workflows/studio-ci.yml'
+      - '.github/workflows/release-studio.yml'
   pull_request:
     paths:
       - 'src/studio/**'
-      - '.github/workflows/studio-ci.yml'
+      - '.github/workflows/release-studio.yml'
 
 jobs:
   check:

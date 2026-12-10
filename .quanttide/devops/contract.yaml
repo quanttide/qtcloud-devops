@@ -39,7 +39,7 @@ scopes:
     framework: flutter
     build_tool: flutter
     registry: pubdev
-    ci_workflow: studio-ci
+    ci_workflow: release-studio
   site:
     dir: src/site
     language: typescript
