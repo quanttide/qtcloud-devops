@@ -68,6 +68,7 @@ status（看数据）→ audit（对照标准做评价）→ 分发到子 skill�
 | `qtcloud-devops-plan` | 规划、进度、ROADMAP | ROADMAP 查看/清理/编辑/审计 |
 | `qtcloud-devops-test` | 测试、覆盖率、CI 失败 | 测试状态查看/清理/审计 |
 | `qtcloud-devops-release` | 发布、发版、bump、tag | 版本号审议、publish 审计、CHANGELOG、GitHub Release |
+| `qtcloud-devops-deploy` | 部署、上线、起站、CDN、域名、站体检 | deploy init/status/audit、发版上线与回读验收 |
 
 ## 路由规则
 
