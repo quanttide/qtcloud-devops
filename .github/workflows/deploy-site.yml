@@ -55,7 +55,7 @@ jobs:
       - name: Upload to OSS（入口文件 no-cache）
         run: |
           for f in index.html; do
-            ossutil cp "src/site/dist/${{ f }}" "oss://${{ env.OSS_BUCKET }}/${{ f }}" -f --meta=Cache-Control:no-cache
+            ossutil cp "src/site/dist/${f}" "oss://${{ env.OSS_BUCKET }}/${f}" -f --meta=Cache-Control:no-cache
           done
 
       - name: Refresh CDN

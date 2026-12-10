@@ -466,7 +466,7 @@ jobs:
       - name: Upload to OSS（入口文件 no-cache）
         run: |
           for f in index.html; do
-            ossutil cp "{upload_dir}/${{{{ f }}}}" "oss://${{{{ env.OSS_BUCKET }}}}/${{{{ f }}}}" -f --meta=Cache-Control:no-cache
+            ossutil cp "{upload_dir}/${{f}}" "oss://${{{{ env.OSS_BUCKET }}}}/${{f}}" -f --meta=Cache-Control:no-cache
           done
 
       - name: Refresh CDN
@@ -590,7 +590,7 @@ mod tests {
         }
     }
 
-    const SCOPES: &str = "  cli:\n    dir: src/cli\n    language: rust\n  provider:\n    dir: src/provider\n    language: go\n  studio:\n    dir: src/studio\n    language: dart\n";
+    const SCOPES: &str = "  cli:\n    dir: src/cli\n    language: rust\n  provider:\n    dir: src/provider\n    language: go\n  studio:\n    dir: src/studio\n    language: dart\n  site:\n    dir: src/site\n    language: typescript\n";
 
     #[test]
     fn test_parse_domain_subdomain() {
@@ -694,5 +694,26 @@ mod tests {
             init(&opts("x.quanttide.com", "missing", d.path())),
             Err(DeployError::ScopeNotFound(_))
         ));
+    }
+
+    #[test]
+    fn test_init_workflow_shell_vars_not_actions_expression() {
+        // GitHub Actions 表达式里没有 shell 变量：${{ f }} 会让 workflow 在
+        // 解析期直接失败（workflow_name 为 null、0 job）。shell 变量必须用 ${f}。
+        let d = contract_repo(SCOPES);
+        let r = init(&opts("site.example.com", "site", d.path())).unwrap();
+        let wf = r
+            .files
+            .iter()
+            .find(|f| f.path.to_string_lossy().contains("deploy-site.yml"))
+            .unwrap();
+        assert!(
+            !wf.content.contains("${{ f }}"),
+            "shell 变量不得写成 Actions 表达式"
+        );
+        assert!(
+            wf.content.contains("${f}"),
+            "入口文件上传应使用 shell 变量 ${{f}}"
+        );
     }
 }
