@@ -18,7 +18,7 @@ concurrency:
 env:
   OSS_BUCKET: qtcloud-devops-site
   OSS_ENDPOINT: oss-cn-hangzhou.aliyuncs.com
-  CDN_DOMAIN: site.devops.cloud.quanttide.com
+  CDN_DOMAIN: devops.cloud.quanttide.com
 
 jobs:
   deploy:
