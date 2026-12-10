@@ -1,37 +1,40 @@
-// 本仓：只有一张命令表，不写自述
-const COMMANDS = [
-  { cmd: 'npm install', what: '装依赖' },
-  { cmd: 'npm run dev', what: '本地预览（--host 0.0.0.0）' },
-  { cmd: 'npm run build', what: 'tsc -b && vite build' },
-  { cmd: 'npm run lint', what: 'eslint .' },
-  { cmd: 'npm test', what: 'vitest run' },
-]
+import { EDGE, PROJECTS } from '../models/project'
+import './Repo.css'
 
+// 本页只有一个内容：每个项目一张卡——仓库是源，边（GitHub Actions）分到官网与 TapTap
 function Repo() {
   return (
-    <main>
-      <div className="formBlock">
-        <div className="formTableWrap">
-          <table className="formTable">
-            <thead>
-              <tr>
-                <th>命令</th>
-                <th>做什么</th>
-              </tr>
-            </thead>
-            <tbody>
-              {COMMANDS.map((item) => (
-                <tr key={item.cmd}>
-                  <td>
-                    <code>{item.cmd}</code>
-                  </td>
-                  <td>{item.what}</td>
-                </tr>
+    <main className="repoList">
+      {PROJECTS.map((p) => (
+        <section className="projCard" key={p.key}>
+          <header className="projHead">
+            <h2>{p.name}</h2>
+            <span className="projRepo">{p.repo}</span>
+          </header>
+
+          <div className="fork">
+            <a className="node nodeRepo" href={p.url} target="_blank" rel="noreferrer">
+              <span className="nodeRole">GitHub 仓库</span>
+              <span className="nodeAddr">{p.url.replace('https://', '')}</span>
+            </a>
+
+            <div className="edge" aria-hidden="true">
+              <span className="edgeLine" />
+              <span className="edgeLabel">{EDGE}</span>
+            </div>
+
+            <div className="targets">
+              {p.targets.map((t) => (
+                <a className="node nodeTarget" href={t.url} target="_blank" rel="noreferrer" key={t.label}>
+                  <span className="nodeRole">{t.label}</span>
+                  <span className="nodeAddr">{t.url.replace(/^https?:\/\//, '')}</span>
+                  {t.note && <span className="nodeNote">{t.note}</span>}
+                </a>
               ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+            </div>
+          </div>
+        </section>
+      ))}
     </main>
   )
 }

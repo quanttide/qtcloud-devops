@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## [0.1.0-beta.2] - 2026-12-10
+
+### Changed
+
+- 页面只留 Repo：删流程页、阶段详情、三实例切换与底部页签，根路径直接进 Repo
+- Repo 改画上线分叉：GitHub 仓库是源，GitHub Actions 是边（自动处理），官网与 TapTap 是边上两个独立节点
+- 先上两个游戏：量潮连连看（qtgame-onet，官网 onet.game.quanttide.com，TapTap App 1140579）、量潮模拟经营游戏（qtgame-tycoon，官网 tycoon.game.quanttide.com，TapTap App 1104157）
+- 数据面换 models/project.ts，契约测试锁「仓库源 + 两节点 + 地址全 https + TapTap 带 App id」
+
 ## [0.1.0-beta.1] - 2026-12-09
 
 ### Changed

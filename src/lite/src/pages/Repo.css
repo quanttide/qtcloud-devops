@@ -1,0 +1,128 @@
+/* Repo 页：项目卡内的分叉——仓库是源，边分到官网与 TapTap 两个节点 */
+
+.repoList {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+}
+
+.projCard {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.projHead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.projHead h2 {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.projRepo {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+/* 分叉：源节点 → 竖边 → 两个目标节点 */
+.fork {
+  display: flex;
+  flex-direction: column;
+}
+
+.node {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  padding: 10px 12px;
+}
+
+.nodeRole {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.nodeAddr {
+  font-size: 12px;
+  color: var(--ink-soft);
+  word-break: break-all;
+}
+
+.nodeNote {
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.nodeRepo {
+  border-left: 3px solid var(--accent);
+}
+
+/* 边：竖线 + 标注（不是节点，不可点） */
+.edge {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0 8px 14px;
+  min-height: 36px;
+}
+
+.edgeLine {
+  position: absolute;
+  left: 14px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line);
+}
+
+.edgeLabel {
+  font-size: 12px;
+  color: var(--ink-soft);
+  padding-left: 12px;
+  background: var(--card);
+  position: relative;
+}
+
+/* 两个目标：从竖边分出的横支，各挂一个节点 */
+.targets {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-left: 26px;
+  position: relative;
+}
+
+.targets::before {
+  content: '';
+  position: absolute;
+  left: 14px;
+  top: -8px;
+  bottom: 24px;
+  width: 1px;
+  background: var(--line);
+}
+
+.nodeTarget {
+  position: relative;
+}
+
+.nodeTarget::before {
+  content: '';
+  position: absolute;
+  left: -12px;
+  top: 50%;
+  width: 12px;
+  height: 1px;
+  background: var(--line);
+}
