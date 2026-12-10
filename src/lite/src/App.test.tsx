@@ -53,7 +53,7 @@ describe('项目卡', () => {
     expect(edges).toHaveLength(PROJECTS.length)
     edges.forEach((edge) => {
       expect(edge.textContent).toContain('GitHub Actions 自动处理')
-      expect(edge.textContent).toContain('触发：git tag vX.Y.Z')
+      expect(edge.textContent).toContain('触发：tag 创建（vX.Y.Z）')
       expect(edge.querySelector('a')).toBeNull()
     })
   })

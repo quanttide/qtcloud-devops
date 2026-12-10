@@ -32,8 +32,8 @@ export type Project = {
 /** 边本身：GitHub Actions 自动处理（不是节点） */
 export const EDGE = 'GitHub Actions 自动处理'
 
-/** 边的触发规则：推 vX.Y.Z 形态的 tag 才发布 */
-export const TRIGGER = 'git tag vX.Y.Z'
+/** 边的触发规则：tag 创建（vX.Y.Z）这个事件触发 CI */
+export const TRIGGER = 'tag 创建（vX.Y.Z）'
 
 export const PROJECTS: Project[] = [
   {

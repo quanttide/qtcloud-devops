@@ -19,12 +19,12 @@ Web 形态（Vite + React + TypeScript，不发小程序），与 `src/site` 同
 
 ```text
 GitHub 仓库（源节点）
-      │  GitHub Actions 自动处理（边）——触发：git tag vX.Y.Z
+      │  GitHub Actions 自动处理（边）——触发：tag 创建（vX.Y.Z）
       ├──→ 官网（节点）
       └──→ TapTap（节点）
 ```
 
-仓库节点带原始地址，官网与商店节点带上线地址与 App id；边只是标注，不可点，**发布由 `vX.Y.Z` 形态的 git tag 触发**。两个目标各自独立生效，一条边分出去，不是三个节点串成链。
+仓库节点带原始地址，官网与商店节点带上线地址与 App id；边只是标注，不可点，发布由 **tag 创建（vX.Y.Z）** 这个事件触发 CI。两个目标各自独立生效，一条边分出去，不是三个节点串成链。
 
 ## 结构
 

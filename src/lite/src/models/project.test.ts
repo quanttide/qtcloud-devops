@@ -28,8 +28,8 @@ describe('项目节点契约', () => {
     }
   })
 
-  it('边是 Actions，触发规则是 vX.Y.Z tag', () => {
+  it('边是 Actions，触发规则是 tag 创建（vX.Y.Z）事件', () => {
     expect(EDGE).toBe('GitHub Actions 自动处理')
-    expect(TRIGGER).toBe('git tag vX.Y.Z')
+    expect(TRIGGER).toBe('tag 创建（vX.Y.Z）')
   })
 })
