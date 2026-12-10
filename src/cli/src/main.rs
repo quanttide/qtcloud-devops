@@ -137,12 +137,9 @@ enum ContractAction {
 
 #[derive(Subcommand)]
 enum ReleaseAction {
-    /// 发布预检审计：检查版本号、配置文件、CHANGELOG、工作区、标签冲突、远程可达性
+    /// 发布合规审计：遍历历史 tag/Release/CHANGELOG 对账，检查是否符合契约
     Audit {
-        /// 版本号。格式 `vX.Y.Z` 或 `scope/vX.Y.Z`。省略时审计全部 scope。
-        #[arg(short = 'v', long)]
-        version: Option<String>,
-        /// 仅审计指定 scope（不传时审计全部 scope）
+        /// 仅审计指定 scope（不传时审计全部，含契约外 tag）
         #[arg(long)]
         scope: Option<String>,
     },
@@ -331,7 +328,7 @@ fn run_test(action: TestAction) -> Result<(), String> {
 
 fn run_release(action: ReleaseAction) -> Result<(), String> {
     match action {
-        ReleaseAction::Audit { version, scope } => run_release_audit(version, scope),
+        ReleaseAction::Audit { scope } => run_release_audit(scope),
         ReleaseAction::Publish {
             version,
             yes,
@@ -476,14 +473,9 @@ fn run_deploy(action: DeployAction) -> Result<(), String> {
     }
 }
 
-fn run_release_audit(version: Option<String>, scope: Option<String>) -> Result<(), String> {
+fn run_release_audit(scope: Option<String>) -> Result<(), String> {
     let rp = repo_path();
-    let all_items = if let Some(v) = version {
-        qtcloud_devops_cli::release::audit(Some(&v), &rp).map(|items| vec![("".to_string(), items)])
-    } else {
-        qtcloud_devops_cli::release::audit_all(&rp, scope.as_deref())
-    }
-    .map_err(|e| format!("审计失败: {}", e))?;
+    let all_items = qtcloud_devops_cli::release::audit(&rp, scope.as_deref())?;
     print_audit_results(&all_items)
 }
 
@@ -503,7 +495,14 @@ fn print_audit_results(
         println!("{}\n{}", header, "-".repeat(50));
         let mut passed = 0u32;
         for item in items {
-            println!("  {} {}", if item.passed { "✅" } else { "❌" }, item.name);
+            let symbol = if item.warn {
+                "⚠"
+            } else if item.passed {
+                "✅"
+            } else {
+                "❌"
+            };
+            println!("  {} {}", symbol, item.name);
             println!("        {}", item.detail);
             if item.passed {
                 passed += 1;
@@ -631,8 +630,8 @@ fn run_overall_audit() -> Result<(), String> {
     println!();
     qtcloud_devops_cli::test::audit(&rp, &c, true, false).ok();
     println!();
-    qtcloud_devops_cli::release::audit_all(&rp, None).ok();
-    Ok(())
+    let items = qtcloud_devops_cli::release::audit(&rp, None)?;
+    print_audit_results(&items)
 }
 
 fn run_code(action: CodeAction) -> Result<(), String> {

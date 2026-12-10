@@ -175,6 +175,18 @@ pub fn validate_plan(plan: &ReleasePlan) -> Result<(), Box<dyn std::error::Error
         }
     }
 
+    // 4. 工作区状态（警告不阻断：publish 只提交计划内文件，未提交变更
+    //    不进发布物；发布前应确认脏变更与本次发布无关）
+    if crate::source::git::is_working_tree_dirty(&plan.repo_path) {
+        eprintln!("⚠ 工作区有未提交变更（不会进入发布物，请确认与本次发布无关）");
+    }
+
+    // 5. 远程仓库（警告不阻断：无 remote 时本地发布合法，tag 与 Release
+    //    只留在本地；事后由 release audit 的 Release 对账把关）
+    if super::get_remote_repo(&plan.repo_path).is_none() {
+        eprintln!("⚠ 未配置 GitHub 远程仓库，tag 与 Release 将只保留在本地");
+    }
+
     Ok(())
 }
 

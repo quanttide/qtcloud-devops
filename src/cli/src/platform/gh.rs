@@ -48,6 +48,59 @@ pub fn view_release_body(version: &str, repo: &str) -> Option<String> {
     }
 }
 
+/// GitHub Release 摘要。
+#[derive(Debug, Clone)]
+pub struct ReleaseInfo {
+    /// tag 名（如 `cli/v0.11.0`）。
+    pub name: String,
+    /// 是否为草稿（发布未完成）。
+    pub is_draft: bool,
+    /// Release 正文。
+    pub body: String,
+}
+
+/// 列出仓库全部 GitHub Release。
+///
+/// 返回 `None` 表示 gh CLI 不可用或访问失败——调用方应降级（跳过对账），
+/// 不把环境缺失当成违规。
+pub fn list_releases(repo: &str) -> Option<Vec<ReleaseInfo>> {
+    if !check_gh_installed() {
+        return None;
+    }
+    let out = Command::new("gh")
+        .args([
+            "api",
+            &format!("repos/{}/releases", repo),
+            "--paginate",
+            "--jq",
+            ".[] | {tag_name, draft, body}",
+        ])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let mut result = Vec::new();
+    for line in stdout.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let v: serde_json::Value = serde_json::from_str(line).ok()?;
+        result.push(ReleaseInfo {
+            name: v.get("tag_name")?.as_str()?.to_string(),
+            is_draft: v.get("draft").and_then(|d| d.as_bool()).unwrap_or(false),
+            body: v
+                .get("body")
+                .and_then(|b| b.as_str())
+                .unwrap_or("")
+                .to_string(),
+        });
+    }
+    Some(result)
+}
+
 /// 删除 GitHub Release（等价于 `gh release delete <version> --yes`）。
 pub fn delete_release(version: &str, repo: &str) -> bool {
     let out = Command::new("gh")

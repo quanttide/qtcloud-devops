@@ -1,422 +1,821 @@
-use std::path::Path;
+//! 发布审计：历史发布合规对账。
+//!
+//! 遍历已经发生的发布事实——本地 tag、GitHub Release、CHANGELOG 条目、
+//! 契约声明的 scope——逐条对照契约判违规。业务动机：AI 经常绕过工具
+//! 乱发版本，乱发会在三方事实源之间留下不一致痕迹（契约外的 tag、
+//! 断链的 tag、重名或 Draft 的 Release、对不上的 CHANGELOG）。
+//!
+//! 与 `status`（当前状态）和 `publish` 的预检（能不能发）分工：
+//! audit 只回答一个问题——**过去的发布动作合规吗**。
+//!
+//! 分级：违规（fail）影响退出码；警告（warn，如预发布登记不全）只提示；
+//! 环境缺失（无 remote、gh 不可用）降级为跳过（skip），不判红。
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use quanttide_devops::source::changelog::Changelog;
 
 use crate::contract;
 
-/// 发布审计结果项。
+/// 审计结果项。
 #[derive(Debug)]
 pub struct AuditItem {
+    /// 规则名。
     pub name: &'static str,
+    /// 是否通过（警告与跳过均视为通过，不影响退出码）。
     pub passed: bool,
+    /// 实例详情。
     pub detail: String,
+    /// 警告标记：通过但值得注意。
+    pub warn: bool,
 }
 
-/// 逐 scope 发布审计。
-pub fn audit_all(
+impl AuditItem {
+    fn pass(name: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            name,
+            passed: true,
+            detail: detail.into(),
+            warn: false,
+        }
+    }
+
+    fn fail(name: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            name,
+            passed: false,
+            detail: detail.into(),
+            warn: false,
+        }
+    }
+
+    fn warn(name: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            name,
+            passed: true,
+            detail: detail.into(),
+            warn: true,
+        }
+    }
+
+    fn skip(name: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            name,
+            passed: true,
+            detail: detail.into(),
+            warn: false,
+        }
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 事实模型
+// ═══════════════════════════════════════════════════════════════════════
+
+/// 一个本地 tag 的事实。
+#[derive(Debug, Clone)]
+struct TagFact {
+    /// tag 全名（如 `cli/v0.11.0`）。
+    tag: String,
+    /// 标准化版本号（如 `0.11.0`）。
+    version: String,
+    /// 语义版本（无法解析时为 None）。
+    semver: Option<semver::Version>,
+}
+
+impl TagFact {
+    fn new(full: &str) -> Self {
+        Self {
+            tag: full.to_string(),
+            version: contract::normalize_version(full),
+            semver: semver::Version::parse(&contract::normalize_version(full)).ok(),
+        }
+    }
+
+    /// 是否为预发布（alpha/beta/rc）。
+    fn prerelease(&self) -> bool {
+        self.semver
+            .as_ref()
+            .map(|v| !v.pre.is_empty())
+            .unwrap_or_else(|| self.version.contains('-'))
+    }
+}
+
+/// 一个 GitHub Release 的事实。
+#[derive(Debug, Clone)]
+struct ReleaseFact {
+    name: String,
+    is_draft: bool,
+    body: String,
+}
+
+/// 单个 scope 的全部审计事实。
+struct ScopeFacts {
+    name: String,
+    tags: Vec<TagFact>,
+    changelog: Option<Changelog>,
+    changelog_error: Option<String>,
+    config_versions: Vec<(String, Option<String>)>,
+}
+
+impl ScopeFacts {
+    fn collect(name: &str, dir: &Path, tags: Option<&Vec<String>>) -> Self {
+        let mut tag_facts: Vec<TagFact> = tags
+            .map(|ts| ts.iter().map(|full| TagFact::new(full)).collect())
+            .unwrap_or_default();
+        tag_facts.sort_by(|a, b| a.tag.cmp(&b.tag));
+
+        let changelog_path = dir.join("CHANGELOG.md");
+        let (changelog, changelog_error) = if changelog_path.exists() {
+            match Changelog::from_path(&changelog_path) {
+                Ok(cl) => (Some(cl), None),
+                Err(e) => (None, Some(e.to_string())),
+            }
+        } else {
+            (None, None)
+        };
+
+        Self {
+            name: name.to_string(),
+            tags: tag_facts,
+            changelog,
+            changelog_error,
+            config_versions: contract::read_config_versions(dir),
+        }
+    }
+}
+
+/// tag / Release 名字归属的 scope（无 `/` 前缀归 root）。
+fn scope_of(name: &str) -> String {
+    match name.split_once('/') {
+        Some((scope, _)) => scope.to_string(),
+        None => "(root)".to_string(),
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 入口
+// ═══════════════════════════════════════════════════════════════════════
+
+/// 发布审计：遍历历史发布事实，逐条对照契约判违规。
+///
+/// 返回按 scope 分组的结果；`Err` 仅当 `scope_filter` 指向不存在的 scope。
+pub fn audit(
     repo_path: &Path,
     scope_filter: Option<&str>,
 ) -> Result<Vec<(String, Vec<AuditItem>)>, String> {
-    let c = contract::load(repo_path);
-    let scopes: Vec<&contract::Scope> = match scope_filter {
-        Some(name) => c.scopes.iter().filter(|s| s.name == name).collect(),
-        None => c.scopes.iter().collect(),
-    };
-    if scopes.is_empty() {
-        return Err(format!(
-            "未找到 scope{}",
-            scope_filter.map(|s| format!(": {}", s)).unwrap_or_default()
-        ));
+    let registered = registered_scopes(repo_path);
+    if let Some(f) = scope_filter {
+        if !registered.iter().any(|(name, _)| name == f) {
+            return Err(format!("未找到 scope: {}", f));
+        }
     }
 
-    let mut results = Vec::new();
-    for scope in &scopes {
-        let version = detect_candidate_version(repo_path, &scope.name);
-        let items = audit(Some(&version), repo_path).unwrap_or_else(|e| {
-            vec![AuditItem {
-                name: "版本号检测",
-                passed: false,
-                detail: e,
-            }]
+    let tags_map = crate::source::git::tag::collect_tags_with_scope(repo_path);
+    let releases: Option<Vec<ReleaseFact>> = super::get_remote_repo(repo_path)
+        .and_then(|repo| crate::platform::gh::list_releases(&repo))
+        .map(|infos| {
+            infos
+                .into_iter()
+                .map(|r| ReleaseFact {
+                    name: r.name,
+                    is_draft: r.is_draft,
+                    body: r.body,
+                })
+                .collect()
         });
-        results.push((scope.name.clone(), items));
+
+    let mut results = Vec::new();
+
+    // 契约内各 scope（含 root）
+    for (name, dir) in &registered {
+        if let Some(f) = scope_filter {
+            if f != name {
+                continue;
+            }
+        }
+        let facts = ScopeFacts::collect(name, dir, tags_map.get(name));
+        let items = reconcile(&facts, releases.as_deref());
+        results.push((name.clone(), items));
     }
+
+    // 契约外 tag 单独成组
+    if scope_filter.is_none() {
+        if let Some((group, items)) = stray_group(&tags_map, &registered) {
+            results.push((group, items));
+        }
+    }
+
     Ok(results)
 }
 
-/// 为 scope 生成候选版本（最新 tag 的 patch+1，无 tag 则 v0.1.0）。
-fn detect_candidate_version(repo_path: &Path, scope_name: &str) -> String {
-    let root = std::path::Path::new(repo_path);
-    let latest = crate::source::git::tag::get_latest_tag_for_scope(root, Some(scope_name));
-    match latest {
-        Some(tag) => {
-            // tag 格式 "scope/vX.Y.Z[-pre.N]"
-            if let Some(ver_str) = tag
-                .strip_prefix(&format!("{}/", scope_name))
-                .and_then(|s| s.strip_prefix('v'))
-            {
-                if let Ok(ver) = semver::Version::parse(ver_str) {
-                    let bumped = format!("v{}.{}.{}", ver.major, ver.minor, ver.patch + 1);
-                    return format!("{}/{}", scope_name, bumped);
-                }
-            }
-            // 回退：加 bump 后缀
-            format!("{}/{}-bump", scope_name, tag)
+/// 契约声明的 scope 列表，`(root)` 恒在。
+fn registered_scopes(repo_path: &Path) -> Vec<(String, PathBuf)> {
+    let mut scopes: Vec<(String, PathBuf)> = contract::load_scopes(repo_path)
+        .into_iter()
+        .map(|s| (s.name, repo_path.join(s.dir)))
+        .collect();
+    if !scopes.iter().any(|(name, _)| name == "(root)") {
+        scopes.push(("(root)".to_string(), repo_path.to_path_buf()));
+    }
+    scopes
+}
+
+/// 契约外 scope 的 tag：逐条报违规，不再深究其余对账。
+fn stray_group(
+    tags_map: &HashMap<String, Vec<String>>,
+    registered: &[(String, PathBuf)],
+) -> Option<(String, Vec<AuditItem>)> {
+    let mut stray_scopes: Vec<&String> = tags_map
+        .keys()
+        .filter(|scope| !registered.iter().any(|(name, _)| name == *scope))
+        .collect();
+    stray_scopes.sort();
+
+    let mut items = Vec::new();
+    for scope in stray_scopes {
+        let mut tags: Vec<&String> = tags_map[scope].iter().collect();
+        tags.sort();
+        for tag in tags {
+            items.push(AuditItem::fail(
+                "scope 归属",
+                format!("契约外 scope `{}` 的 tag: {}", scope, tag),
+            ));
         }
-        None => format!("{}/v0.1.0", scope_name),
+    }
+    if items.is_empty() {
+        return None;
+    }
+    Some(("(未登记)".to_string(), items))
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 对账（纯函数）
+// ═══════════════════════════════════════════════════════════════════════
+
+/// 有违规则逐条输出，否则输出一条通过汇总。
+fn emit(items: &mut Vec<AuditItem>, name: &'static str, violations: Vec<AuditItem>, ok: String) {
+    if violations.is_empty() {
+        items.push(AuditItem::pass(name, ok));
+    } else {
+        items.extend(violations);
     }
 }
 
-/// 审计 GitHub Release 与 CHANGELOG 的一致性。
-fn audit_github_release(
-    items: &mut Vec<AuditItem>,
-    tag_exists: bool,
-    remote_name: Option<&str>,
-    version: &str,
-    changelog_path: &Path,
-) {
-    if !tag_exists {
-        items.push(AuditItem {
-            name: "GitHub Release",
-            passed: true,
-            detail: "标签未发布，无需检查".into(),
-        });
-        return;
-    }
-    let repo = match remote_name {
-        Some(r) => r,
-        None => {
-            items.push(AuditItem {
-                name: "GitHub Release",
-                passed: true,
-                detail: "无远程仓库，跳过".into(),
-            });
-            return;
+/// 对账一个 scope 的事实。纯函数：输入事实，输出违规清单。
+fn reconcile(facts: &ScopeFacts, releases: Option<&[ReleaseFact]>) -> Vec<AuditItem> {
+    let mut items = Vec::new();
+
+    // ── 规则 1：版本格式 ────────────────────────────────────────────
+    let mut violations = Vec::new();
+    for t in &facts.tags {
+        if !contract::validate_version(&t.tag) {
+            violations.push(AuditItem::fail(
+                "版本格式",
+                format!("不符合 scope/vX.Y.Z 命名规范: {}", t.tag),
+            ));
         }
-    };
-    if !crate::platform::gh::check_gh_installed() {
-        items.push(AuditItem {
-            name: "GitHub Release",
-            passed: false,
-            detail: "gh CLI 未安装或不可用".into(),
-        });
-        return;
     }
-    let body = crate::platform::gh::view_release_body(version, repo);
-    match body {
-        Some(b) => {
-            let notes = super::extract_notes(version, changelog_path);
-            let synced = b == notes.as_deref().unwrap_or("");
-            items.push(AuditItem {
-                name: "GitHub Release",
-                passed: synced,
-                detail: if synced {
-                    "body 与 CHANGELOG 一致".into()
-                } else {
-                    "body 与 CHANGELOG 不同步".into()
-                },
-            });
-        }
-        None => items.push(AuditItem {
-            name: "GitHub Release",
-            passed: false,
-            detail: "GitHub Release 不存在或访问失败".into(),
-        }),
-    }
-}
-
-/// 发布预检审计：不执行任何实际发布操作，仅检查是否具备发布条件。
-pub fn audit(version: Option<&str>, repo_path: &Path) -> Result<Vec<AuditItem>, String> {
-    let mut items: Vec<AuditItem> = Vec::new();
-    let version = match resolve_or_detect_version(version, repo_path, &mut items) {
-        Ok(v) => v,
-        Err(_) => return Ok(items),
-    };
-
-    let pre = super::run_precheck(&version, repo_path);
-    let ver = &pre.normalized;
-    let scope_dir = &pre.scope_dir;
-
-    items.push(check_config_consistency(scope_dir, ver));
-    items.push(check_changelog(&pre, ver));
-    items.push(check_workspace(repo_path));
-
-    let tag_exists = crate::source::git::ref_exists(repo_path, &format!("refs/tags/{}", version));
-    items.push(check_tag_conflict(&version, tag_exists));
-
-    let remote_name = super::get_remote_repo(repo_path);
-    items.push(check_remote(remote_name.as_deref()));
-
-    audit_github_release(
+    emit(
         &mut items,
-        tag_exists,
-        remote_name.as_deref(),
-        &version,
-        &pre.changelog_path,
+        "版本格式",
+        violations,
+        format!("{} 个 tag 全部符合 scope/vX.Y.Z", facts.tags.len()),
     );
 
-    Ok(items)
-}
+    // ── 规则 2：Release 对账（tag↔Release、唯一性、Draft）──────────
+    let mut violations = Vec::new();
+    match releases {
+        None => items.push(AuditItem::skip(
+            "Release 对账",
+            "无 GitHub 远程或 gh 不可用，跳过",
+        )),
+        Some(all) => {
+            let in_scope: Vec<&ReleaseFact> = all
+                .iter()
+                .filter(|r| scope_of(&r.name) == facts.name)
+                .collect();
 
-fn resolve_or_detect_version(
-    version: Option<&str>,
-    repo_path: &Path,
-    items: &mut Vec<AuditItem>,
-) -> Result<String, String> {
-    match version {
-        Some(v) => {
-            let ok = super::validate_version(v);
-            items.push(AuditItem {
-                name: "版本号格式",
-                passed: ok,
-                detail: if ok {
-                    v.to_string()
+            // 同名 Release 不得重复
+            let mut counts: HashMap<&str, usize> = HashMap::new();
+            for r in &in_scope {
+                *counts.entry(r.name.as_str()).or_insert(0) += 1;
+            }
+            let mut names: Vec<&str> = counts.keys().copied().collect();
+            names.sort();
+            for name in names {
+                if counts[name] > 1 {
+                    violations.push(AuditItem::fail(
+                        "Release 对账",
+                        format!("{} 存在 {} 个同名 Release", name, counts[name]),
+                    ));
+                }
+            }
+
+            // Draft = 发布未完成
+            let mut drafts: Vec<&str> = in_scope
+                .iter()
+                .filter(|r| r.is_draft)
+                .map(|r| r.name.as_str())
+                .collect();
+            drafts.sort();
+            for name in drafts {
+                violations.push(AuditItem::fail(
+                    "Release 对账",
+                    format!("{} 是 Draft，发布未完成", name),
+                ));
+            }
+
+            let rel_names: HashSet<&str> = in_scope.iter().map(|r| r.name.as_str()).collect();
+            let tag_names: HashSet<&str> = facts.tags.iter().map(|t| t.tag.as_str()).collect();
+
+            // tag 必须有同名 Release
+            for t in &facts.tags {
+                if rel_names.contains(t.tag.as_str()) {
+                    continue;
+                }
+                if t.prerelease() {
+                    violations.push(AuditItem::warn(
+                        "Release 对账",
+                        format!("预发布 {} 无同名 Release", t.tag),
+                    ));
                 } else {
-                    format!("无效: {}", v)
-                },
-            });
-            if ok {
-                Ok(v.to_string())
+                    violations.push(AuditItem::fail(
+                        "Release 对账",
+                        format!("正式版 {} 无同名 Release", t.tag),
+                    ));
+                }
+            }
+
+            // Release 必须有同名 tag
+            let mut orphan: Vec<&str> = in_scope
+                .iter()
+                .filter(|r| !tag_names.contains(r.name.as_str()))
+                .map(|r| r.name.as_str())
+                .collect();
+            orphan.sort();
+            for name in orphan {
+                violations.push(AuditItem::fail(
+                    "Release 对账",
+                    format!("{} 无同名 tag", name),
+                ));
+            }
+
+            emit(
+                &mut items,
+                "Release 对账",
+                violations,
+                format!(
+                    "{} 个 tag 与 {} 个 Release 一一对应",
+                    facts.tags.len(),
+                    in_scope.len()
+                ),
+            );
+        }
+    }
+
+    // ── 规则 3：tag ↔ CHANGELOG ────────────────────────────────────
+    let mut violations = Vec::new();
+    if let Some(err) = &facts.changelog_error {
+        violations.push(AuditItem::fail(
+            "tag ↔ CHANGELOG",
+            format!("CHANGELOG 解析失败: {}", err),
+        ));
+    } else if let Some(cl) = &facts.changelog {
+        let entries: HashSet<String> = cl
+            .versions()
+            .iter()
+            .filter(|v| semver::Version::parse(v).is_ok())
+            .map(|s| s.to_string())
+            .collect();
+        let tag_versions: HashSet<&str> = facts.tags.iter().map(|t| t.version.as_str()).collect();
+
+        for t in &facts.tags {
+            if entries.contains(&t.version) {
+                continue;
+            }
+            if t.prerelease() {
+                violations.push(AuditItem::warn(
+                    "tag ↔ CHANGELOG",
+                    format!("预发布 tag {} 无 CHANGELOG 条目", t.tag),
+                ));
             } else {
-                Err("版本号无效".into())
+                violations.push(AuditItem::fail(
+                    "tag ↔ CHANGELOG",
+                    format!("正式版 tag {} 无 CHANGELOG 条目", t.tag),
+                ));
             }
         }
-        None => match super::detect::detect_version(repo_path) {
-            Ok(result) => {
-                items.push(AuditItem {
-                    name: "版本号检测",
-                    passed: true,
-                    detail: result.version.clone(),
-                });
-                Ok(result.version)
-            }
-            Err(e) => {
-                items.push(AuditItem {
-                    name: "版本号检测",
-                    passed: false,
-                    detail: format!("自动检测失败: {}", e),
-                });
-                Err("版本号检测失败".into())
-            }
-        },
-    }
-}
 
-fn check_config_consistency(scope_dir: &Path, ver: &str) -> AuditItem {
-    let config_files = contract::read_config_versions(scope_dir);
-    let inconsistent: Vec<_> = config_files
-        .iter()
-        .filter(|(_, v)| match v {
-            Some(cv) => cv != ver,
-            None => false,
-        })
-        .collect();
-    AuditItem {
-        name: "配置文件一致性",
-        passed: inconsistent.is_empty(),
-        detail: if inconsistent.is_empty() {
-            format!("{} 个文件版本均为 {}", config_files.len(), ver)
-        } else {
+        let mut missing: Vec<&String> = entries
+            .iter()
+            .filter(|v| !tag_versions.contains(v.as_str()))
+            .collect();
+        missing.sort();
+        for v in missing {
+            if v.contains('-') {
+                violations.push(AuditItem::warn(
+                    "tag ↔ CHANGELOG",
+                    format!("预发布条目 {} 无对应 tag", v),
+                ));
+            } else {
+                violations.push(AuditItem::fail(
+                    "tag ↔ CHANGELOG",
+                    format!("正式版条目 {} 无对应 tag", v),
+                ));
+            }
+        }
+
+        emit(
+            &mut items,
+            "tag ↔ CHANGELOG",
+            violations,
             format!(
-                "不一致: {}",
-                inconsistent
-                    .iter()
-                    .map(|(f, v)| format!("{} = {}", f, v.as_deref().unwrap_or("?")))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
-        },
+                "{} 个 tag 与 {} 个 CHANGELOG 条目一一对应",
+                facts.tags.len(),
+                entries.len()
+            ),
+        );
+    } else {
+        // 无 CHANGELOG 文件：正式版必须有，预发布不强求
+        for t in facts.tags.iter().filter(|t| !t.prerelease()) {
+            violations.push(AuditItem::fail(
+                "tag ↔ CHANGELOG",
+                format!("正式版 {} 缺 CHANGELOG（文件不存在）", t.tag),
+            ));
+        }
+        emit(
+            &mut items,
+            "tag ↔ CHANGELOG",
+            violations,
+            "无 CHANGELOG 文件（无正式版 tag）".to_string(),
+        );
     }
+
+    // ── 规则 4：Release body 与 CHANGELOG 同步 ─────────────────────
+    // 依赖 Release 数据；规则 2 已降级时不再重复输出。
+    if let Some(all) = releases {
+        let rel_map: HashMap<&str, &ReleaseFact> =
+            all.iter().map(|r| (r.name.as_str(), r)).collect();
+        let mut violations = Vec::new();
+        let mut checked = 0;
+        for t in facts.tags.iter().filter(|t| !t.prerelease()) {
+            // tag 无 Release 的情况由规则 2 负责，此处不重复报
+            let rel = match rel_map.get(t.tag.as_str()) {
+                Some(r) => r,
+                None => continue,
+            };
+            // CHANGELOG 缺条目的情况由规则 3 负责
+            let notes = match facts
+                .changelog
+                .as_ref()
+                .and_then(|cl| cl.release_notes(&t.version))
+            {
+                Some(n) => n,
+                None => continue,
+            };
+            checked += 1;
+            if rel.body.trim() != notes.trim() {
+                violations.push(AuditItem::fail(
+                    "Release body",
+                    format!("{} 的 body 与 CHANGELOG 不同步", t.tag),
+                ));
+            }
+        }
+        emit(
+            &mut items,
+            "Release body",
+            violations,
+            format!("{} 个正式版 Release body 与 CHANGELOG 一致", checked),
+        );
+    }
+
+    // ── 规则 5：配置版本与最新正式版 tag 一致 ──────────────────────
+    let latest_formal = facts
+        .tags
+        .iter()
+        .filter(|t| !t.prerelease())
+        .max_by(|a, b| a.semver.cmp(&b.semver));
+    if let Some(latest) = latest_formal {
+        let versioned: Vec<&(String, Option<String>)> = facts
+            .config_versions
+            .iter()
+            .filter(|(_, v)| v.is_some())
+            .collect();
+        if versioned.is_empty() {
+            items.push(AuditItem::skip("配置版本", "无版本化配置文件，跳过"));
+        } else {
+            let mut violations = Vec::new();
+            for (file, v) in &versioned {
+                if v.as_deref() != Some(latest.version.as_str()) {
+                    violations.push(AuditItem::fail(
+                        "配置版本",
+                        format!(
+                            "{} = {}，与最新正式版 tag {} 不一致",
+                            file,
+                            v.as_deref().unwrap_or("?"),
+                            latest.version
+                        ),
+                    ));
+                }
+            }
+            emit(
+                &mut items,
+                "配置版本",
+                violations,
+                format!("{} 个配置文件版本 = {}", versioned.len(), latest.version),
+            );
+        }
+    }
+
+    items
 }
 
-fn check_changelog(pre: &super::precheck::PrecheckResult, ver: &str) -> AuditItem {
-    AuditItem {
-        name: "CHANGELOG",
-        passed: pre.changelog_errors.is_empty(),
-        detail: if pre.changelog_errors.is_empty() {
-            format!("包含 {} 条目", ver)
-        } else {
-            pre.changelog_errors.join("; ")
-        },
-    }
-}
-
-fn check_workspace(repo_path: &Path) -> AuditItem {
-    let dirty = crate::source::git::is_working_tree_dirty(repo_path);
-    AuditItem {
-        name: "工作区状态",
-        passed: !dirty,
-        detail: if dirty {
-            "有未提交变更".into()
-        } else {
-            "干净".into()
-        },
-    }
-}
-
-fn check_tag_conflict(version: &str, tag_exists: bool) -> AuditItem {
-    AuditItem {
-        name: "标签冲突",
-        passed: !tag_exists,
-        detail: if tag_exists {
-            format!("{} 已存在", version)
-        } else {
-            format!("{} 可用", version)
-        },
-    }
-}
-
-fn check_remote(remote_name: Option<&str>) -> AuditItem {
-    AuditItem {
-        name: "远程仓库",
-        passed: remote_name.is_some(),
-        detail: if let Some(r) = remote_name {
-            format!("origin ({})", r)
-        } else {
-            "未配置 origin".into()
-        },
-    }
-}
+// ═══════════════════════════════════════════════════════════════════════
+// 测试
+// ═══════════════════════════════════════════════════════════════════════
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn tmpdir() -> tempfile::TempDir {
-        tempfile::tempdir().unwrap()
+    fn tag(full: &str) -> TagFact {
+        TagFact::new(full)
     }
 
-    // ── detect_candidate_version ─────────────────────────────────
-
-    #[test]
-    fn test_detect_candidate_no_tags() {
-        let d = tmpdir();
-        let version = detect_candidate_version(d.path(), "cli");
-        assert_eq!(version, "cli/v0.1.0");
+    fn rel(name: &str, draft: bool, body: &str) -> ReleaseFact {
+        ReleaseFact {
+            name: name.to_string(),
+            is_draft: draft,
+            body: body.to_string(),
+        }
     }
 
-    #[test]
-    fn test_detect_candidate_with_existing_tag() {
-        let d = tmpdir();
-        std::process::Command::new("git")
-            .args(["init", "-b", "main"])
-            .current_dir(d.path())
-            .output()
-            .unwrap();
-        std::process::Command::new("git")
-            .args(["config", "user.email", "test@test.com"])
-            .current_dir(d.path())
-            .output()
-            .unwrap();
-        std::process::Command::new("git")
-            .args(["config", "user.name", "test"])
-            .current_dir(d.path())
-            .output()
-            .unwrap();
-        std::fs::write(d.path().join("file"), "").unwrap();
-        std::process::Command::new("git")
-            .args(["add", "."])
-            .current_dir(d.path())
-            .output()
-            .unwrap();
-        std::process::Command::new("git")
-            .args(["commit", "-m", "init"])
-            .current_dir(d.path())
-            .output()
-            .unwrap();
-        std::process::Command::new("git")
-            .args(["tag", "cli/v1.2.3"])
-            .current_dir(d.path())
-            .output()
-            .unwrap();
-
-        let version = detect_candidate_version(d.path(), "cli");
-        assert_eq!(version, "cli/v1.2.4");
+    /// 造一个全合规的 scope：1 个正式版 tag + Release + CHANGELOG 条目 + 配置。
+    fn clean_facts() -> ScopeFacts {
+        ScopeFacts {
+            name: "cli".into(),
+            tags: vec![tag("cli/v1.0.0")],
+            changelog: Changelog::from_str("## [1.0.0]\n\nnotes\n").ok(),
+            changelog_error: None,
+            config_versions: vec![("Cargo.toml".to_string(), Some("1.0.0".to_string()))],
+        }
     }
 
-    // ── audit ────────────────────────────────────────────────────
+    fn clean_releases() -> Vec<ReleaseFact> {
+        vec![rel("cli/v1.0.0", false, "notes")]
+    }
 
-    #[test]
-    fn test_audit_invalid_version() {
-        let d = tmpdir();
-        let items = audit(Some("bad-version"), d.path()).unwrap();
-        assert!(!items.is_empty());
-        // 版本号格式检查应失败
-        assert!(items.iter().any(|i| !i.passed && i.name == "版本号格式"));
+    fn fails(items: &[AuditItem]) -> Vec<&AuditItem> {
+        items.iter().filter(|i| !i.passed).collect()
+    }
+
+    fn warns(items: &[AuditItem]) -> Vec<&AuditItem> {
+        items.iter().filter(|i| i.warn).collect()
     }
 
     #[test]
-    fn test_audit_valid_version() {
-        let d = tmpdir();
-        let items = audit(Some("cli/v1.0.0"), d.path()).unwrap();
-        assert!(items.len() >= 2, "应有多项检查: {:?}", items);
-        assert!(items.iter().any(|i| i.passed && i.name == "版本号格式"));
+    fn test_reconcile_all_clean() {
+        let items = reconcile(&clean_facts(), Some(&clean_releases()));
+        assert!(fails(&items).is_empty(), "应全通过: {:?}", fails(&items));
+        assert!(warns(&items).is_empty(), "不应有警告: {:?}", warns(&items));
+        assert!(items.len() >= 5, "五条规则都应有输出: {:?}", items);
     }
 
     #[test]
-    fn test_audit_no_remote() {
-        let d = tmpdir();
-        let items = audit(Some("cli/v1.0.0"), d.path()).unwrap();
-        let remote = items.iter().find(|i| i.name == "远程仓库");
-        assert!(remote.is_some());
-        assert!(!remote.unwrap().passed, "无远程应标记为失败");
+    fn test_reconcile_formal_tag_without_release() {
+        let facts = clean_facts();
+        let items = reconcile(&facts, Some(&[]));
+        assert!(fails(&items)
+            .iter()
+            .any(|i| i.detail.contains("cli/v1.0.0 无同名 Release")
+                || i.detail.contains("正式版 cli/v1.0.0 无同名 Release")));
     }
 
     #[test]
-    fn test_audit_all_no_scopes() {
-        let d = tmpdir();
-        let result = audit_all(d.path(), None);
-        assert!(result.is_err(), "无 scope 应失败");
-    }
-
-    #[test]
-    fn test_audit_all_with_scope_filter_empty() {
-        let d = tmpdir();
-        let contract_dir = d.path().join(".quanttide/devops");
-        std::fs::create_dir_all(&contract_dir).unwrap();
-        std::fs::write(
-            contract_dir.join("contract.yaml"),
-            "stages:\n  test:\n    threshold: 80\nscopes:\n  cli:\n    dir: .\n",
-        )
-        .unwrap();
-        let result = audit_all(d.path(), Some("nonexistent"));
-        assert!(result.is_err(), "不存在的 scope 应失败");
-    }
-
-    #[test]
-    fn test_audit_all_found_scope() {
-        let d = tmpdir();
-        let contract_dir = d.path().join(".quanttide/devops");
-        std::fs::create_dir_all(&contract_dir).unwrap();
-        std::fs::write(
-            contract_dir.join("contract.yaml"),
-            "stages:\n  test:\n    threshold: 80\nscopes:\n  cli:\n    dir: .\n",
-        )
-        .unwrap();
-        let result = audit_all(d.path(), Some("cli"));
-        assert!(result.is_ok(), "存在的 scope 应通过: {:?}", result.err());
-        let items = result.unwrap();
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].0, "cli");
-    }
-
-    // ── audit_github_release ─────────────────────────────────────
-
-    #[test]
-    fn test_audit_github_release_no_tag() {
-        let mut items = Vec::new();
-        audit_github_release(
-            &mut items,
-            false,
-            Some("owner/repo"),
-            "v1.0.0",
-            Path::new("CHANGELOG.md"),
+    fn test_reconcile_prerelease_tag_without_release_warns() {
+        let mut facts = clean_facts();
+        facts.tags.push(tag("cli/v1.1.0-rc.1"));
+        facts.changelog = Changelog::from_str("## [1.1.0-rc.1]\n\nx\n## [1.0.0]\n\nnotes\n").ok();
+        let items = reconcile(&facts, Some(&clean_releases()));
+        assert!(
+            fails(&items).is_empty(),
+            "预发布缺 Release 不判红: {:?}",
+            fails(&items)
         );
-        assert!(items.iter().any(|i| i.passed && i.name == "GitHub Release"));
+        assert!(warns(&items)
+            .iter()
+            .any(|i| i.detail.contains("cli/v1.1.0-rc.1 无同名 Release")));
     }
 
     #[test]
-    fn test_audit_github_release_no_remote() {
-        let mut items = Vec::new();
-        audit_github_release(&mut items, true, None, "v1.0.0", Path::new("CHANGELOG.md"));
-        assert!(items.iter().any(|i| i.passed && i.name == "GitHub Release"));
+    fn test_reconcile_duplicate_release() {
+        let mut rels = clean_releases();
+        rels.push(rel("cli/v1.0.0", false, "other"));
+        let items = reconcile(&clean_facts(), Some(&rels));
+        assert!(fails(&items)
+            .iter()
+            .any(|i| i.detail.contains("存在 2 个同名 Release")));
+    }
+
+    #[test]
+    fn test_reconcile_draft_release() {
+        let mut rels = clean_releases();
+        rels[0].is_draft = true;
+        let items = reconcile(&clean_facts(), Some(&rels));
+        assert!(fails(&items).iter().any(|i| i.detail.contains("Draft")));
+    }
+
+    #[test]
+    fn test_reconcile_release_without_tag() {
+        let mut rels = clean_releases();
+        rels.push(rel("cli/v9.9.9", false, "x"));
+        let items = reconcile(&clean_facts(), Some(&rels));
+        assert!(fails(&items)
+            .iter()
+            .any(|i| i.detail.contains("cli/v9.9.9 无同名 tag")));
+    }
+
+    #[test]
+    fn test_reconcile_formal_tag_without_changelog_entry() {
+        let mut facts = clean_facts();
+        facts.tags.push(tag("cli/v1.0.1"));
+        facts.changelog = Changelog::from_str("## [1.0.0]\n\nnotes\n").ok();
+        let items = reconcile(&facts, Some(&clean_releases()));
+        assert!(fails(&items)
+            .iter()
+            .any(|i| i.detail.contains("正式版 tag cli/v1.0.1 无 CHANGELOG 条目")));
+    }
+
+    #[test]
+    fn test_reconcile_prerelease_tag_without_changelog_entry_warns() {
+        let mut facts = clean_facts();
+        facts.tags.push(tag("cli/v1.1.0-rc.1"));
+        facts.changelog = Changelog::from_str("## [1.0.0]\n\nnotes\n").ok();
+        let items = reconcile(&facts, Some(&clean_releases()));
+        assert!(
+            fails(&items).is_empty(),
+            "预发布缺条目不判红: {:?}",
+            fails(&items)
+        );
+        assert!(warns(&items).iter().any(|i| i
+            .detail
+            .contains("预发布 tag cli/v1.1.0-rc.1 无 CHANGELOG 条目")));
+    }
+
+    #[test]
+    fn test_reconcile_changelog_entry_without_tag() {
+        let mut facts = clean_facts();
+        facts.changelog = Changelog::from_str("## [1.0.1]\n\nx\n## [1.0.0]\n\nnotes\n").ok();
+        let items = reconcile(&facts, Some(&clean_releases()));
+        assert!(fails(&items)
+            .iter()
+            .any(|i| i.detail.contains("正式版条目 1.0.1 无对应 tag")));
+    }
+
+    #[test]
+    fn test_reconcile_body_mismatch() {
+        let rels = vec![rel("cli/v1.0.0", false, "stale body")];
+        let items = reconcile(&clean_facts(), Some(&rels));
+        assert!(fails(&items)
+            .iter()
+            .any(|i| i.name == "Release body" && i.detail.contains("不同步")));
+    }
+
+    #[test]
+    fn test_reconcile_body_match_passes() {
+        let items = reconcile(&clean_facts(), Some(&clean_releases()));
+        assert!(items
+            .iter()
+            .any(|i| i.name == "Release body" && i.passed && !i.warn));
+    }
+
+    #[test]
+    fn test_reconcile_config_mismatch() {
+        let mut facts = clean_facts();
+        facts.config_versions = vec![("Cargo.toml".to_string(), Some("0.9.0".to_string()))];
+        let items = reconcile(&facts, Some(&clean_releases()));
+        assert!(fails(&items)
+            .iter()
+            .any(|i| i.name == "配置版本" && i.detail.contains("0.9.0")));
+    }
+
+    #[test]
+    fn test_reconcile_config_skipped_without_formal_tag() {
+        let mut facts = clean_facts();
+        facts.tags = vec![tag("cli/v1.0.0-rc.1")];
+        facts.changelog = Changelog::from_str("## [1.0.0-rc.1]\n\nx\n").ok();
+        facts.config_versions = vec![("Cargo.toml".to_string(), Some("0.9.0".to_string()))];
+        let items = reconcile(&facts, Some(&[rel("cli/v1.0.0-rc.1", false, "x")]));
+        assert!(
+            !items.iter().any(|i| i.name == "配置版本"),
+            "无正式版 tag 时不查配置: {:?}",
+            items
+        );
+    }
+
+    #[test]
+    fn test_reconcile_releases_unavailable_degrades() {
+        let items = reconcile(&clean_facts(), None);
+        assert!(
+            fails(&items).is_empty(),
+            "环境缺失不判红: {:?}",
+            fails(&items)
+        );
+        assert!(items
+            .iter()
+            .any(|i| i.name == "Release 对账" && i.passed && i.detail.contains("跳过")));
+    }
+
+    #[test]
+    fn test_reconcile_no_changelog_file_formal_fails() {
+        let mut facts = clean_facts();
+        facts.changelog = None;
+        let items = reconcile(&facts, Some(&clean_releases()));
+        assert!(fails(&items)
+            .iter()
+            .any(|i| i.detail.contains("缺 CHANGELOG（文件不存在）")));
+    }
+
+    #[test]
+    fn test_reconcile_bad_tag_format() {
+        let mut facts = clean_facts();
+        facts.tags.push(TagFact::new("hotfix123"));
+        let items = reconcile(&facts, Some(&clean_releases()));
+        assert!(fails(&items)
+            .iter()
+            .any(|i| i.name == "版本格式" && i.detail.contains("hotfix123")));
+    }
+
+    #[test]
+    fn test_reconcile_unreleased_entry_ignored() {
+        let mut facts = clean_facts();
+        facts.changelog = Changelog::from_str("## [Unreleased]\n\nx\n## [1.0.0]\n\nnotes\n").ok();
+        let items = reconcile(&facts, Some(&clean_releases()));
+        assert!(
+            !items.iter().any(|i| i.detail.contains("Unreleased")),
+            "Unreleased 不参与对账: {:?}",
+            items
+        );
+    }
+
+    #[test]
+    fn test_reconcile_empty_scope_does_not_panic() {
+        let facts = ScopeFacts {
+            name: "empty".into(),
+            tags: vec![],
+            changelog: None,
+            changelog_error: None,
+            config_versions: vec![],
+        };
+        let items = reconcile(&facts, Some(&[]));
+        assert!(fails(&items).is_empty());
+    }
+
+    #[test]
+    fn test_scope_of() {
+        assert_eq!(scope_of("cli/v1.0.0"), "cli");
+        assert_eq!(scope_of("v1.0.0"), "(root)");
+    }
+
+    #[test]
+    fn test_stray_group_reports_unregistered() {
+        let mut tags_map: HashMap<String, Vec<String>> = HashMap::new();
+        tags_map.insert("lite".into(), vec!["lite/v0.1.0-alpha.1".to_string()]);
+        tags_map.insert("cli".into(), vec!["cli/v1.0.0".to_string()]);
+        let registered = vec![("cli".to_string(), PathBuf::from("/x"))];
+        let result = stray_group(&tags_map, &registered);
+        assert!(result.is_some(), "契约外 scope 应成组");
+        let (group, items) = result.unwrap();
+        assert_eq!(group, "(未登记)");
+        assert_eq!(items.len(), 1);
+        assert!(!items[0].passed);
+        assert!(items[0].detail.contains("lite/v0.1.0-alpha.1"));
+    }
+
+    #[test]
+    fn test_stray_group_none_when_all_registered() {
+        let mut tags_map: HashMap<String, Vec<String>> = HashMap::new();
+        tags_map.insert("cli".into(), vec!["cli/v1.0.0".to_string()]);
+        let registered = vec![("cli".to_string(), PathBuf::from("/x"))];
+        assert!(stray_group(&tags_map, &registered).is_none());
+    }
+
+    #[test]
+    fn test_audit_unknown_scope_errors() {
+        let d = tempfile::tempdir().unwrap();
+        let result = audit(d.path(), Some("nonexistent"));
+        assert!(result.is_err(), "不存在的 scope 应报错");
+    }
+
+    #[test]
+    fn test_audit_no_scopes_errors_on_empty_contract() {
+        // 无契约时 (root) 恒在，audit 应返回 root 组而非报错
+        let d = tempfile::tempdir().unwrap();
+        let result = audit(d.path(), None);
+        assert!(result.is_ok());
+        let groups = result.unwrap();
+        assert!(groups.iter().any(|(name, _)| name == "(root)"));
     }
 }

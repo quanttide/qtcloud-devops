@@ -9,7 +9,7 @@
 ```
 release/
 ├── mod.rs       — 工具函数（tag/git/gh/release 操作）+ re-exports
-├── audit.rs     — 发布预检审计（6+1 项检查）
+├── audit.rs     — 发布合规审计（历史 tag/Release/CHANGELOG 对账）
 ├── status.rs    — 发布状态查询（scope 级别的标签/提交/CHANGELOG）
 ├── detect.rs    — 版本号自动检测（LLM + fallback heuristic）
 └── publish.rs   — 发布执行主流程
@@ -87,55 +87,43 @@ pub delete_release(version, repo) → bool
 
 ---
 
-### `audit.rs` — 发布审计
+### `audit.rs` — 发布合规审计
 
 ```
 pub struct AuditItem
   ├─ name: &'static str
   ├─ passed: bool
-  └─ detail: String
+  ├─ detail: String
+  └─ warn: bool                                警告不影响退出码
 
-pub audit_all(repo_path, scope_filter) → Result<Vec<(String, Vec<AuditItem>)>, String>
-  ├─ 委托: crate::contract::load
-  ├─ 调用: detect_candidate_version (private)
-  └─ 调用: audit
-
-fn detect_candidate_version(repo_path, scope_name) → String   ← private
-  ├─ 调用: super::detect::get_latest_tag_for_scope
-  └─ 依赖: semver::Version::parse
-
-pub audit(version, repo_path) → Result<Vec<AuditItem>, String>
-  ├─ 调用: super::validate_version
-  ├─ 调用: super::detect::detect_version                  (version = None 时)
-  ├─ 调用: super::normalize_version
-  ├─ 调用: super::resolve_scope_dir
-  ├─ 调用: super::precheck_version_changelog
+pub audit(repo_path, scope_filter) → Result<Vec<(String, Vec<AuditItem>)>, String>
+  ├─ 委托: contract::load_scopes / validate_version / normalize_version / read_config_versions
+  ├─ 调用: registered_scopes (private)         契约 scope，(root) 恒在
+  ├─ 调用: stray_group (private)               契约外 tag 单独成组
+  ├─ 调用: reconcile (private, 纯函数)
   ├─ 调用: super::get_remote_repo
-  ├─ 调用: audit_github_release (private)
-  ├─ 委托: contract::read_config_versions
-  └─ 系统: git status --porcelain / git rev-parse refs/tags/...
+  ├─ 调用: crate::source::git::tag::collect_tags_with_scope
+  └─ 调用: platform::gh::list_releases         失败时降级跳过，不判红
 
-fn audit_github_release(items, tag_exists, remote_name, version, changelog_path)
-                                                          ← private
-  ├─ 调用: super::extract_notes
-  └─ 系统: gh release view --json body --jq
+fn reconcile(facts, releases) → Vec<AuditItem>   ← private，纯函数，单测穷举
+  ├─ 规则 1 版本格式      tag 必须符合 scope/vX.Y.Z
+  ├─ 规则 2 Release 对账   同名唯一、非 Draft、tag↔Release 双向（预发布缺 Release 仅警告）
+  ├─ 规则 3 tag ↔ CHANGELOG 正式版双向 MUST，预发布双向仅警告
+  ├─ 规则 4 Release body   正式版 body == CHANGELOG notes
+  └─ 规则 5 配置版本       配置 == 最新正式版 tag（无正式版 tag 则跳过）
 ```
 
 流程图：
 
 ```mermaid
 flowchart LR
-    audit_all -->|遍历 scope| detect_candidate_version
-    audit_all -->|每个 scope| audit
-    audit --> validate_version
-    audit --> normalize_version
-    audit --> resolve_scope_dir
-    audit -->|通过 scope_dir| contract::read_config_versions
-    audit --> precheck_version_changelog
+    audit -->|契约| registered_scopes
+    audit -->|枚举 tag| collect_tags_with_scope
+    audit -->|枚举 Release| list_releases
+    audit -->|契约外| stray_group
+    audit -->|逐 scope| reconcile
+    reconcile -->|纯函数对账| items[AuditItem 清单]
     audit --> get_remote_repo
-    audit --> audit_github_release
-    audit_github_release -->|gh CLI| extract_notes
-    audit -->|git CLI| 系统[git status / git rev-parse]
 ```
 
 ---
@@ -426,9 +414,9 @@ flowchart LR
     end
 
     subgraph audit_rs[audit.rs]
-        audit_all
         audit
-        audit_github_release
+        reconcile
+        stray_group
     end
 
     subgraph status_rs[status.rs]
@@ -454,14 +442,12 @@ flowchart LR
         changelog_module[source/changelog.rs]
     end
 
-    audit_all -->|scope| audit
     audit -->|委托| contract_module
     audit --> validate_version
     audit --> normalize_version
-    audit --> resolve_scope_dir
-    audit --> precheck_version_changelog
     audit --> get_remote_repo
-    audit_github_release --> extract_notes
+    audit -->|纯函数| reconcile
+    audit -->|契约外| stray_group
 
     collect_all --> load_scopes_map
     collect_all --> get_latest_tags_by_scope

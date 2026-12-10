@@ -14,8 +14,7 @@ qtcloud-devops release publish -y                     跳过确认
 qtcloud-devops release publish -f                     强制重新发布
 qtcloud-devops release publish --registry crates      指定 CI 目标
 qtcloud-devops release status                         查看发布状态
-qtcloud-devops release audit                          发布预检审计
-qtcloud-devops release audit -v cli/v0.10.0           指定版本审计
+qtcloud-devops release audit                          发布合规审计（历史 tag/Release/CHANGELOG 对账）
 qtcloud-devops release audit --scope cli              按 scope 过滤审计
 ```
 
@@ -25,7 +24,7 @@ qtcloud-devops release audit --scope cli              按 scope 过滤审计
 release/
 ├── mod.rs         re-exports + 工具函数（tag/gh/release 操作）
 ├── publish.rs     发布主流程
-├── audit.rs       发布预检审计（版本/配置/CHANGELOG/工作区/tag/远程/GH Release）
+├── audit.rs       发布合规审计（历史 tag/Release/CHANGELOG 对账，环境缺失降级不判红）
 ├── detect.rs      版本自动检测（LLM + fallback heuristic）
 ├── status.rs      发布状态查看
 └── (source/changelog.rs — CHANGELOG 生成与校验，位于外层 source 模块)
@@ -178,13 +177,13 @@ pub fn publish(
 ) -> Result<(), Box<dyn std::error::Error>>
 
 // audit
-pub fn audit(version: Option<&str>, repo_path: &Path) -> Result<Vec<AuditItem>, String>
-pub fn audit_all(repo_path: &Path, scope_filter: Option<&str>)
+pub fn audit(repo_path: &Path, scope_filter: Option<&str>)
     -> Result<Vec<(String, Vec<AuditItem>)>, String>
 pub struct AuditItem {
     pub name: &'static str,
     pub passed: bool,
     pub detail: String,
+    pub warn: bool,
 }
 
 // detect
