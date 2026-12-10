@@ -499,7 +499,7 @@ mod tests {
             .unwrap();
         // 在 scope 子目录创建空 git 仓库（有提交但无 tag）
         std::fs::create_dir_all(d.path().join("broken-mod")).unwrap();
-        let sub_commit = std::process::Command::new("git")
+        let _sub_commit = std::process::Command::new("git")
             .args(["init", "-b", "main"])
             .current_dir(d.path().join("broken-mod"))
             .output()

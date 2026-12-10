@@ -313,7 +313,6 @@ fn find_long_fns(lines: &[&str], fn_starts: &[usize], total_lines: usize) -> Vec
             let n = end - start;
             if n > 40 {
                 let name = lines[start]
-                    .trim()
                     .split_whitespace()
                     .nth(1)
                     .unwrap_or("?")
@@ -350,7 +349,6 @@ fn extract_high_complexity(lines: &[&str]) -> Vec<(usize, String)> {
         .iter()
         .map(|(ln, comp)| {
             let name = lines[*ln]
-                .trim()
                 .split_whitespace()
                 .nth(1)
                 .unwrap_or("?")

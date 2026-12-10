@@ -85,7 +85,7 @@ pub(crate) fn edit_llm(
 }
 
 /// 组装 LLM prompt：根据文件名选择格式规范。
-fn build_llm_prompt<'a>(content: &'a str, path: &Path) -> (&'static str, &'static str, String) {
+fn build_llm_prompt(content: &str, path: &Path) -> (&'static str, &'static str, String) {
     let file_name = path
         .file_name()
         .and_then(|n| n.to_str())

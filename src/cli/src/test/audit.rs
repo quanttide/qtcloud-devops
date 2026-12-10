@@ -111,8 +111,10 @@ fn compute_coverage_report(
     test_body: &str,
     test_fns: &[String],
 ) -> AuditReport {
-    let mut report = AuditReport::default();
-    report.total_tests = test_fns.len();
+    let mut report = AuditReport {
+        total_tests: test_fns.len(),
+        ..Default::default()
+    };
     report.total_pub_fns = pub_fns.len();
     report.pure_pub_fns = pub_fns.iter().filter(|(name, _)| !is_io_fn(name)).count();
     report.tested_pub_fns = pub_fns
@@ -238,7 +240,7 @@ pub(crate) fn is_error_enum_declaration(line: &str) -> Option<String> {
     let t = line.trim();
     let rest = t.strip_prefix("pub enum ")?;
     let name = rest
-        .split(|c: char| c == '{' || c == ' ' || c == '\t')
+        .split(['{', ' ', '\t'])
         .next()
         .unwrap_or("")
         .to_string();
@@ -256,7 +258,7 @@ pub(crate) fn extract_variant_name(line: &str) -> Option<String> {
         return None;
     }
     let name = t
-        .split(|c: char| c == '(' || c == '{' || c == ',' || c == ' ' || c == '\t')
+        .split(['(', '{', ',', ' ', '\t'])
         .next()
         .unwrap_or("")
         .trim()

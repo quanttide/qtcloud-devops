@@ -236,7 +236,7 @@ fn check_dirty(full_sm_path: &Path) -> bool {
     git2::Repository::open(full_sm_path)
         .map(|r| {
             r.statuses(Some(git2::StatusOptions::new().include_untracked(true)))
-                .map(|s| s.len() > 0)
+                .map(|s| !s.is_empty())
                 .unwrap_or(false)
         })
         .unwrap_or(false)
@@ -412,10 +412,6 @@ mod tests {
             .output()
             .unwrap();
         parent
-    }
-
-    fn dh() -> gix::ObjectId {
-        gix::ObjectId::null(gix::hash::Kind::Sha1)
     }
 
     fn h(s: &str) -> gix::ObjectId {
@@ -742,7 +738,7 @@ mod tests {
     // ---- scan tests ----
     #[test]
     fn test_scan_no_gitmodules() {
-        assert!(scan_repo_state(&tempfile::tempdir().unwrap().path()).is_err());
+        assert!(scan_repo_state(tempfile::tempdir().unwrap().path()).is_err());
     }
     #[test]
     fn test_scan_git_repo_but_no_submodules() {
@@ -767,7 +763,7 @@ mod tests {
     }
     #[test]
     fn test_scan_all_no_gitmodules() {
-        assert!(scan_all_submodules(&tempfile::tempdir().unwrap().path()).is_err());
+        assert!(scan_all_submodules(tempfile::tempdir().unwrap().path()).is_err());
     }
     #[test]
     fn test_scan_all_with_submodule() {
@@ -944,7 +940,7 @@ mod tests {
             .unwrap();
         Command::new("git")
             .args(["fetch", "origin"])
-            .current_dir(&parent.join("libs/sub"))
+            .current_dir(parent.join("libs/sub"))
             .output()
             .unwrap();
         assert_eq!(

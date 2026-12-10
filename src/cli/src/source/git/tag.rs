@@ -44,7 +44,10 @@ pub fn parse_tag(tag: &str) -> (Option<String>, &str) {
     }
 }
 
-pub fn parse_version(s: &str) -> Result<(u32, u32, u32, Option<String>, Option<u32>), String> {
+/// 版本解析结果：(major, minor, patch, 预发布阶段, 预发布序号)。
+type ParsedVersion = (u32, u32, u32, Option<String>, Option<u32>);
+
+pub fn parse_version(s: &str) -> Result<ParsedVersion, String> {
     let s = s.strip_prefix('v').unwrap_or(s);
     let (ver_part, pre_part) = s.split_once('-').unwrap_or((s, ""));
     let parts: Vec<&str> = ver_part.split('.').collect();

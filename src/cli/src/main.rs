@@ -321,7 +321,7 @@ fn run_test(action: TestAction) -> Result<(), String> {
         TestAction::Audit { all, verbose } => {
             let c = qtcloud_devops_cli::contract::load(&repo_path());
             qtcloud_devops_cli::test::audit(&repo_path(), &c, all, verbose)
-                .map_err(|e| format!("{}", e))
+                .map_err(|e| e.to_string())
         }
     }
 }
@@ -746,7 +746,7 @@ mod tests {
 
     #[test]
     fn test_resolve_path_valid() {
-        let p = resolve_path(&std::env::current_dir().unwrap().join("Cargo.toml").into());
+        let p = resolve_path(&std::env::current_dir().unwrap().join("Cargo.toml"));
         assert!(p.is_ok());
         assert!(p.unwrap().is_absolute());
     }

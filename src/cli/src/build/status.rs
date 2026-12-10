@@ -56,7 +56,7 @@ fn append_root_status(o: &mut String, repo_path: &Path, c: &contract::Contract) 
         lang: &lang,
         c,
         vs: &vs,
-        release: &release,
+        release,
     }));
 }
 
@@ -83,7 +83,7 @@ fn append_scope_status(
         lang: &lang,
         c,
         vs: &vs,
-        release: &release,
+        release,
     }));
 }
 

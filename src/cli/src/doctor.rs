@@ -132,7 +132,7 @@ fn check_command(cmd: &str, args: &[&str]) -> String {
             format!("❌ {}", msg)
         }
         Err(e) => match e.kind() {
-            std::io::ErrorKind::NotFound => format!("❌ 未安装"),
+            std::io::ErrorKind::NotFound => "❌ 未安装".to_string(),
             _ => format!("❌ {}", e),
         },
     }

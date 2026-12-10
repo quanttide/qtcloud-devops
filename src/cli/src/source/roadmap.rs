@@ -1,4 +1,4 @@
-/// ROADMAP.md 格式常量和规则。
+//! ROADMAP.md 格式常量和规则。
 
 /// 格式问题。
 #[derive(Debug)]
@@ -34,8 +34,8 @@ pub fn is_version_line(line: &str) -> Option<String> {
             }
         }
     }
-    if t.starts_with("## ") {
-        let rest = &t[3..].trim();
+    if let Some(rest) = t.strip_prefix("## ") {
+        let rest = rest.trim();
         if let Some(dot) = rest.find('.') {
             let num = &rest[..dot].trim();
             if num.chars().all(|c| c.is_ascii_digit()) && !num.is_empty() {

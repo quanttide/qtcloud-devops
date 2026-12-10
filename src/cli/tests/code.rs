@@ -1,37 +1,5 @@
 use std::process::Command;
 
-fn git_init(path: &std::path::Path) {
-    Command::new("git")
-        .args(["init"])
-        .current_dir(path)
-        .output()
-        .unwrap();
-    Command::new("git")
-        .args(["config", "user.email", "test@test.com"])
-        .current_dir(path)
-        .output()
-        .unwrap();
-    Command::new("git")
-        .args(["config", "user.name", "Test"])
-        .current_dir(path)
-        .output()
-        .unwrap();
-}
-
-fn git_commit(path: &std::path::Path, msg: &str) {
-    std::fs::write(path.join("file"), msg).unwrap();
-    Command::new("git")
-        .args(["add", "."])
-        .current_dir(path)
-        .output()
-        .unwrap();
-    Command::new("git")
-        .args(["commit", "-m", msg])
-        .current_dir(path)
-        .output()
-        .unwrap();
-}
-
 fn setup_repo_with_submodule(tmp: &std::path::Path) -> std::path::PathBuf {
     let parent = tmp.join("parent");
     let sub = tmp.join("sub");
@@ -121,7 +89,7 @@ fn test_integration_scan_submodule() {
 #[test]
 fn test_integration_scan_no_gitmodules() {
     assert!(qtcloud_devops_cli::source::git::submodule::scan_repo_state(
-        &tempfile::tempdir().unwrap().path()
+        tempfile::tempdir().unwrap().path()
     )
     .is_err());
 }
