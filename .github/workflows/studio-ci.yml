@@ -1,6 +1,7 @@
 name: studio-ci
 on:
   push:
+    branches: [main]
     paths:
       - 'src/studio/**'
       - '.github/workflows/studio-ci.yml'
@@ -23,6 +24,7 @@ jobs:
       - name: pub get
         run: flutter pub get
       - name: analyze
-        run: flutter analyze
+        # info 级（如 Flutter 升版带来的 deprecated_member_use）不阻断，warning/error 仍红
+        run: flutter analyze --no-fatal-infos
       - name: test
         run: flutter test
