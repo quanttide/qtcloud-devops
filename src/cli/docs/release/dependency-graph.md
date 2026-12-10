@@ -110,7 +110,7 @@ fn reconcile(facts, releases) → Vec<AuditItem>   ← private，纯函数，单
   ├─ 规则 2 Release 对账   同名唯一、非 Draft、tag↔Release 双向（预发布缺 Release 仅警告）
   ├─ 规则 3 tag ↔ CHANGELOG 正式版双向 MUST，预发布双向仅警告
   ├─ 规则 4 Release body   正式版 body == CHANGELOG notes
-  └─ 规则 5 配置版本       配置 == 最新正式版 tag（无正式版 tag 则跳过）
+  └─ 规则 5 配置版本       配置 == 最新 tag（含预发布；无 tag 则跳过）
 ```
 
 流程图：

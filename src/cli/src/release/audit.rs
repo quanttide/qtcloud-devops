@@ -491,13 +491,15 @@ fn reconcile(facts: &ScopeFacts, releases: Option<&[ReleaseFact]>) -> Vec<AuditI
         );
     }
 
-    // ── 规则 5：配置版本与最新正式版 tag 一致 ──────────────────────
-    let latest_formal = facts
+    // ── 规则 5：配置版本与最新 tag 一致 ─────────────────────────────
+    // 口径为最新 tag（含预发布）：预发布期间配置版本领先正式版是正常状态，
+    // publish 会在同一次动作里 bump 配置并打 tag，二者始终应相等。
+    let latest_tag = facts
         .tags
         .iter()
-        .filter(|t| !t.prerelease())
+        .filter(|t| t.semver.is_some())
         .max_by(|a, b| a.semver.cmp(&b.semver));
-    if let Some(latest) = latest_formal {
+    if let Some(latest) = latest_tag {
         let versioned: Vec<&(String, Option<String>)> = facts
             .config_versions
             .iter()
@@ -512,7 +514,7 @@ fn reconcile(facts: &ScopeFacts, releases: Option<&[ReleaseFact]>) -> Vec<AuditI
                     violations.push(AuditItem::fail(
                         "配置版本",
                         format!(
-                            "{} = {}，与最新正式版 tag {} 不一致",
+                            "{} = {}，与最新 tag {} 不一致",
                             file,
                             v.as_deref().unwrap_or("?"),
                             latest.version
@@ -598,6 +600,7 @@ mod tests {
         let mut facts = clean_facts();
         facts.tags.push(tag("cli/v1.1.0-rc.1"));
         facts.changelog = Changelog::from_str("## [1.1.0-rc.1]\n\nx\n## [1.0.0]\n\nnotes\n").ok();
+        facts.config_versions = vec![("Cargo.toml".to_string(), Some("1.1.0-rc.1".to_string()))];
         let items = reconcile(&facts, Some(&clean_releases()));
         assert!(
             fails(&items).is_empty(),
@@ -653,6 +656,7 @@ mod tests {
         let mut facts = clean_facts();
         facts.tags.push(tag("cli/v1.1.0-rc.1"));
         facts.changelog = Changelog::from_str("## [1.0.0]\n\nnotes\n").ok();
+        facts.config_versions = vec![("Cargo.toml".to_string(), Some("1.1.0-rc.1".to_string()))];
         let items = reconcile(&facts, Some(&clean_releases()));
         assert!(
             fails(&items).is_empty(),
@@ -702,15 +706,30 @@ mod tests {
     }
 
     #[test]
-    fn test_reconcile_config_skipped_without_formal_tag() {
+    fn test_reconcile_config_skipped_without_tags() {
         let mut facts = clean_facts();
-        facts.tags = vec![tag("cli/v1.0.0-rc.1")];
-        facts.changelog = Changelog::from_str("## [1.0.0-rc.1]\n\nx\n").ok();
+        facts.tags = vec![];
+        facts.changelog = None;
         facts.config_versions = vec![("Cargo.toml".to_string(), Some("0.9.0".to_string()))];
-        let items = reconcile(&facts, Some(&[rel("cli/v1.0.0-rc.1", false, "x")]));
+        let items = reconcile(&facts, Some(&[]));
         assert!(
             !items.iter().any(|i| i.name == "配置版本"),
-            "无正式版 tag 时不查配置: {:?}",
+            "无 tag 时不查配置: {:?}",
+            items
+        );
+    }
+
+    #[test]
+    fn test_reconcile_config_aligns_with_prerelease_tag() {
+        // 预发布期间配置版本领先正式版是正常状态，应与最新 tag（含预发布）对齐
+        let mut facts = clean_facts();
+        facts.tags = vec![tag("cli/v1.1.0-rc.1")];
+        facts.changelog = Changelog::from_str("## [1.1.0-rc.1]\n\nx\n").ok();
+        facts.config_versions = vec![("Cargo.toml".to_string(), Some("1.1.0-rc.1".to_string()))];
+        let items = reconcile(&facts, Some(&[rel("cli/v1.1.0-rc.1", false, "x")]));
+        assert!(
+            items.iter().any(|i| i.name == "配置版本" && i.passed),
+            "配置对齐预发布 tag 应通过: {:?}",
             items
         );
     }
