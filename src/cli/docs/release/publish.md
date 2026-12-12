@@ -56,12 +56,17 @@ release/
 
 5. CHANGELOG 管理
    ├── 自动生成缺失条目（LLM）
+   ├── 生成范围：本 scope 目录 + 本 scope 最新 tag，不扫全仓、不借别的 scope 当起点
+   ├── 分类标题统一为 `###`，空分类丢弃（`## Added` 会被当成版本段标题，把正文括空）
+   ├── `## Unreleased` 有条目时直接采用为版本正文，发布后清空该段
+   ├── 新版本段插到已有版本段之前，不追加到文件末尾
    ├── 版本段存在但正文为空：视为待补，重新生成并回填
    └── 验证 CHANGELOG 包含非空版本记录
 
 6. 用户确认（除非 -y）
 
 7. 执行
+   ├── 校验取出的 Release 正文非空，空则拒绝打 tag
    ├── git tag {version}
    ├── git push origin {version}
    ├── gh release create {version}（带 `-alpha`/`-beta`/`-rc` 后缀时加 `--prerelease`）

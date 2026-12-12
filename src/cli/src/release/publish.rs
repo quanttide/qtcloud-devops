@@ -229,6 +229,18 @@ fn execute_release(
     scope_dir: &Path,
     registry: Option<PublishTarget>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    // 正文先行校验：CHANGELOG 段为空时 Release 会发成空正文，不能等到建好 Release 才发现
+    let changelog_path = changelog_for_notes(repo_path, scope_dir);
+    let notes = super::extract_notes(version, &changelog_path).unwrap_or_default();
+    if notes.trim().is_empty() {
+        return Err(format!(
+            "CHANGELOG 中 {} 版本段没有内容，Release 正文会是空的；请先补写再发布",
+            version
+        )
+        .into());
+    }
+    let prerelease = super::is_prerelease(version);
+
     if !super::create_tag(version, repo_path) {
         return Err(format!("创建标签 {} 失败", version).into());
     }
@@ -238,11 +250,8 @@ fn execute_release(
     }
     println!("✓ 标签 {} 已创建并推送", version);
 
-    let changelog_path = changelog_for_notes(repo_path, scope_dir);
-    let notes = super::extract_notes(version, &changelog_path);
-    let prerelease = super::is_prerelease(version);
     if let Some(repo) = super::get_remote_repo(repo_path) {
-        if !super::create_release(version, notes.as_deref().unwrap_or(""), &repo, prerelease) {
+        if !super::create_release(version, &notes, &repo, prerelease) {
             super::rollback_tag(version, repo_path);
             return Err("创建 GitHub Release 失败".into());
         }
