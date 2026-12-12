@@ -240,12 +240,18 @@ fn execute_release(
 
     let changelog_path = changelog_for_notes(repo_path, scope_dir);
     let notes = super::extract_notes(version, &changelog_path);
+    let prerelease = super::is_prerelease(version);
     if let Some(repo) = super::get_remote_repo(repo_path) {
-        if !super::create_release(version, notes.as_deref().unwrap_or(""), &repo) {
+        if !super::create_release(version, notes.as_deref().unwrap_or(""), &repo, prerelease) {
             super::rollback_tag(version, repo_path);
             return Err("创建 GitHub Release 失败".into());
         }
-        println!("✓ GitHub Release {} 已创建", version);
+        let kind = if prerelease {
+            "预发布"
+        } else {
+            "正式发布"
+        };
+        println!("✓ GitHub Release {} 已创建（{}）", version, kind);
         println!("  https://github.com/{}/releases/tag/{}", repo, version);
     }
     if let Some(reg) = registry {

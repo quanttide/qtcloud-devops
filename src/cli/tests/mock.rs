@@ -538,7 +538,8 @@ fn test_create_release_scenarios() {
         assert!(qtcloud_devops_cli::release::create_release(
             "v1.0.0",
             "notes",
-            "owner/repo"
+            "owner/repo",
+            false
         ));
     });
     // 2. gh 已存在
@@ -546,7 +547,7 @@ fn test_create_release_scenarios() {
         &[("gh", &mock_custom("echo 'already exists' >&2; exit 1"))],
         || {
             assert!(qtcloud_devops_cli::release::create_release(
-                "v1.0.0", "", "o/r"
+                "v1.0.0", "", "o/r", false
             ));
         },
     );
@@ -555,7 +556,22 @@ fn test_create_release_scenarios() {
         &[("gh", &mock_custom("echo 'unexpected' >&2; exit 1"))],
         || {
             assert!(!qtcloud_devops_cli::release::create_release(
-                "v1.0.0", "", "o/r"
+                "v1.0.0", "", "o/r", false
+            ));
+        },
+    );
+    // 4. 预发布：必须带 --prerelease
+    with_mock_env(
+        &[(
+            "gh",
+            &mock_custom("case \"$*\" in *--prerelease*) exit 0;; *) echo 'missing --prerelease' >&2; exit 1;; esac"),
+        )],
+        || {
+            assert!(qtcloud_devops_cli::release::create_release(
+                "cli/v1.0.0-alpha.1",
+                "notes",
+                "o/r",
+                true
             ));
         },
     );

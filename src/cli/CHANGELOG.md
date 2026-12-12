@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## Unreleased
+
+### Fixed
+
+- GitHub Release 按版本后缀标预发布：`-alpha`/`-beta`/`-rc` 版本自动带 `--prerelease`，不再需要手动 `gh release edit --prerelease`
+- CHANGELOG 空版本段不再静默放过：版本段存在但正文为空时按待补处理，重新生成并就地回填；无新提交可生成时报错而不是写占位句；LLM 返回空内容拒写
+- `validate_plan` 新增空版本段拦截：CHANGELOG 版本段为空时拒绝发布（之前只看版本号在不在）
+- 版本一致性判断忽略构建号：`pubspec.yaml` 的 `version: 0.1.0+4` 与 tag `studio/v0.1.0` 视为同版，不再误报「版本冲突」（影响 `build status`、`release audit`、`publish` 预检）
+
 ## [0.12.0-alpha.1] - 2026-12-10
 
 ### Breaking

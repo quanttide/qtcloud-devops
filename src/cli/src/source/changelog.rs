@@ -13,6 +13,8 @@ pub enum ChangelogError {
     Llm(String),
     #[error("没有新的提交记录")]
     NoNewCommits,
+    #[error("CHANGELOG 中 {0} 版本段为空且无新提交可生成，请手动补写内容")]
+    EmptySection(String),
     #[error("{0}")]
     Lib(String),
 }
@@ -76,28 +78,42 @@ fn llm_changelog(git_log: &str, version: &str) -> Result<String, ChangelogError>
     let response = llm
         .complete(&messages, CompleteOptions::default())
         .map_err(|e| ChangelogError::Llm(format!("LLM 调用失败: {}", e)))?;
-    Ok(response.content.trim().to_string())
+    let content = response.content.trim().to_string();
+    if content.is_empty() {
+        return Err(ChangelogError::Llm(format!(
+            "LLM 返回空内容，写入会产生空版本段。请手动补写，或以以下文本重新生成：\n\n{hint}"
+        )));
+    }
+    Ok(content)
 }
 
 /// 只读地生成 CHANGELOG 内容（不写盘），供 Plan 阶段使用。
 ///
-/// 返回 `Some(content)` 表示需要追加新条目，`None` 表示版本已存在无需修改。
+/// 返回 `Some(content)` 表示需要写入新条目，`None` 表示版本已有非空条目无需修改。
+/// 版本段存在但正文为空时视为「待补」，照样重新生成，不让空段就这么过审。
 pub fn generate_changelog_content(
     repo_path: &Path,
     scope_dir: &Path,
     version: &str,
 ) -> Result<Option<String>, ChangelogError> {
     let changelog_path = scope_dir.join("CHANGELOG.md");
+    let ver = crate::contract::normalize_version(version);
+    let mut empty_section = false;
     if changelog_path.exists() {
         if let Ok(cl) = Changelog::from_path(&changelog_path) {
-            let ver = crate::contract::normalize_version(version);
-            if cl.contains_version(&ver) {
-                return Ok(None);
+            match cl.release_notes(&ver) {
+                Some(notes) if !notes.trim().is_empty() => return Ok(None),
+                Some(_) => empty_section = true,
+                None => {}
             }
         }
     }
     let git_log = match collect_git_log(repo_path) {
         Ok(log) => log,
+        Err(ChangelogError::NoNewCommits) if empty_section => {
+            // 空段所在提交就是最新 tag，无新提交可生成，不能拿占位句把空段填上
+            return Err(ChangelogError::EmptySection(ver));
+        }
         Err(ChangelogError::NoNewCommits) => {
             // 无新提交时，仍允许预发布阶段晋级（如 beta.8 → rc.1）
             return Ok(Some(format!("阶段晋级至 {}", version)));
@@ -108,6 +124,8 @@ pub fn generate_changelog_content(
 }
 
 /// 将 CHANGELOG 内容写入文件并返回相对路径，仅供 Execute 阶段使用。
+///
+/// 版本段不存在时追加新条目；版本段已存在但正文为空时回填正文。
 pub fn write_changelog_content(
     repo_path: &Path,
     scope_dir: &Path,
@@ -115,7 +133,14 @@ pub fn write_changelog_content(
     content: &str,
 ) -> Result<Option<String>, ChangelogError> {
     let changelog_path = scope_dir.join("CHANGELOG.md");
-    lib_changelog::append_entry(&changelog_path, version, content)?;
+    let ver = crate::contract::normalize_version(version);
+    let wrote = {
+        let appended = lib_changelog::append_entry(&changelog_path, version, content)?;
+        appended || fill_empty_section(&changelog_path, &ver, content)?
+    };
+    if !wrote {
+        return Ok(None);
+    }
     let rel = changelog_path
         .strip_prefix(repo_path)
         .unwrap_or(&changelog_path)
@@ -123,6 +148,38 @@ pub fn write_changelog_content(
         .unwrap_or("CHANGELOG.md")
         .to_string();
     Ok(Some(rel))
+}
+
+/// 版本段已存在但正文为空时，把正文补进去；正文非空则不动。返回是否写入。
+fn fill_empty_section(path: &Path, bare: &str, content: &str) -> Result<bool, ChangelogError> {
+    let raw = std::fs::read_to_string(path)?;
+    // 兼容 `## [1.0.0]` 与 `## [v1.0.0]` 两种写法
+    let start = [format!("## [{}]", bare), format!("## [v{}]", bare)]
+        .iter()
+        .filter_map(|h| raw.find(h.as_str()))
+        .min();
+    let Some(start) = start else {
+        return Ok(false);
+    };
+    let body_start = raw[start..]
+        .find('\n')
+        .map(|i| start + i + 1)
+        .unwrap_or(raw.len());
+    let section_end = raw[body_start..]
+        .find("\n## ")
+        .map(|i| body_start + i)
+        .unwrap_or(raw.len());
+    if !raw[body_start..section_end].trim().is_empty() {
+        return Ok(false);
+    }
+    let mut out = String::with_capacity(raw.len() + content.len() + 2);
+    out.push_str(&raw[..body_start]);
+    out.push('\n');
+    out.push_str(content.trim_end());
+    out.push('\n');
+    out.push_str(&raw[section_end..]);
+    std::fs::write(path, out)?;
+    Ok(true)
 }
 
 /// （已废弃）生成 CHANGELOG 并直接写入文件。请改用 `generate_changelog_content` + `write_changelog_content`。
@@ -298,6 +355,71 @@ mod tests {
         let content = std::fs::read_to_string(d.path().join("CHANGELOG.md")).unwrap();
         assert!(content.contains("[0.1.0]"));
         assert!(content.contains("[0.2.0]"));
+    }
+    #[test]
+    fn test_fill_empty_section_fills_blank_body() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("CHANGELOG.md");
+        std::fs::write(
+            &path,
+            "# CHANGELOG\n\n## [0.1.0-alpha.1] - 2026-12-12\n\n## [0.0.9]\n\n- old\n",
+        )
+        .unwrap();
+        assert!(fill_empty_section(&path, "0.1.0-alpha.1", "### Changed\n- 改名").unwrap());
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(content.contains("### Changed\n- 改名"));
+        assert!(content.contains("## [0.0.9]"));
+        assert!(content.contains("- old"));
+    }
+    #[test]
+    fn test_fill_empty_section_leaves_non_empty_body() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("CHANGELOG.md");
+        std::fs::write(&path, "## [1.0.0]\n\n- keep me\n").unwrap();
+        assert!(!fill_empty_section(&path, "1.0.0", "- overwrite").unwrap());
+        assert!(!std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("overwrite"));
+    }
+    #[test]
+    fn test_write_changelog_fills_empty_section() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("CHANGELOG.md");
+        std::fs::write(&path, "# CHANGELOG\n\n## [0.1.0] - 2026-01-01\n").unwrap();
+        let rel = write_changelog_content(d.path(), d.path(), "v0.1.0", "### Added\n- 新东西")
+            .unwrap()
+            .unwrap();
+        assert_eq!(rel, "CHANGELOG.md");
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(content.contains("### Added\n- 新东西"));
+    }
+    #[test]
+    fn test_generate_changelog_regenerates_empty_section() {
+        let d = tempfile::tempdir().unwrap();
+        git_init(d.path());
+        git_commit(d.path(), "init");
+        // 当前提交就是最新 tag → 无新提交可生成
+        std::process::Command::new("git")
+            .args(["tag", "v0.1.0"])
+            .current_dir(d.path())
+            .output()
+            .unwrap();
+        std::fs::write(d.path().join("CHANGELOG.md"), "## [0.1.0]\n\n").unwrap();
+        // 无新提交、段为空：必须报错而不是静默放过
+        match generate_changelog_content(d.path(), d.path(), "v0.1.0") {
+            Err(ChangelogError::EmptySection(v)) => assert_eq!(v, "0.1.0"),
+            other => panic!("预期 EmptySection，得到 {:?}", other.map(|o| o.is_some())),
+        }
+    }
+    #[test]
+    fn test_generate_changelog_skips_filled_section() {
+        let d = tempfile::tempdir().unwrap();
+        git_init(d.path());
+        git_commit(d.path(), "init");
+        std::fs::write(d.path().join("CHANGELOG.md"), "## [0.1.0]\n\n- 已写\n").unwrap();
+        assert!(generate_changelog_content(d.path(), d.path(), "v0.1.0")
+            .unwrap()
+            .is_none());
     }
     #[test]
     fn test_write_changelog_creates_file() {

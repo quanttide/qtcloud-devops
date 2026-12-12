@@ -10,12 +10,17 @@ pub fn check_gh_installed() -> bool {
 }
 
 /// 创建 GitHub Release。
-pub fn create_release(version: &str, notes: &str, repo: &str) -> bool {
-    let out = Command::new("gh")
-        .args([
-            "release", "create", version, "--title", version, "--notes", notes, "--repo", repo,
-        ])
-        .output();
+///
+/// `prerelease` 为 true 时加 `--prerelease`，否则 GitHub 会把 `v1.0.0-alpha.1`
+/// 这类版本当成正式发布。
+pub fn create_release(version: &str, notes: &str, repo: &str, prerelease: bool) -> bool {
+    let mut args: Vec<&str> = vec![
+        "release", "create", version, "--title", version, "--notes", notes, "--repo", repo,
+    ];
+    if prerelease {
+        args.push("--prerelease");
+    }
+    let out = Command::new("gh").args(&args).output();
     match out {
         Ok(out) if out.status.success() => true,
         Ok(out) => {

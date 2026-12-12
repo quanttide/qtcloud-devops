@@ -510,7 +510,11 @@ fn reconcile(facts: &ScopeFacts, releases: Option<&[ReleaseFact]>) -> Vec<AuditI
         } else {
             let mut violations = Vec::new();
             for (file, v) in &versioned {
-                if v.as_deref() != Some(latest.version.as_str()) {
+                let matches = v
+                    .as_deref()
+                    .map(|cv| contract::versions_equal(cv, &latest.version))
+                    .unwrap_or(true);
+                if !matches {
                     violations.push(AuditItem::fail(
                         "配置版本",
                         format!(

@@ -52,18 +52,19 @@ release/
 4. 一致性检查
    ├── git add 配置文件
    ├── cargo generate-lockfile 同步 Cargo.lock
-   └── 验证所有配置文件版本一致
+   └── 验证所有配置文件版本一致（带构建号的如 pubspec `0.1.0+4` 按同版处理）
 
 5. CHANGELOG 管理
    ├── 自动生成缺失条目（LLM）
-   └── 验证 CHANGELOG 包含版本记录
+   ├── 版本段存在但正文为空：视为待补，重新生成并回填
+   └── 验证 CHANGELOG 包含非空版本记录
 
 6. 用户确认（除非 -y）
 
 7. 执行
    ├── git tag {version}
    ├── git push origin {version}
-   ├── gh release create {version}
+   ├── gh release create {version}（带 `-alpha`/`-beta`/`-rc` 后缀时加 `--prerelease`）
    └── 打印 GitHub Release URL
 ```
 

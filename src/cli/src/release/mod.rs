@@ -43,6 +43,18 @@ pub fn normalize_version(version: &str) -> String {
     crate::contract::normalize_version(version)
 }
 
+/// 判断版本号是否为预发布版（`v1.0.0-alpha.1`、`cli/v1.0.0-rc.2`）。
+///
+/// 先取 scope 前缀后的版本段解析 semver；解析失败时退化为看是否带 `-` 后缀。
+pub fn is_prerelease(version: &str) -> bool {
+    let bare = version.rsplit('/').next().unwrap_or(version);
+    let bare = bare.strip_prefix('v').unwrap_or(bare);
+    match semver::Version::parse(bare) {
+        Ok(v) => !v.pre.is_empty(),
+        Err(_) => bare.contains('-'),
+    }
+}
+
 pub fn precheck_version_changelog(version: &str, changelog_path: &Path) -> Vec<String> {
     let mut errors = Vec::new();
     if !crate::contract::validate_version(version) {
@@ -51,8 +63,12 @@ pub fn precheck_version_changelog(version: &str, changelog_path: &Path) -> Vec<S
     if changelog_path.exists() {
         let ver = normalize_version(version);
         if let Ok(cl) = quanttide_devops::source::changelog::Changelog::from_path(changelog_path) {
-            if !cl.contains_version(&ver) {
-                errors.push(format!("CHANGELOG.md 未找到 {} 版本记录", ver));
+            match cl.release_notes(&ver) {
+                None => errors.push(format!("CHANGELOG.md 未找到 {} 版本记录", ver)),
+                Some(notes) if notes.trim().is_empty() => {
+                    errors.push(format!("CHANGELOG.md 中 {} 版本段为空", ver))
+                }
+                Some(_) => {}
             }
         }
     } else {
@@ -227,6 +243,21 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join("C.md"), "## [v1.0.0]\n\ncontent\n").unwrap();
         assert!(precheck_version_changelog("v1.0.0", &d.path().join("C.md")).is_empty());
+    }
+    #[test]
+    fn test_precheck_changelog_empty_section_rejected() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("C.md"), "## [1.0.0]\n\n   \n").unwrap();
+        assert!(precheck_version_changelog("v1.0.0", &d.path().join("C.md"))
+            .iter()
+            .any(|e| e.contains("版本段为空")));
+    }
+    #[test]
+    fn test_is_prerelease() {
+        assert!(is_prerelease("v1.0.0-alpha.1"));
+        assert!(is_prerelease("cli/v0.12.0-beta.3"));
+        assert!(!is_prerelease("v1.0.0"));
+        assert!(!is_prerelease("provider/v0.1.1"));
     }
     #[test]
     fn test_confirm_release_yes_flag() {

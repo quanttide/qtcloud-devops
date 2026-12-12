@@ -113,7 +113,7 @@ pub(crate) fn build_scope_str(info: &ScopeInfo) -> String {
         .config_files
         .iter()
         .map(|(fname, ver)| match (ver, &info.vs.tag_version) {
-            (Some(v), Some(t)) if v == t => {
+            (Some(v), Some(t)) if contract::versions_equal(v, t) => {
                 format!("      {:<15} {} ✅\n", format!("{}:", fname), v)
             }
             (Some(v), Some(_)) => format!(

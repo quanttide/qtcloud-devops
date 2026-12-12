@@ -137,7 +137,8 @@ pub fn validate_plan(plan: &ReleasePlan) -> Result<(), Box<dyn std::error::Error
                 return false;
             }
             match v {
-                Some(cv) => cv != &plan.ver,
+                // 带构建号的版本（如 pubspec 的 `0.1.0+4`）与目标版本视为同版
+                Some(cv) => !contract::versions_equal(cv, &plan.ver),
                 None => false,
             }
         })
@@ -203,6 +204,15 @@ pub fn print_plan(plan: &ReleasePlan) {
         println!("  模式:         强制重新发布（删除旧 tag + Release）");
     }
 
+    println!(
+        "  Release 类型: {}",
+        if super::is_prerelease(&plan.version) {
+            "预发布（--prerelease）"
+        } else {
+            "正式发布"
+        }
+    );
+
     if !plan.config_updates.is_empty() {
         println!("\n  配置文件更新:");
         for u in &plan.config_updates {
@@ -228,7 +238,7 @@ pub fn print_plan(plan: &ReleasePlan) {
                 preview.replace('\n', "\n    ")
             );
         }
-        None => println!("\n  CHANGELOG:     版本已存在，无需更新"),
+        None => println!("\n  CHANGELOG:     版本已存在且正文非空，无需更新"),
     }
 
     if plan.lockfile_needs_update {
