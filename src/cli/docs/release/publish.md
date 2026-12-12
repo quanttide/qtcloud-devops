@@ -4,6 +4,8 @@
 
 发布管理：版本检测、CHANGELOG 管理、git tag 创建、GitHub Release 创建。对应 DevOps 生命周期中的 **Release** 阶段。
 
+CLI 只负责编排与调 LLM；CHANGELOG 的结构与落位规则（版本段插入位置、空段回填、`## Unreleased` 搬运、分类标题归整、按路径收提交）归工具箱 `quanttide-devops`（0.5 起），本仓不再重复实现。
+
 ## 命令
 
 ```

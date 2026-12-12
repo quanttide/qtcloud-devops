@@ -68,8 +68,8 @@ pub get_remote_repo(repo_path) → Option<String>
 pub parse_github_repo(url) → Option<String>       ← 纯函数
   └─ 字符串解析: 从 github.com URL 提取 "owner/repo"
 
-pub create_release(version, notes, repo) → bool
-  └─ 系统: gh release create --title --notes --repo
+pub create_release(version, notes, repo, prerelease) → bool
+  └─ 系统: gh release create --title --notes --repo [--prerelease]
 
 pub rollback_tag(version, repo_path) → bool
   ├─ 调用: delete_local_tag

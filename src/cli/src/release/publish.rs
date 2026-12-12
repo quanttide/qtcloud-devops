@@ -330,14 +330,27 @@ mod tests {
     }
 
     #[test]
-    fn test_publish_formal_with_yes() {
+    fn test_execute_release_rejects_empty_notes() {
+        // 版本段为空时不能建 tag / Release，否则 Release 正文就是空的
         let d = tempfile::tempdir().unwrap();
-        let r = publish(Some("v1.0.0"), d.path(), true, false, false, None);
-        assert!(r.is_ok() || r.is_err());
+        git_init(d.path());
+        git_commit(d.path(), "init");
+        std::fs::write(d.path().join("CHANGELOG.md"), "## [1.0.0]\n\n").unwrap();
+        let err = execute_release("v1.0.0", d.path(), d.path(), None).unwrap_err();
+        assert!(err.to_string().contains("没有内容"), "应报正文为空: {err}");
+        let tags = std::process::Command::new("git")
+            .args(["tag"])
+            .current_dir(d.path())
+            .output()
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&tags.stdout).trim().is_empty(),
+            "校验失败时不应创建 tag"
+        );
     }
 
     #[test]
-    fn test_publish_prerelease_with_yes() {
+    fn test_publish_prerelease_writes_notes() {
         let d = tempfile::tempdir().unwrap();
         git_init(d.path());
         git_commit(d.path(), "init");
@@ -347,7 +360,12 @@ mod tests {
         )
         .unwrap();
         let r = publish(Some("v1.0.0-rc.1"), d.path(), true, false, false, None);
-        assert!(r.is_ok() || r.is_err());
+        assert!(r.is_ok(), "预发布应成功: {:?}", r.err());
+        let notes = crate::release::extract_notes("v1.0.0-rc.1", &d.path().join("CHANGELOG.md"));
+        assert!(
+            notes.unwrap_or_default().contains("content"),
+            "正文不能为空"
+        );
     }
 
     #[test]

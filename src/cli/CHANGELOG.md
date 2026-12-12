@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+
+- CHANGELOG 的结构与落位规则下沉到工具箱 `quanttide-devops` 0.5：可自行实现的 `insert_version_entry` / `fill_empty_section` / `unreleased_body` / `normalize_generated_content` / `collect_git_log` / `versions_equal` 等壳函数已删，改为直接调工具箱；发布层只剩编排与调 LLM
+- 新增验收测试 `tests/acceptance_release.rs`：在多 scope 夹具仓里真跑一次 `release publish`，断言版本段落位、正文非空、内容不跳 scope、Unreleased 清空
+- 清掉恒真断言（`assert!(r.is_ok() || r.is_err())`），改成对真实结果的断言
+
 ## [0.12.0-alpha.3] - 2026-12-12
 
 ### Fixed

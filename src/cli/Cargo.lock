@@ -1975,9 +1975,9 @@ dependencies = [
 
 [[package]]
 name = "quanttide-devops"
-version = "0.4.1"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c9f605c90edbc4d88e2b2c4fcdbbe76836b624220399fc9cbd641d74b975ab6"
+checksum = "25c4b7c8760f5beefa18168ef8cd3ac81b0b0036d862776fbd84eff412c2642c"
 dependencies = [
  "git2",
  "gix",
