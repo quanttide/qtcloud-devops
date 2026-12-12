@@ -1,6 +1,16 @@
 # CHANGELOG
 
-## Unreleased
+## [0.12.0-alpha.2] - 2026-12-12
+
+### Added
+
+- skill 迁入 `assets/skills`，统一 `qtcloud-devops` 前缀（首级分发、code/submodule/test 子技能）
+- 新增 `qtcloud-devops-deploy`：吸收静态站发布技能，覆盖 `deploy init/status/audit`
+
+### Changed
+
+- 测试去环境依赖：删环境敏感集成测试，意图下沉为 `validate_plan` 单测
+- clippy `-D warnings` 全仓归零
 
 ### Fixed
 
@@ -8,6 +18,7 @@
 - CHANGELOG 空版本段不再静默放过：版本段存在但正文为空时按待补处理，重新生成并就地回填；无新提交可生成时报错而不是写占位句；LLM 返回空内容拒写
 - `validate_plan` 新增空版本段拦截：CHANGELOG 版本段为空时拒绝发布（之前只看版本号在不在）
 - 版本一致性判断忽略构建号：`pubspec.yaml` 的 `version: 0.1.0+4` 与 tag `studio/v0.1.0` 视为同版，不再误报「版本冲突」（影响 `build status`、`release audit`、`publish` 预检）
+- `deploy init` 生成的 workflow 三处止血：terraform 步骤注入云凭据（backend/provider 拿不到 key 直接 400）、变量名对齐 `providers.tf`、模板里 shell 变量误写成 Actions 表达式导致解析期失败
 
 ## [0.12.0-alpha.1] - 2026-12-10
 
