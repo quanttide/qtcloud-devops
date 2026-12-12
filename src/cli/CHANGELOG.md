@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.12.0-alpha.4] - 2026-12-13
+
 ### Changed
 
 - CHANGELOG 的结构与落位规则下沉到工具箱 `quanttide-devops` 0.5：可自行实现的 `insert_version_entry` / `fill_empty_section` / `unreleased_body` / `normalize_generated_content` / `collect_git_log` / `versions_equal` 等壳函数已删，改为直接调工具箱；发布层只剩编排与调 LLM
