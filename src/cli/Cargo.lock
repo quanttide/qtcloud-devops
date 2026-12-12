@@ -1946,7 +1946,7 @@ dependencies = [
 
 [[package]]
 name = "qtcloud-devops-cli"
-version = "0.12.0-alpha.2"
+version = "0.12.0-alpha.3"
 dependencies = [
  "clap",
  "git2",
