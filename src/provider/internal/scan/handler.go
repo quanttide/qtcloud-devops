@@ -40,7 +40,7 @@ type Options struct {
 	AllowedOrigins []string
 }
 
-// Handler 提供 /health 与 /api/scan。
+// Handler 提供 /healthz 与 /api/scan。
 type Handler struct {
 	root           string
 	cliBin         string
@@ -75,7 +75,7 @@ func NewHandler(opts Options) *Handler {
 // Routes 返回 HTTP 路由（含 CORS 包装）。
 func (h *Handler) Routes() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", h.handleHealth)
+	mux.HandleFunc("GET /healthz", h.handleHealth)
 	mux.HandleFunc("GET /api/scan", h.handleScan)
 	return corsMiddleware(h.allowedOrigins, mux)
 }

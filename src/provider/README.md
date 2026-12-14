@@ -30,7 +30,7 @@ go run ./cmd/server
 
 | 端点 | 说明 |
 |------|------|
-| `GET /health` | 健康检查 |
+| `GET /healthz` | 健康检查 |
 | `GET /api/scan` | 运行 `qtcloud-devops code status <root> --offline`，返回子模块状态 JSON；CLI 不可用/调用失败返回 502 |
 
 ## 测试

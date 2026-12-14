@@ -1,7 +1,7 @@
 // Command server 是 qtcloud-devops 的服务端（provider）。
 //
 // 职责：把 src/cli 的 scan 能力（`code status <root> --offline`）
-// 暴露为 HTTP API（GET /api/scan、GET /health），供 Web 端消费 CLI 能力。
+// 暴露为 HTTP API（GET /api/scan、GET /healthz），供 Web 端消费 CLI 能力。
 //
 // 定位：CLI 能力的 HTTP 适配层（网关），不做业务逻辑（无认证/存储）。
 // 结构分层参考 qtcloud-secret/src/provider（cmd/server + internal），

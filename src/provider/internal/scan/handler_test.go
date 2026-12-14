@@ -216,7 +216,7 @@ func doRequest(t *testing.T, h *Handler, method, path string) *httptest.Response
 
 func TestHealth(t *testing.T) {
 	h := newTestHandler(t, fakeRun("", 0, nil))
-	rec := doRequest(t, h, http.MethodGet, "/health")
+	rec := doRequest(t, h, http.MethodGet, "/healthz")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("健康检查 = %d, 期望 200", rec.Code)
 	}
@@ -474,7 +474,7 @@ func TestCORSPreflight(t *testing.T) {
 
 func TestCORSDisabledWhenNoOrigins(t *testing.T) {
 	h := newTestHandler(t, fakeRun("", 0, nil))
-	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	req.Header.Set("Origin", "https://any.example.com")
 	rec := httptest.NewRecorder()
 	h.Routes().ServeHTTP(rec, req)
