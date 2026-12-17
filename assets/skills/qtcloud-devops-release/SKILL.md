@@ -5,6 +5,8 @@ description: 量潮 DevOps 包发布流程。当用户说"发布"、"发版"、"
 
 # qtcloud-devops-release — 量潮 DevOps 包发布流程
 
+按仓操作的差异（scope 清单、tag 触发的部署、Release notes 取自哪份 CHANGELOG）见各仓的 references：qtcloud 仓见 [references/qtcloud.md](references/qtcloud.md)。
+
 ## 架构概要
 
 `qtcloud-devops release publish` 采用三阶段架构：
