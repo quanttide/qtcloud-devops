@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [0.1.0-alpha.3] - 2026-12-26
+
+### Changed
+
+- 根 scope 名统一为 `root`（仓库默认 scope）：无 scope 前缀的版本（如 `v1.0.0`）在发布记录中的 `scope` 由 `(root)` 改为 `root`；注册表登记根 scope 名为 `root`、`dir` 为 `.`、`language` 为 `python`
+
 ## [0.1.0-alpha.2] - 2026-12-26
 
 ### Changed
