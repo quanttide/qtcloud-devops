@@ -35,7 +35,7 @@ qtcloud-devops deploy audit [--scope <scope>]
 
 ## 发版上线（改完 → 线上）
 
-版本号、CHANGELOG、tag 本体归 `qtcloud-devops-release`；本节只管从提交到线上验收。
+版本号、CHANGELOG、tag 本体归 `qtcloud-github-release`；本节只管从提交到线上验收。
 
 1. **改动只落站目录**（如 `src/site/`）。验收：`git diff --cached --name-only` 只含本次意图的文件，逐路径 `git add`，不用 `git add -A`（工作区常躺着别的会话的改动）。
 2. **本地双过再提交**：站目录下 `npm run test && npm run build`——Actions 只是重新构建，本地不验等于把构建错误发上线。
@@ -94,7 +94,7 @@ grep -qF "本次删除的旧文案串" /tmp/live.js || echo old:gone
 
 ## 与其他技能的分工
 
-- 版本号、CHANGELOG、tag、GitHub Release → `qtcloud-devops-release`
+- 版本号、CHANGELOG、tag、GitHub Release → `qtcloud-github-release`
 - 站点下线、云资源拆除 → hermes 技能 `quanttide-app-endpoint-init`（「下线一个端位」，拆除顺序不可换）
 - FC 服务部署（非 tag 触发）→ hermes 技能 `quanttide-fc-deploy`
 - 发完三层子模块指针回读 → hermes 技能 `repo-family-push`

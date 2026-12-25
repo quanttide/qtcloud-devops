@@ -1,6 +1,6 @@
 # 发布示例
 
-> 事实源：[devops-release 技能](../../assets/skills/devops-release/SKILL.md)
+> 事实源：`qtcloud-github-release` 技能（在 qtcloud-github 仓 `assets/skills/`）
 > 对应 CLI：[qtcloud-devops-cli](../../src/cli) — `uv run python -m app.cli release`
 
 ## 执行模式说明
@@ -103,6 +103,6 @@ qtcloud-devops release v0.4.0 --repo quanttide/quanttide-founder
 
 ## 参考
 
-- 完整工作流见 [devops-release SKILL.md](../../assets/skills/devops-release/SKILL.md)
+- 完整工作流见 `qtcloud-github-release` 技能（在 qtcloud-github 仓 `assets/skills/`）
 - CLI 源码见 [src/cli/release.py](../../src/cli/app/release.py)
 - 子模块发布流程也请参考技能文档

@@ -14,6 +14,7 @@
 
 ### Changed
 
+- 四条重复技能移出本仓：`assets/skills/qtcloud-devops-{commit,submodule,release,review}` 与 `src/cli/skills/` 残留删除，内容收归 qtcloud-github 仓 `assets/skills/`（`qtcloud-github-commit`、`-submodule`、`-release`、`-audit`）
 - provider 部署改为二进制直上 FC：`manifests/terraform/provider.tf`（`custom.debian12` + 内联 ZIP 代码包 `code.zip_file`，无容器 / 镜像仓库 / 代码桶），`deploy-provider.yml` 替换 `provider-ci.yml`（`provider/**` tag 触发：go vet/test → 交叉编译 bootstrap → 打 ZIP 作为 artifact → base64 写入 tfvars → terraform apply → `/healthz` 回读）
 - provider 与 Git / GitHub 解绑：不登记 commit / branch / ref，云视图数据一律由 CLI / CI / agent 上报；设计术语统一使用 scope（不再使用 component），发布文档与 ROADMAP 同步清理
 
