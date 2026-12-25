@@ -10,6 +10,9 @@ project:
   source: https://github.com/quanttide/qtcloud-devops/tree/main/docs
   toc:
     - file: index.md
+    - title: 产品定位
+      children:
+        - file: intro/index.md
     - title: 用户指南
       children:
         - file: user-guide/index.md
