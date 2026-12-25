@@ -80,12 +80,24 @@ func TestCORSPreflight(t *testing.T) {
 
 func TestRoutesNoApiPrefix(t *testing.T) {
 	h := newTestApp(t)
-	for _, path := range []string{"/api/releases", "/api/contract"} {
+	for _, path := range []string{"/api/repos", "/api/releases", "/api/contract"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s = %d, 期望 404（API 禁止 api/ 前缀）", path, rec.Code)
 		}
+	}
+}
+
+func TestReposRouteWired(t *testing.T) {
+	h := newTestApp(t)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/repos", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /repos = %d, 期望 200（body: %s）", rec.Code, rec.Body.String())
+	}
+	if strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Errorf("GET /repos body = %q, 期望空数组 []", rec.Body.String())
 	}
 }
 

@@ -4,6 +4,7 @@
 
 ### Added
 
+- [x] 仓库 / scope / 版本注册表接口：`/repos`、`/repos/{repo}/scopes`、`/repos/{repo}/scopes/{scope}/versions`（storage 集合 `repos` / `scopes` / `versions`）
 - [ ] 新增 `GET /scopes`：scope/组件状态云视图，不调用 CLI，数据来自 git 托管 API 或 CI/agent 上报（替代已移除的 `/scan`）
 - [ ] 新增 `GET /release-audits`：发布合规审计云视图，读 git 托管 API（tags / commits / CHANGELOG / GitHub Release）或 CI 上报
 - [ ] 新增 `POST /audits` + `GET /audits`：code/test/build 审计报告上报与聚合（provider 只存储与聚合，不重算、不调 CLI）

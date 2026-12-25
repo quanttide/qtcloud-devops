@@ -1,12 +1,12 @@
 # provider
 
 qtcloud-devops 的服务端（provider）：按 `quanttide-core-toolkit` 的 provider 规范骨架，
-用 HTTP 暴露并持久化**发布记录（release）**、下发**契约（contract）**。
+用 HTTP 暴露并持久化**仓库/scope/版本注册表（registry）**、**发布记录（release）**、下发**契约（contract）**。
 
 ## 定位
 
-数据面服务：发布记录由 provider 自己持有（`quanttide-core` 的 `storage` 持久化，
-`releases` 集合）；契约正本在云端 OSS（`qtcloud-devops-provider` 桶的 `contract.yaml`），
+数据面服务：仓库/scope/版本注册表与发布记录由 provider 自己持有（`quanttide-core` 的
+`storage` 持久化，`repos` / `scopes` / `versions` / `releases` 集合）；契约正本在云端 OSS（`qtcloud-devops-provider` 桶的 `contract.yaml`），
 由 provider 读取并解析下发，**不调用 CLI**。HTTP 骨架（路由、健康检查、优雅启停、CORS、响应封装、
 环境变量读取）来自 `github.com/quanttide/quanttide-core-toolkit/packages/go`：
 
@@ -18,7 +18,7 @@ qtcloud-devops 的服务端（provider）：按 `quanttide-core-toolkit` 的 pro
 > provider 全部能力不调用 CLI：发布记录与契约均由 provider 自身持有/下发。
 
 ```
-studio Web 端 ──HTTP──▶ provider（/releases 发布记录、/contract 契约）
+studio Web 端 ──HTTP──▶ provider（/repos 注册表、/releases 发布记录、/contract 契约）
 ```
 
 ## 运行
@@ -29,7 +29,7 @@ go run ./cmd/server
 # 环境变量：
 #   QDEV_OPS_ADDR              监听地址（默认 :8080）
 #   QDEV_OPS_STORAGE_DRIVER    持久化驱动（默认 file；oss 给生产）
-#   QDEV_OPS_STORAGE_PATH       数据目录（默认 data；记录落在 <path>/releases/<id>.json；oss 时为桶名）
+#   QDEV_OPS_STORAGE_PATH       数据目录（默认 data；记录落在 <path>/<集合>/<id>.json；oss 时为桶名）
 #   QDEV_OPS_CONTRACT_KEY      契约对象键（默认 contract.yaml）
 #   QTCLOUD_OSS_ENDPOINT       OSS 接入点（默认 oss-cn-hangzhou.aliyuncs.com）
 #   QTCLOUD_OSS_ACCESS_KEY_ID / QTCLOUD_OSS_ACCESS_KEY_SECRET  OSS 凭证（oss 驱动必填）
@@ -51,6 +51,15 @@ go run ./cmd/server
 | 端点 | 说明 |
 |------|------|
 | `GET /healthz` | 健康检查（`{"status":"ok","version":"..."}`） |
+| `GET /repos` | 列出仓库（按名称排序） |
+| `POST /repos` | 创建仓库：`{name, description?, url?}` |
+| `GET /repos/{repo}` | 查看仓库 |
+| `GET /repos/{repo}/scopes` | 列出仓库的 scope（按名称排序） |
+| `POST /repos/{repo}/scopes` | 创建 scope：`{name, dir?, language?}` |
+| `GET /repos/{repo}/scopes/{scope}` | 查看 scope |
+| `GET /repos/{repo}/scopes/{scope}/versions` | 列出 scope 的版本（按版本号排序） |
+| `POST /repos/{repo}/scopes/{scope}/versions` | 创建版本：`{version}`（如 `v0.12.0`） |
+| `GET /repos/{repo}/scopes/{scope}/versions/{version}` | 查看版本 |
 | `GET /releases` | 列出发布记录；可选 `?scope=cli&status=published` 过滤 |
 | `POST /releases` | 记录一条发布：`{version, notes?, status?}`；`status` 省略为 `staged`，正式版可直发 `published` |
 | `GET /releases/{id}` | 单条发布记录 |
@@ -58,8 +67,8 @@ go run ./cmd/server
 | `POST /releases/{id}/retire` | 流转 `published → retired` |
 | `GET /contract` | 下发契约 JSON（YAML 的 `scopes` 映射转为带 `name` 的有序数组）；不存在 404，读取/解析失败 502 |
 
-发布记录结构与状态机见 [docs/release.md](docs/release.md)；契约来源与 JSON 形状见
-[docs/contract.md](docs/contract.md)。
+注册表结构与校验见 [docs/registry.md](docs/registry.md)；发布记录结构与状态机见
+[docs/release.md](docs/release.md)；契约来源与 JSON 形状见 [docs/contract.md](docs/contract.md)。
 
 ## 目录
 
@@ -70,6 +79,7 @@ src/provider/
     ├── config/config.go     环境变量（core config）
     ├── version/version.go   版本常量
     ├── handler/router.go    NewApp：server.App + CORS + /healthz + 各资源路由
+    ├── registry/            仓库 / scope / 版本注册表（model / service / tests）
     ├── release/             发布记录（model / service / tests）
     └── contract/            契约下发（model / service / tests）
 ```

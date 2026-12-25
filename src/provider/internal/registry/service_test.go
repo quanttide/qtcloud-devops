@@ -1,0 +1,380 @@
+package registry
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/storage"
+)
+
+// ═══════════════════════════════════════════════════════════════════════
+// 纯函数：名称与版本校验
+// ═══════════════════════════════════════════════════════════════════════
+
+func TestValidName(t *testing.T) {
+	cases := map[string]bool{
+		"qtcloud-devops": true,
+		"cli":            true,
+		"provider":       true,
+		"(root)":         true,
+		"scope_v1.2":     true,
+		"":               false,
+		"bad name":       false,
+		"a/b":            false,
+		"a:b":            false,
+	}
+	for name, want := range cases {
+		if got := ValidName(name); got != want {
+			t.Errorf("ValidName(%q) = %v, 期望 %v", name, got, want)
+		}
+	}
+}
+
+func TestValidateVersion(t *testing.T) {
+	cases := map[string]bool{
+		"v0.12.0":        true,
+		"v0.1.0-alpha.1": true,
+		"v1.2.3-rc.1":    true,
+		"":               false,
+		"0.12.0":         false, // 缺 v 前缀
+		"v0.12":          false, // 非三段
+		"cli/v0.12.0":    false, // 不带 scope 前缀（scope 在路径上）
+		"v0.12.0-":       false, // 预发布为空
+		"v0.12.0-.1":     false, // 预发布点开头
+	}
+	for v, want := range cases {
+		if got := ValidateVersion(v); got != want {
+			t.Errorf("ValidateVersion(%q) = %v, 期望 %v", v, got, want)
+		}
+	}
+}
+
+func TestIsPrerelease(t *testing.T) {
+	cases := map[string]bool{
+		"v0.12.0-alpha.1": true,
+		"v0.1.0-rc.1":     true,
+		"v0.12.0":         false,
+	}
+	for v, want := range cases {
+		if got := IsPrerelease(v); got != want {
+			t.Errorf("IsPrerelease(%q) = %v, 期望 %v", v, got, want)
+		}
+	}
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// HTTP 处理器
+// ═══════════════════════════════════════════════════════════════════════
+
+func newTestMux(t *testing.T) *http.ServeMux {
+	t.Helper()
+	st, err := storage.New(storage.Config{Driver: "file", Path: t.TempDir()})
+	if err != nil {
+		t.Fatalf("初始化存储失败: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	mux := http.NewServeMux()
+	NewService(st).Register(mux)
+	return mux
+}
+
+func doRequest(t *testing.T, mux *http.ServeMux, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func createRepo(t *testing.T, mux *http.ServeMux, name string) Repo {
+	t.Helper()
+	rec := doRequest(t, mux, http.MethodPost, "/repos", `{"name":"`+name+`"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST /repos = %d, 期望 201（body: %s）", rec.Code, rec.Body.String())
+	}
+	var out Repo
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	return out
+}
+
+func createScope(t *testing.T, mux *http.ServeMux, repoName, name string) Scope {
+	t.Helper()
+	rec := doRequest(t, mux, http.MethodPost, "/repos/"+repoName+"/scopes", `{"name":"`+name+`"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST /repos/%s/scopes = %d, 期望 201（body: %s）", repoName, rec.Code, rec.Body.String())
+	}
+	var out Scope
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	return out
+}
+
+func createVersion(t *testing.T, mux *http.ServeMux, repoName, scopeName, version string) Version {
+	t.Helper()
+	rec := doRequest(t, mux, http.MethodPost,
+		"/repos/"+repoName+"/scopes/"+scopeName+"/versions",
+		`{"version":"`+version+`"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST versions = %d, 期望 201（body: %s）", rec.Code, rec.Body.String())
+	}
+	var out Version
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	return out
+}
+
+func decodeError(t *testing.T, rec *httptest.ResponseRecorder) (code, message string) {
+	t.Helper()
+	var body struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("错误响应不是合法 JSON: %v（body: %s）", err, rec.Body.String())
+	}
+	return body.Error.Code, body.Error.Message
+}
+
+func TestRepoLifecycle(t *testing.T) {
+	mux := newTestMux(t)
+
+	// 初始为空数组。
+	rec := doRequest(t, mux, http.MethodGet, "/repos", "")
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("GET /repos = %d %s, 期望 200 []", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodPost, "/repos",
+		`{"name":"qtcloud-devops","description":"DevOps 基础设施","url":"https://github.com/quanttide/qtcloud-devops"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST /repos = %d, 期望 201（body: %s）", rec.Code, rec.Body.String())
+	}
+	var created Repo
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	if created.ID == "" || created.Name != "qtcloud-devops" || created.Description == "" || created.URL == "" {
+		t.Errorf("创建结果 = %+v", created)
+	}
+	if created.CreatedAt.IsZero() || created.UpdatedAt.IsZero() {
+		t.Error("应填充 created_at / updated_at")
+	}
+
+	// 查看仓库。
+	rec = doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /repos/qtcloud-devops = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+
+	// 列表按名称排序。
+	createRepo(t, mux, "alpha")
+	rec = doRequest(t, mux, http.MethodGet, "/repos", "")
+	var list []Repo
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("列表不是合法 JSON: %v", err)
+	}
+	if len(list) != 2 || list[0].Name != "alpha" || list[1].Name != "qtcloud-devops" {
+		t.Errorf("列表 = %+v，期望按名称排序", list)
+	}
+}
+
+func TestCreateRepoValidationAndConflict(t *testing.T) {
+	mux := newTestMux(t)
+
+	for _, body := range []string{`{"name":""}`, `{"name":"bad name"}`, `{"name":"a/b"}`, `not-json`, `{"name":"x","extra":1}`} {
+		rec := doRequest(t, mux, http.MethodPost, "/repos", body)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("POST /repos %s = %d, 期望 400", body, rec.Code)
+		}
+		if code, _ := decodeError(t, rec); code != "invalid_request" {
+			t.Errorf("错误码 = %q, 期望 invalid_request", code)
+		}
+	}
+
+	createRepo(t, mux, "qtcloud-devops")
+	rec := doRequest(t, mux, http.MethodPost, "/repos", `{"name":"qtcloud-devops"}`)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("重复创建 = %d, 期望 409", rec.Code)
+	}
+	if code, _ := decodeError(t, rec); code != "conflict" {
+		t.Errorf("错误码 = %q, 期望 conflict", code)
+	}
+}
+
+func TestGetRepoNotFound(t *testing.T) {
+	mux := newTestMux(t)
+	rec := doRequest(t, mux, http.MethodGet, "/repos/missing", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET /repos/missing = %d, 期望 404", rec.Code)
+	}
+	if code, _ := decodeError(t, rec); code != "not_found" {
+		t.Errorf("错误码 = %q, 期望 not_found", code)
+	}
+}
+
+func TestScopeLifecycle(t *testing.T) {
+	mux := newTestMux(t)
+	createRepo(t, mux, "qtcloud-devops")
+
+	// 仓库不存在。
+	rec := doRequest(t, mux, http.MethodPost, "/repos/missing/scopes", `{"name":"cli"}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("POST missing repo scope = %d, 期望 404", rec.Code)
+	}
+	rec = doRequest(t, mux, http.MethodGet, "/repos/missing/scopes", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET missing repo scopes = %d, 期望 404", rec.Code)
+	}
+
+	rec = doRequest(t, mux, http.MethodPost, "/repos/qtcloud-devops/scopes",
+		`{"name":"cli","dir":"src/cli","language":"rust"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST scope = %d, 期望 201（body: %s）", rec.Code, rec.Body.String())
+	}
+	var created Scope
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	if created.ID == "" || created.Repo != "qtcloud-devops" || created.Name != "cli" || created.Dir != "src/cli" || created.Language != "rust" {
+		t.Errorf("scope = %+v", created)
+	}
+
+	// 重复 scope。
+	rec = doRequest(t, mux, http.MethodPost, "/repos/qtcloud-devops/scopes", `{"name":"cli"}`)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("重复 scope = %d, 期望 409", rec.Code)
+	}
+
+	// 查看与列表。
+	rec = doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/cli", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET scope = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	createScope(t, mux, "qtcloud-devops", "provider")
+	rec = doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes", "")
+	var scopes []Scope
+	if err := json.Unmarshal(rec.Body.Bytes(), &scopes); err != nil {
+		t.Fatalf("scope 列表不是合法 JSON: %v", err)
+	}
+	if len(scopes) != 2 || scopes[0].Name != "cli" || scopes[1].Name != "provider" {
+		t.Errorf("scope 列表 = %+v，期望按名称排序", scopes)
+	}
+}
+
+func TestCreateScopeValidation(t *testing.T) {
+	mux := newTestMux(t)
+	createRepo(t, mux, "qtcloud-devops")
+	for _, body := range []string{`{"name":""}`, `{"name":"bad name"}`, `not-json`} {
+		rec := doRequest(t, mux, http.MethodPost, "/repos/qtcloud-devops/scopes", body)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("POST scope %s = %d, 期望 400", body, rec.Code)
+		}
+	}
+}
+
+func TestVersionLifecycle(t *testing.T) {
+	mux := newTestMux(t)
+	createRepo(t, mux, "qtcloud-devops")
+	createScope(t, mux, "qtcloud-devops", "cli")
+
+	// 初始为空数组。
+	rec := doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/cli/versions", "")
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("GET versions = %d %s, 期望 200 []", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodPost, "/repos/qtcloud-devops/scopes/cli/versions",
+		`{"version":"v0.12.0"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST version = %d, 期望 201（body: %s）", rec.Code, rec.Body.String())
+	}
+	var created Version
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	if created.ID == "" || created.Repo != "qtcloud-devops" || created.Scope != "cli" ||
+		created.Version != "v0.12.0" || created.Prerelease {
+		t.Errorf("version = %+v", created)
+	}
+
+	// 预发布版。
+	createVersion(t, mux, "qtcloud-devops", "cli", "v0.13.0-alpha.1")
+	// 查看。
+	rec = doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/cli/versions/v0.12.0", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET version = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	var got Version
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	if got.Version != "v0.12.0" {
+		t.Errorf("version = %+v", got)
+	}
+
+	// 列表排序 + 预发布标记。
+	rec = doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/cli/versions", "")
+	var versions []Version
+	if err := json.Unmarshal(rec.Body.Bytes(), &versions); err != nil {
+		t.Fatalf("version 列表不是合法 JSON: %v", err)
+	}
+	if len(versions) != 2 || versions[0].Version != "v0.12.0" || versions[0].Prerelease ||
+		versions[1].Version != "v0.13.0-alpha.1" || !versions[1].Prerelease {
+		t.Errorf("versions = %+v", versions)
+	}
+
+	// 重复版本。
+	rec = doRequest(t, mux, http.MethodPost, "/repos/qtcloud-devops/scopes/cli/versions",
+		`{"version":"v0.12.0"}`)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("重复 version = %d, 期望 409", rec.Code)
+	}
+
+	// 同一版本号可在另一个 scope 下存在。
+	createScope(t, mux, "qtcloud-devops", "provider")
+	createVersion(t, mux, "qtcloud-devops", "provider", "v0.12.0")
+
+	// 版本号校验。
+	for _, v := range []string{"", "0.12.0", "v0.12", "cli/v0.12.0"} {
+		rec = doRequest(t, mux, http.MethodPost, "/repos/qtcloud-devops/scopes/cli/versions",
+			`{"version":"`+v+`"}`)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("POST version %q = %d, 期望 400", v, rec.Code)
+		}
+	}
+}
+
+func TestVersionNotFound(t *testing.T) {
+	mux := newTestMux(t)
+	createRepo(t, mux, "qtcloud-devops")
+
+	// scope 不存在。
+	rec := doRequest(t, mux, http.MethodPost, "/repos/qtcloud-devops/scopes/missing/versions",
+		`{"version":"v0.12.0"}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("POST missing scope version = %d, 期望 404", rec.Code)
+	}
+	rec = doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/missing/versions", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET missing scope versions = %d, 期望 404", rec.Code)
+	}
+
+	// 版本不存在。
+	createScope(t, mux, "qtcloud-devops", "cli")
+	rec = doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/cli/versions/v9.9.9", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET missing version = %d, 期望 404", rec.Code)
+	}
+	if code, _ := decodeError(t, rec); code != "not_found" {
+		t.Errorf("错误码 = %q, 期望 not_found", code)
+	}
+}

@@ -1,0 +1,365 @@
+package registry
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/httpx"
+	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/repo"
+	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/storage"
+)
+
+// Service 是仓库 / scope / 版本注册表的读写服务。
+type Service struct {
+	repos    *repo.Collection[Repo]
+	scopes   *repo.Collection[Scope]
+	versions *repo.Collection[Version]
+	now      func() time.Time
+}
+
+// NewService 构造服务，三个实体分存 repos / scopes / versions 集合。
+func NewService(st storage.Storage) *Service {
+	return &Service{
+		repos:    repo.NewCollection[Repo](st, CollectionRepos),
+		scopes:   repo.NewCollection[Scope](st, CollectionScopes),
+		versions: repo.NewCollection[Version](st, CollectionVersions),
+		now:      func() time.Time { return time.Now().UTC() },
+	}
+}
+
+// Register 在 mux 上挂载注册表路由（路径直挂，不带 /api 前缀）：
+//
+//	GET  /repos                                            列出仓库
+//	POST /repos                                            创建仓库
+//	GET  /repos/{repo}                                     查看仓库
+//	GET  /repos/{repo}/scopes                              列出仓库的 scope
+//	POST /repos/{repo}/scopes                              在仓库下创建 scope
+//	GET  /repos/{repo}/scopes/{scope}                      查看 scope
+//	GET  /repos/{repo}/scopes/{scope}/versions             列出 scope 的版本
+//	POST /repos/{repo}/scopes/{scope}/versions             在 scope 下创建版本
+//	GET  /repos/{repo}/scopes/{scope}/versions/{version}   查看版本
+func (s *Service) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET /repos", s.handleListRepos)
+	mux.HandleFunc("POST /repos", s.handleCreateRepo)
+	mux.HandleFunc("GET /repos/{repo}", s.handleGetRepo)
+	mux.HandleFunc("GET /repos/{repo}/scopes", s.handleListScopes)
+	mux.HandleFunc("POST /repos/{repo}/scopes", s.handleCreateScope)
+	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}", s.handleGetScope)
+	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/versions", s.handleListVersions)
+	mux.HandleFunc("POST /repos/{repo}/scopes/{scope}/versions", s.handleCreateVersion)
+	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/versions/{version}", s.handleGetVersion)
+}
+
+// createRepoRequest 是 POST /repos 的请求体。
+type createRepoRequest struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	URL         string `json:"url"`
+}
+
+func (s *Service) handleCreateRepo(w http.ResponseWriter, r *http.Request) {
+	var req createRepoRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if !ValidName(name) {
+		writeError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("仓库名格式错误: %s", req.Name))
+		return
+	}
+	items, err := s.repos.List()
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	for _, it := range items {
+		if it.Name == name {
+			writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("仓库 %s 已存在（id: %s）", name, it.ID))
+			return
+		}
+	}
+	now := s.now()
+	rec := Repo{
+		Name:        name,
+		Description: strings.TrimSpace(req.Description),
+		URL:         strings.TrimSpace(req.URL),
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	created, err := s.repos.Create(&rec)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, created)
+}
+
+func (s *Service) handleListRepos(w http.ResponseWriter, r *http.Request) {
+	items, err := s.repos.List()
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	slices.SortFunc(items, func(a, b *Repo) int { return strings.Compare(a.Name, b.Name) })
+	httpx.WriteJSON(w, http.StatusOK, items)
+}
+
+func (s *Service) handleGetRepo(w http.ResponseWriter, r *http.Request) {
+	rec, err := s.findRepo(r.PathValue("repo"))
+	if err != nil {
+		writeStorageError(w, err, "仓库不存在")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, rec)
+}
+
+// createScopeRequest 是 POST /repos/{repo}/scopes 的请求体。
+type createScopeRequest struct {
+	Name     string `json:"name"`
+	Dir      string `json:"dir"`
+	Language string `json:"language"`
+}
+
+func (s *Service) handleCreateScope(w http.ResponseWriter, r *http.Request) {
+	repoRec, err := s.findRepo(r.PathValue("repo"))
+	if err != nil {
+		writeStorageError(w, err, "仓库不存在")
+		return
+	}
+	var req createScopeRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if !ValidName(name) {
+		writeError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("scope 名格式错误: %s", req.Name))
+		return
+	}
+	existing, err := s.findScope(repoRec.Name, name)
+	if err == nil {
+		writeError(w, http.StatusConflict, "conflict",
+			fmt.Sprintf("scope %s/%s 已存在（id: %s）", repoRec.Name, name, existing.ID))
+		return
+	}
+	if !errors.Is(err, storage.ErrNotFound) {
+		writeInternalError(w, err)
+		return
+	}
+	now := s.now()
+	rec := Scope{
+		Repo:      repoRec.Name,
+		Name:      name,
+		Dir:       strings.TrimSpace(req.Dir),
+		Language:  strings.TrimSpace(req.Language),
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	created, err := s.scopes.Create(&rec)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, created)
+}
+
+func (s *Service) handleListScopes(w http.ResponseWriter, r *http.Request) {
+	repoRec, err := s.findRepo(r.PathValue("repo"))
+	if err != nil {
+		writeStorageError(w, err, "仓库不存在")
+		return
+	}
+	items, err := s.scopes.List()
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	out := make([]*Scope, 0)
+	for _, it := range items {
+		if it.Repo == repoRec.Name {
+			out = append(out, it)
+		}
+	}
+	slices.SortFunc(out, func(a, b *Scope) int { return strings.Compare(a.Name, b.Name) })
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (s *Service) handleGetScope(w http.ResponseWriter, r *http.Request) {
+	repoRec, err := s.findRepo(r.PathValue("repo"))
+	if err != nil {
+		writeStorageError(w, err, "仓库不存在")
+		return
+	}
+	scopeRec, err := s.findScope(repoRec.Name, r.PathValue("scope"))
+	if err != nil {
+		writeStorageError(w, err, "scope 不存在")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, scopeRec)
+}
+
+// createVersionRequest 是 POST /repos/{repo}/scopes/{scope}/versions 的请求体。
+type createVersionRequest struct {
+	Version string `json:"version"`
+}
+
+func (s *Service) handleCreateVersion(w http.ResponseWriter, r *http.Request) {
+	repoRec, scopeRec, ok := s.resolveScope(w, r)
+	if !ok {
+		return
+	}
+	var req createVersionRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	version := strings.TrimSpace(req.Version)
+	if !ValidateVersion(version) {
+		writeError(w, http.StatusBadRequest, "invalid_request",
+			fmt.Sprintf("版本号格式错误: %s（应为 vX.Y.Z，如 v0.12.0）", req.Version))
+		return
+	}
+	existing, err := s.findVersion(repoRec.Name, scopeRec.Name, version)
+	if err == nil {
+		writeError(w, http.StatusConflict, "conflict",
+			fmt.Sprintf("版本 %s/%s/%s 已存在（id: %s）", repoRec.Name, scopeRec.Name, version, existing.ID))
+		return
+	}
+	if !errors.Is(err, storage.ErrNotFound) {
+		writeInternalError(w, err)
+		return
+	}
+	now := s.now()
+	rec := Version{
+		Repo:       repoRec.Name,
+		Scope:      scopeRec.Name,
+		Version:    version,
+		Prerelease: IsPrerelease(version),
+		CreatedAt:  now,
+		UpdatedAt:  now,
+	}
+	created, err := s.versions.Create(&rec)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, created)
+}
+
+func (s *Service) handleListVersions(w http.ResponseWriter, r *http.Request) {
+	repoRec, scopeRec, ok := s.resolveScope(w, r)
+	if !ok {
+		return
+	}
+	items, err := s.versions.List()
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	out := make([]*Version, 0)
+	for _, it := range items {
+		if it.Repo == repoRec.Name && it.Scope == scopeRec.Name {
+			out = append(out, it)
+		}
+	}
+	slices.SortFunc(out, func(a, b *Version) int { return strings.Compare(a.Version, b.Version) })
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (s *Service) handleGetVersion(w http.ResponseWriter, r *http.Request) {
+	repoRec, scopeRec, ok := s.resolveScope(w, r)
+	if !ok {
+		return
+	}
+	ver, err := s.findVersion(repoRec.Name, scopeRec.Name, r.PathValue("version"))
+	if err != nil {
+		writeStorageError(w, err, "版本不存在")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, ver)
+}
+
+// resolveScope 解析路径上的 repo / scope（不存在时已写错误响应）。
+func (s *Service) resolveScope(w http.ResponseWriter, r *http.Request) (*Repo, *Scope, bool) {
+	repoRec, err := s.findRepo(r.PathValue("repo"))
+	if err != nil {
+		writeStorageError(w, err, "仓库不存在")
+		return nil, nil, false
+	}
+	scopeRec, err := s.findScope(repoRec.Name, r.PathValue("scope"))
+	if err != nil {
+		writeStorageError(w, err, "scope 不存在")
+		return nil, nil, false
+	}
+	return repoRec, scopeRec, true
+}
+
+func (s *Service) findRepo(name string) (*Repo, error) {
+	items, err := s.repos.List()
+	if err != nil {
+		return nil, err
+	}
+	for _, it := range items {
+		if it.Name == name {
+			return it, nil
+		}
+	}
+	return nil, storage.ErrNotFound
+}
+
+func (s *Service) findScope(repoName, name string) (*Scope, error) {
+	items, err := s.scopes.List()
+	if err != nil {
+		return nil, err
+	}
+	for _, it := range items {
+		if it.Repo == repoName && it.Name == name {
+			return it, nil
+		}
+	}
+	return nil, storage.ErrNotFound
+}
+
+func (s *Service) findVersion(repoName, scopeName, version string) (*Version, error) {
+	items, err := s.versions.List()
+	if err != nil {
+		return nil, err
+	}
+	for _, it := range items {
+		if it.Repo == repoName && it.Scope == scopeName && it.Version == version {
+			return it, nil
+		}
+	}
+	return nil, storage.ErrNotFound
+}
+
+// decodeJSON 读取并解码 JSON 请求体（拒绝未知字段，限制 1 MiB）。
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "请求体不是合法 JSON")
+		return false
+	}
+	return true
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	httpx.WriteError(w, httpx.Nested, status, code, message)
+}
+
+func writeStorageError(w http.ResponseWriter, err error, notFoundMessage string) {
+	if errors.Is(err, storage.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", notFoundMessage)
+		return
+	}
+	writeInternalError(w, err)
+}
+
+func writeInternalError(w http.ResponseWriter, err error) {
+	writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+}

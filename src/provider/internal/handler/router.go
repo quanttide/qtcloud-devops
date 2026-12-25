@@ -9,12 +9,13 @@ import (
 
 	"github.com/quanttide/qtcloud-devops/provider/internal/config"
 	"github.com/quanttide/qtcloud-devops/provider/internal/contract"
+	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
 	"github.com/quanttide/qtcloud-devops/provider/internal/release"
 	"github.com/quanttide/qtcloud-devops/provider/internal/version"
 )
 
 // NewApp 按 quanttide-core 的 provider 规范骨架装配应用：
-// server.App + CORS 中间件 + GET /healthz + release / contract 路由。
+// server.App + CORS 中间件 + GET /healthz + registry / release / contract 路由。
 func NewApp(cfg *config.Config, st storage.Storage) *server.App {
 	app := server.New()
 	app.Use(httpx.CORS{AllowedOrigins: cfg.AllowedOrigins}.Middleware)
@@ -24,6 +25,7 @@ func NewApp(cfg *config.Config, st storage.Storage) *server.App {
 			"version": version.Version,
 		}
 	})
+	registry.NewService(st).Register(app.Mux)
 	release.NewService(st).Register(app.Mux)
 	contract.NewService(st, cfg.ContractKey).Register(app.Mux)
 	return app
