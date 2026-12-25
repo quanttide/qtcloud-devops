@@ -7,7 +7,7 @@
 | lite（八阶段规则，只读） | OSS 桶 `qtcloud-devops-lite` + CDN | `lite.devops.cloud.quanttide.com` | `lite/**` tag |
 | studio（可视化客户端） | OSS 桶 `qtcloud-devops-studio` + CDN | `studio.devops.cloud.quanttide.com` | `studio/**` tag |
 | site（产品站） | 模块 `aliyun-static-site`（OSS + CDN） | `devops.cloud.quanttide.com` | `site/**` tag |
-| provider（服务端） | FC 3.0 函数 `qtcloud-devops-provider`（`custom-container` + ACR 镜像） | HTTP 触发器（`terraform output provider_http_url`） | `provider/**` tag |
+| provider（服务端） | FC 3.0 函数 `qtcloud-devops-provider`（`custom-container` + ACR 镜像） | API 网关 `https://api.quanttide.com/qtcloud-devops`（直连 HTTP 触发器 `terraform output provider_http_url`） | `provider/**` tag |
 
 ## provider（FC 容器）
 
@@ -29,6 +29,23 @@ provider/** tag
   会明文落入 tfstate）。
 - provider 桶 `qtcloud-devops-provider` 只存运行时数据（契约 / 发布记录 / 注册表），代码走 ACR 不进数据桶。
 - 远程状态与其它资源共用 `qtcloud-devops/terraform.tfstate`；CI apply 只带 provider 的 `-target`。
+
+## API 网关
+
+provider 对外统一走系统级 API 网关 `https://api.quanttide.com/qtcloud-devops`
+（网关组 `qtcloud` 的 `/qtcloud-devops/*` 前缀转发到 provider 根路径；路由按「方法 + 路径」逐条登记，
+网关默认丢弃未声明的 Header 与 query）。登记与发布由本仓 `scripts/api-gateway/deploy.sh` 幂等完成：
+
+```bash
+export ALIYUN_ACCESS_KEY_ID=... ALIYUN_ACCESS_KEY_SECRET=...
+bash scripts/api-gateway/deploy.sh
+# 可选：QTCLOUD_DEVOPS_FC=<当前 FC HTTP 触发器地址>（默认同 terraform output provider_http_url）
+```
+
+- 脚本建缺失 / 全量改漂移 / 发布到 `RELEASE`，透传 `Authorization` 头与 `scope` / `status` 查询参数。
+- 网关配置不在 terraform state 里，`terraform apply` 不会带上路由；路由清单在 `outputs.tf`
+  （`apigateway_domain` / `apigateway_apis`）留审计记录。
+- provider 新增或删除路由时同步改脚本，再跑一次即可。
 
 ## 远程状态
 

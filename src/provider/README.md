@@ -58,6 +58,10 @@ FC 环境变量：`QDEV_OPS_ADDR=:8080`、`QDEV_OPS_STORAGE_DRIVER=oss`、
 
 ## API
 
+线上统一入口是系统级 API 网关 `https://api.quanttide.com/qtcloud-devops`
+（`/qtcloud-devops/*` 转发到 provider 根路径；路由登记在 `scripts/api-gateway/deploy.sh` 并发布到 `RELEASE`；
+FC HTTP 触发器只是直连入口，不对外依赖）。
+
 路径直挂，**不带 `/api` 前缀**（生态约定，对齐各 provider）。
 
 | 端点 | 说明 |
