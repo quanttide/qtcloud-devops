@@ -27,7 +27,6 @@ func newTestApp(t *testing.T) http.Handler {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	cfg := &config.Config{
-		Root:           t.TempDir(),
 		ContractKey:    "contract.yaml",
 		AllowedOrigins: []string{"https://studio.example.com"},
 	}
@@ -81,7 +80,7 @@ func TestCORSPreflight(t *testing.T) {
 
 func TestRoutesNoApiPrefix(t *testing.T) {
 	h := newTestApp(t)
-	for _, path := range []string{"/api/releases", "/api/scan", "/api/contract"} {
+	for _, path := range []string{"/api/releases", "/api/contract"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusNotFound {

@@ -17,7 +17,7 @@ import 'dart:io';
 
 import 'cli_client.dart';
 
-/// CLI 单次调用的超时（对齐 provider 的 cliScanTimeout：60s）。
+/// CLI 单次调用的超时（60s）。
 /// cargo 候选首次运行要编译整个项目，可能远超离线扫描本身。
 const _cliTimeout = Duration(seconds: 60);
 

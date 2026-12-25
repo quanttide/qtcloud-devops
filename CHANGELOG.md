@@ -13,6 +13,10 @@
 
 - `release publish` 的 Release 正文改取 scope 自己的 `CHANGELOG.md`，缺失时才回退仓根；此前一律读仓根，导致 scope 发版拿到根里同号那一段、根里无同号段就是空正文。
 
+### Removed
+
+- provider 移除 `GET /scan` 与 `internal/scan`（含 `QDEV_OPS_ROOT` / `QDEV_OPS_CLI_BIN`），provider 不再调用 CLI；studio Web 扫描端同步下线，待云端状态 API（`GET /scopes`）恢复。
+
 ## [0.2.0] - 2026-07-16
 
 ### Added

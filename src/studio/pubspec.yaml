@@ -34,7 +34,7 @@ dependencies:
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
-  # Web 端经 provider HTTP API 消费 CLI 能力（cli_client_http.dart）。
+  # 预留：Web 端云端状态 API（provider）。
   http: ^1.2.0
 
 dev_dependencies:

@@ -1,5 +1,18 @@
 # ROADMAP
 
+## [0.14.0] — 规划中
+
+### Added
+
+- [ ] `contract` 消费对齐云端：`contract::load` 优先请求 provider `GET /contract`（本地缓存 + 离线回退），替代已删除的仓库内 `.quanttide/devops/contract.yaml`
+- [ ] `code status --json`：输出结构化 JSON（收口 CLI/studio/provider 三处文本解析）
+- [ ] `release publish` 成功后上报 provider `POST /releases`（上报失败仅告警，不阻断发布）
+- [ ] `release status` / `release audit` 支持 `--remote`（消费 provider 云视图，待 provider 端点就绪）
+
+### Changed
+
+- [ ] `code audit` / `test audit` 结果可由 CI 上报 provider（`POST /audits`），本地命令只负责产出与提交
+
 ## [0.13.0] 
 
 ### Added
@@ -16,7 +29,7 @@
 
 ### Changed
 
-- [ ] 编码阶段命令改名 `code` → `develop`：与 `quanttide-code`（软件工程）区分。领域侧阶段名已在手册与意图仓改为 `develop`（2026-10-22），命令名待本项跟进。破坏性——需同步 CLI（`code` 模块与子命令）、Studio（`cli_client` 调用）、Provider（`scan` 映射）与各领域 skill，按 0.x 破坏性升级处理
+- [ ] 编码阶段命令改名 `code` → `develop`：与 `quanttide-code`（软件工程）区分。领域侧阶段名已在手册与意图仓改为 `develop`（2026-10-22），命令名待本项跟进。破坏性——需同步 CLI（`code` 模块与子命令）、Studio（`cli_client` 调用）与各领域 skill，按 0.x 破坏性升级处理（provider 已移除 `scan` 映射）
 
 
 ## [0.11.1] 

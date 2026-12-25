@@ -29,10 +29,6 @@ type Config struct {
 	OSSAccessKeyID     string
 	OSSAccessKeySecret string
 
-	// scan 端点的扫描目标与显式 CLI 路径（既有端点；省略时自动探测）。
-	Root   string
-	CLIBin string
-
 	// AllowedOrigins 是 CORS 白名单（逗号分隔）；为空时由 core httpx.CORS 放行任意来源。
 	AllowedOrigins []string
 }
@@ -48,8 +44,6 @@ func Load() *Config {
 		OSSEndpoint:        env.String("QTCLOUD_OSS_ENDPOINT", "oss-cn-hangzhou.aliyuncs.com"),
 		OSSAccessKeyID:     env.String("QTCLOUD_OSS_ACCESS_KEY_ID", ""),
 		OSSAccessKeySecret: env.String("QTCLOUD_OSS_ACCESS_KEY_SECRET", ""),
-		Root:               env.String("QDEV_OPS_ROOT", ""),
-		CLIBin:             env.String("QDEV_OPS_CLI_BIN", ""),
 		AllowedOrigins:     splitComma(env.String("QDEV_OPS_ALLOWED_ORIGINS", "")),
 	}
 }

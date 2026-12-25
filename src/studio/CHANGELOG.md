@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [Unreleased]
+
+### Removed
+
+- Web 端经 provider `GET /scan` 的扫描接入移除（provider 已删除该端点），Web 扫描暂不可用，待 provider 云端状态 API
+
 ## [0.1.0-alpha.1] - 2026-12-10
 
 ### Added

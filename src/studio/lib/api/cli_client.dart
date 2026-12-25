@@ -5,11 +5,12 @@
 ///
 /// 桌面端（Linux/macOS/Windows）通过 `dart:io` 调用 CLI
 /// （`qtcloud-devops code status <root> --offline`，见 cli_client_io.dart）；
-/// Web 端无法启动进程，改走 provider 的 HTTP API（见 cli_client_http.dart）。
+/// Web 端无法启动进程，且 provider 已移除 `/scan`，扫描暂不可用
+/// （见 cli_client_web.dart，待云端状态 API）。
 /// 具体平台由 `createCliClient()` 按 `dart.library.io` 条件导入选择。
 library;
 
-import 'cli_client_http.dart' if (dart.library.io) 'cli_client_io.dart' as impl;
+import 'cli_client_web.dart' if (dart.library.io) 'cli_client_io.dart' as impl;
 
 /// 创建当前平台的 CLI 客户端。
 CliClient createCliClient() => impl.createCliClient();

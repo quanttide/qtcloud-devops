@@ -9,13 +9,13 @@ CLI 的**可视化视图层**：把 `qtcloud-devops code status` 的子模块同
 
 ```
 桌面端（Linux/macOS/Windows）  直连本地 CLI（cli_client_io.dart）
-Web 端                         经 provider HTTP API（cli_client_http.dart）
+Web 端                         扫描暂不可用（provider 已移除 /scan，见 cli_client_web.dart）
 ```
 
 - 桌面端：调用 `qtcloud-devops code status <root> --offline`，候选顺序
   PATH → 仓库内预构建 → `cargo run`；单次调用 60s 超时。
-- Web 端：调用 provider `GET /scan`；provider 地址用编译期常量注入：
-  `flutter build web --dart-define=QDEV_OPS_BASE_URL=http://host:8080`
+- Web 端：扫描暂不可用——provider 已移除 `GET /scan`（不再调用 CLI）；
+  待 provider 提供云端状态 API（如 `GET /scopes`）后在 `cli_client_web.dart` 接入。
 
 ## 开发
 
@@ -34,6 +34,6 @@ lib/
   api/                 CLI 客户端（模型/解析/探测 + 平台实现）
     cli_client.dart       纯 Dart：模型、文本输出解析、扫描目标探测
     cli_client_io.dart    桌面端：进程调用（超时 + 候选回退）
-    cli_client_http.dart  Web 端：provider HTTP API
+    cli_client_web.dart   Web 端：扫描暂不可用（待云端状态 API）
   ui/                  ScanPage：子模块状态列表
 ```
