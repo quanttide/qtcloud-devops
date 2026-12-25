@@ -22,6 +22,7 @@
 
 ### Fixed
 
+- provider 部署代码包改用 zopfli 生成标准 deflate ZIP（`src/provider/scripts/package.py`）：`zip -9` 的 base64 约 4.27 MB，超过 terraform provider gRPC 单条消息 4 MiB 上限导致 plan 失败；zopfli 约 4.11 MB，FC 解压无差异
 - `release publish` 的 Release 正文改取 scope 自己的 `CHANGELOG.md`，缺失时才回退仓根；此前一律读仓根，导致 scope 发版拿到根里同号那一段、根里无同号段就是空正文。
 
 ### Removed

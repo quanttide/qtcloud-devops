@@ -1,0 +1,5 @@
+# Python 测试产物（tests/ 用 pytest 跑 provider 契约测试）
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/

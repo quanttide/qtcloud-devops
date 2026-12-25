@@ -48,7 +48,7 @@ go run ./cmd/server
 
 生产由 `.github/workflows/deploy-provider.yml` 在 `provider/**` tag 时发布：
 `go vet/test` → `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o bootstrap ./cmd/server`
-→ 打 ZIP 作为 workflow artifact → base64 写入 tfvars →
+→ `scripts/package.py`（zopfli 生成标准 deflate ZIP）作为 workflow artifact → base64 写入 tfvars →
 `terraform apply`（`manifests/terraform/provider.tf`，`code.zip_file` 内联提交，代码由 FC 自己持有、
 不落 OSS；FC 3.0 `custom.debian12` + `./bootstrap` 监听 9000、健康检查 `/healthz`）→ 回读 `/healthz`。
 不走容器镜像（无 ACR / Dockerfile / custom-container），也不需要代码桶。

@@ -7,6 +7,8 @@
 # src/provider/internal/version/version.go）。
 #
 # 代码包不落 OSS：base64 由 deploy job 写入 tfvars 传给 terraform，FC 自己持有代码。
+# 打包用 zopfli（src/provider/scripts/package.py）：标准 deflate ZIP，base64 约 4.11 MB，
+# 低于 terraform provider gRPC 单条消息 4 MiB 上限（zip -9 约 4.27 MB 会超限）。
 # 状态文件与仓库其它资源共用 qtcloud-devops/terraform.tfstate（apply 只带 provider 的 -target）。
 # 前置：OSS 状态桶 quanttide-terraform-state 已存在；provider 数据桶 qtcloud-devops-provider
 # 已存在（私有，只存运行时数据）。所需 GitHub secrets（org / repo 级）：
@@ -62,10 +64,10 @@ jobs:
         run: |
           mkdir -p build/provider
           cd src/provider
-          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../../build/provider/bootstrap ./cmd/server
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o ../../build/provider/bootstrap ./cmd/server
           cd ../..
-          cd build/provider
-          zip -qr ../qtcloud-devops-provider-go-linux-amd64.zip bootstrap
+          python3 -m pip install --quiet --target build/zopfli-pkg zopfli
+          PYTHONPATH=build/zopfli-pkg python3 src/provider/scripts/package.py build/provider/bootstrap "$CODE_ZIP"
 
       - name: Upload package artifact
         uses: actions/upload-artifact@v4

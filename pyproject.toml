@@ -1,0 +1,21 @@
+# qtcloud-devops 仓库级 Python 测试配置。
+# provider（src/provider，Go）暴露 HTTP API；根 tests/ 用 pytest 对它做黑盒契约测试：
+# 从 src/provider 编译二进制，以临时 file 存储启动，逐条验证 docs/api-references/provider/ 的约定。
+
+[project]
+name = "qtcloud-devops-tests"
+version = "0.1.0"
+description = "qtcloud-devops provider HTTP API 契约测试（pytest）"
+requires-python = ">=3.10"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+addopts = "-ra"
