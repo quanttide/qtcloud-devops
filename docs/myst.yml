@@ -20,10 +20,22 @@ project:
         - file: user-guide/release.md
     - title: API参考
       children:
-        - file: api-references/index.md
-        - file: api-references/release.md
-        - file: api-references/code.md
-        - file: api-references/install.md
+        - title: CLI
+          children:
+            - file: api-references/cli/index.md
+            - file: api-references/cli/release.md
+            - file: api-references/cli/code.md
+            - file: api-references/cli/plan.md
+            - file: api-references/cli/install.md
+        - title: Provider
+          children:
+            - file: api-references/provider/plan.md
+            - file: api-references/provider/revision.md
+            - file: api-references/provider/artifact.md
+            - file: api-references/provider/test-case.md
+    - title: 开发指南
+      children:
+        - file: dev-guide/mock-tools-design.md
 
 site:
   template: book-theme

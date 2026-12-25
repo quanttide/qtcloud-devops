@@ -26,6 +26,9 @@ qtcloud-devops release publish -v cli/v0.4.1 -y
 ## 文档
 
 - [用户指南](user-guide/index.md) — 完整 DevOps 八步流程
-- [发布管理](api-references/release.md) — release stage / publish / retire / status
-- [子模块管理](api-references/code.md) — code status / sync / retire
-- [安装指南](api-references/install.md) — pip / cargo / GitHub Releases
+- [CLI 参考](api-references/cli/index.md) — release / code / plan
+- [发布管理](api-references/cli/release.md) — release stage / publish / retire / status
+- [子模块管理](api-references/cli/code.md) — code status / sync / retire
+- [版本规划](api-references/cli/plan.md) — plan status / show / init / add / done / clean / delete
+- [安装指南](api-references/cli/install.md) — pip / cargo / GitHub Releases
+- [Provider API](api-references/provider/plan.md) — plan / revision / artifact / test-case

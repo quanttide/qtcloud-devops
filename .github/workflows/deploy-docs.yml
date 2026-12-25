@@ -29,7 +29,8 @@ jobs:
       - uses: actions/configure-pages@v3
       - uses: actions/setup-node@v4
         with:
-          node-version: 18
+          # mystmd 1.15+ 要求 Node >= 22.0.0（Node 18 会让 myst build 直接退出 1）
+          node-version: 22
       - name: install myst
         run: npm install -g mystmd
       - name: build docs
