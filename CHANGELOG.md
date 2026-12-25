@@ -10,6 +10,8 @@
 - provider 新增仓库 / scope / 版本注册表：`/repos`、`/repos/{repo}/scopes`、`/repos/{repo}/scopes/{scope}/versions`（storage 集合 `repos` / `scopes` / `versions`，不调用 CLI）
 - provider 新增版本规划（plan）API：`/repos/{repo}/scopes/{scope}/plans`、`/repos/{repo}/scopes/{scope}/versions/{version}/plan` 及条目增改删、`clean`（storage 集合 `plans`；版本须先存在于 registry，`progress` 只读计算）
 - provider 新增代码修订（revision）API：`/repos/{repo}/scopes/{scope}/revisions`、`/repos/{repo}/scopes/{scope}/versions/{version}/revision`（`GET / PUT / DELETE`，`PUT` 幂等上报/覆盖；storage 集合 `revisions`；版本须先存在于 registry；不登记 commit）
+- provider 新增构建制品（artifact）API：`/repos/{repo}/scopes/{scope}/artifacts`、`/repos/{repo}/scopes/{scope}/versions/{version}/artifact`（`GET / PUT / DELETE`，`PUT` 幂等上报/覆盖；storage 集合 `artifacts`；版本须先存在于 registry；只存元数据，不存二进制）
+- provider 新增测试用例（test case）API：`/repos/{repo}/scopes/{scope}/test-cases`、`/repos/{repo}/scopes/{scope}/versions/{version}/test-case`（`GET / PUT / DELETE`，`PUT` 幂等上报/覆盖；storage 集合 `test_cases`；版本须先存在于 registry；`summary` 只读计算）
 - `assets/skills/qtcloud-devops-release/references/qtcloud.md`：qtcloud 仓的发布差异收进来——六个 scope 的 tag 触发表、Release 正文取哪份 CHANGELOG 的版本差异、只推 tag 不推分支、常见错误表、发布前检查清单；主 `SKILL.md` 加一行指引（不把 119 行塞进主文件，主文件已贴近 200 行体量线）
 
 ### Changed

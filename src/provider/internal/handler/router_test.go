@@ -125,6 +125,30 @@ func TestRevisionsRouteWired(t *testing.T) {
 	}
 }
 
+func TestArtifactsRouteWired(t *testing.T) {
+	h := newTestApp(t)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/repos/missing/scopes/cli/artifacts", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET artifacts（仓库不存在）= %d, 期望 404", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"not_found"`) {
+		t.Errorf("应由 artifact 处理器返回 JSON 错误，body = %s", rec.Body.String())
+	}
+}
+
+func TestTestCasesRouteWired(t *testing.T) {
+	h := newTestApp(t)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/repos/missing/scopes/cli/test-cases", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET test-cases（仓库不存在）= %d, 期望 404", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"not_found"`) {
+		t.Errorf("应由 test case 处理器返回 JSON 错误，body = %s", rec.Body.String())
+	}
+}
+
 func TestReleasesRouteWired(t *testing.T) {
 	h := newTestApp(t)
 	rec := httptest.NewRecorder()
