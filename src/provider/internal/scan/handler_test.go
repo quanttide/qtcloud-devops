@@ -208,22 +208,12 @@ func fakeRun(stdout string, exitCode int, err error) runCommand {
 
 func doRequest(t *testing.T, h *Handler, method, path string) *httptest.ResponseRecorder {
 	t.Helper()
+	mux := http.NewServeMux()
+	h.Register(mux)
 	req := httptest.NewRequest(method, path, nil)
 	rec := httptest.NewRecorder()
-	h.Routes().ServeHTTP(rec, req)
+	mux.ServeHTTP(rec, req)
 	return rec
-}
-
-func TestHealth(t *testing.T) {
-	h := newTestHandler(t, fakeRun("", 0, nil))
-	rec := doRequest(t, h, http.MethodGet, "/healthz")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("健康检查 = %d, 期望 200", rec.Code)
-	}
-	var body map[string]string
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body["status"] != "ok" {
-		t.Errorf("健康检查响应 = %q, 期望 {\"status\":\"ok\"}", rec.Body.String())
-	}
 }
 
 func TestScanOK(t *testing.T) {
@@ -233,9 +223,9 @@ func TestScanOK(t *testing.T) {
   libs/sub             待推送 (领先 2 提交)
 `
 	h := newTestHandler(t, fakeRun(output, 0, nil))
-	rec := doRequest(t, h, http.MethodGet, "/api/scan")
+	rec := doRequest(t, h, http.MethodGet, "/scan")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("/api/scan = %d, 期望 200（body: %s）", rec.Code, rec.Body.String())
+		t.Fatalf("/scan = %d, 期望 200（body: %s）", rec.Code, rec.Body.String())
 	}
 	var report Report
 	if err := json.Unmarshal(rec.Body.Bytes(), &report); err != nil {
@@ -253,13 +243,11 @@ func TestScanOK(t *testing.T) {
 func TestScanCLIUnavailable(t *testing.T) {
 	// 进程无法启动（可执行文件缺失）→ 502。
 	h := newTestHandler(t, fakeRun("", 0, os.ErrNotExist))
-	rec := doRequest(t, h, http.MethodGet, "/api/scan")
+	rec := doRequest(t, h, http.MethodGet, "/scan")
 	if rec.Code != http.StatusBadGateway {
-		t.Fatalf("/api/scan = %d, 期望 502", rec.Code)
+		t.Fatalf("/scan = %d, 期望 502", rec.Code)
 	}
-	var body map[string]string
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil ||
-		!strings.Contains(body["error"], "无法调用 qtcloud-devops CLI") {
+	if !strings.Contains(rec.Body.String(), "无法调用 qtcloud-devops CLI") {
 		t.Errorf("502 响应 = %q, 应含 CLI 不可用信息", rec.Body.String())
 	}
 }
@@ -267,9 +255,9 @@ func TestScanCLIUnavailable(t *testing.T) {
 func TestScanCLINonZeroExit(t *testing.T) {
 	// 命令已启动但非零退出 → 502 与错误信息。
 	h := newTestHandler(t, fakeRun("", 1, nil))
-	rec := doRequest(t, h, http.MethodGet, "/api/scan")
+	rec := doRequest(t, h, http.MethodGet, "/scan")
 	if rec.Code != http.StatusBadGateway {
-		t.Fatalf("/api/scan = %d, 期望 502", rec.Code)
+		t.Fatalf("/scan = %d, 期望 502", rec.Code)
 	}
 	if !strings.Contains(rec.Body.String(), "exit 1") || !strings.Contains(rec.Body.String(), "stderr-msg") {
 		t.Errorf("502 响应 = %q, 应含退出码与 stderr", rec.Body.String())
@@ -279,9 +267,9 @@ func TestScanCLINonZeroExit(t *testing.T) {
 func TestScanParseFailure(t *testing.T) {
 	// CLI 输出不可解析 → 502。
 	h := newTestHandler(t, fakeRun("not a status report", 0, nil))
-	rec := doRequest(t, h, http.MethodGet, "/api/scan")
+	rec := doRequest(t, h, http.MethodGet, "/scan")
 	if rec.Code != http.StatusBadGateway {
-		t.Fatalf("/api/scan = %d, 期望 502", rec.Code)
+		t.Fatalf("/scan = %d, 期望 502", rec.Code)
 	}
 	if !strings.Contains(rec.Body.String(), "组件总数") {
 		t.Errorf("502 响应 = %q, 应含解析错误信息", rec.Body.String())
@@ -301,9 +289,9 @@ func TestScanCallsCLIWithActualCommand(t *testing.T) {
 		gotName, gotArgs = name, args
 		return output, "", 0, nil
 	}
-	rec := doRequest(t, h, http.MethodGet, "/api/scan")
+	rec := doRequest(t, h, http.MethodGet, "/scan")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("/api/scan = %d, 期望 200", rec.Code)
+		t.Fatalf("/scan = %d, 期望 200", rec.Code)
 	}
 	if gotName != "/fake/bin/qtcloud-devops" {
 		t.Errorf("CLI = %q", gotName)
@@ -351,9 +339,9 @@ func TestScanRetriesNextCandidateOnSpawnFailure(t *testing.T) {
 		}
 		return output, "", 0, nil
 	}
-	rec := doRequest(t, h, http.MethodGet, "/api/scan")
+	rec := doRequest(t, h, http.MethodGet, "/scan")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("/api/scan = %d, 期望 200（body: %s）", rec.Code, rec.Body.String())
+		t.Fatalf("/scan = %d, 期望 200（body: %s）", rec.Code, rec.Body.String())
 	}
 	want := []string{"qtcloud-devops", prebuilt}
 	if len(calls) != len(want) {
@@ -398,9 +386,9 @@ func TestScanAppliesTimeout(t *testing.T) {
 		}
 		return output, "", 0, nil
 	}
-	rec := doRequest(t, h, http.MethodGet, "/api/scan")
+	rec := doRequest(t, h, http.MethodGet, "/scan")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("/api/scan = %d, 期望 200", rec.Code)
+		t.Fatalf("/scan = %d, 期望 200", rec.Code)
 	}
 	if gotDeadline <= 0 || gotDeadline > cliScanTimeout {
 		t.Errorf("CLI 调用上下文超时 = %v, 期望 ≤ %v", gotDeadline, cliScanTimeout)
@@ -409,76 +397,7 @@ func TestScanAppliesTimeout(t *testing.T) {
 
 func TestMethodNotAllowed(t *testing.T) {
 	h := newTestHandler(t, fakeRun("", 0, nil))
-	if rec := doRequest(t, h, http.MethodPost, "/api/scan"); rec.Code != http.StatusMethodNotAllowed {
-		t.Errorf("POST /api/scan = %d, 期望 405", rec.Code)
-	}
-}
-
-// ═══════════════════════════════════════════════════════════════════════
-// CORS
-// ═══════════════════════════════════════════════════════════════════════
-
-func TestCORSAllowedOrigin(t *testing.T) {
-	h := NewHandler(Options{
-		Root:           "/fake/scan/root",
-		CLIBin:         "/fake/bin/qtcloud-devops",
-		AllowedOrigins: []string{"https://devops.cloud.quanttide.com"},
-	})
-	h.run = fakeRun(`仓库: /fake/scan/root
-组件总数: 0
-全部组件已同步
-`, 0, nil)
-
-	req := httptest.NewRequest(http.MethodGet, "/api/scan", nil)
-	req.Header.Set("Origin", "https://devops.cloud.quanttide.com")
-	rec := httptest.NewRecorder()
-	h.Routes().ServeHTTP(rec, req)
-	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "https://devops.cloud.quanttide.com" {
-		t.Errorf("Allow-Origin = %q, 期望白名单 origin", got)
-	}
-}
-
-func TestCORSDeniedOrigin(t *testing.T) {
-	h := NewHandler(Options{
-		Root:           "/fake/scan/root",
-		CLIBin:         "/fake/bin/qtcloud-devops",
-		AllowedOrigins: []string{"https://devops.cloud.quanttide.com"},
-	})
-	req := httptest.NewRequest(http.MethodGet, "/api/scan", nil)
-	req.Header.Set("Origin", "https://evil.example.com")
-	rec := httptest.NewRecorder()
-	h.Routes().ServeHTTP(rec, req)
-	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
-		t.Errorf("Allow-Origin = %q, 白名单外 origin 不应回显", got)
-	}
-}
-
-func TestCORSPreflight(t *testing.T) {
-	h := NewHandler(Options{
-		Root:           "/fake/scan/root",
-		CLIBin:         "/fake/bin/qtcloud-devops",
-		AllowedOrigins: []string{"https://devops.cloud.quanttide.com"},
-	})
-	req := httptest.NewRequest(http.MethodOptions, "/api/scan", nil)
-	req.Header.Set("Origin", "https://devops.cloud.quanttide.com")
-	req.Header.Set("Access-Control-Request-Method", "GET")
-	rec := httptest.NewRecorder()
-	h.Routes().ServeHTTP(rec, req)
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("OPTIONS 预检 = %d, 期望 204", rec.Code)
-	}
-	if got := rec.Header().Get("Access-Control-Allow-Methods"); !strings.Contains(got, "GET") {
-		t.Errorf("Allow-Methods = %q, 应含 GET", got)
-	}
-}
-
-func TestCORSDisabledWhenNoOrigins(t *testing.T) {
-	h := newTestHandler(t, fakeRun("", 0, nil))
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
-	req.Header.Set("Origin", "https://any.example.com")
-	rec := httptest.NewRecorder()
-	h.Routes().ServeHTTP(rec, req)
-	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
-		t.Errorf("未配置白名单时不应设置 CORS 头, 得到 %q", got)
+	if rec := doRequest(t, h, http.MethodPost, "/scan"); rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST /scan = %d, 期望 405", rec.Code)
 	}
 }

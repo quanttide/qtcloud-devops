@@ -1,7 +1,7 @@
 /// Web 端 CLI 客户端：通过 provider HTTP API 消费 CLI 能力。
 ///
 /// Web 平台无法启动本地进程，改走 provider 的 HTTP 接口
-/// （`GET /api/scan`，见 src/provider），由 provider 在其所在机器
+/// （`GET /scan`，见 src/provider），由 provider 在其所在机器
 /// 调用 CLI 并返回 JSON。端点契约对齐 provider `Report`：
 /// `{root, total, synced, pending, components: [{name, status, ahead, behind}]}`。
 ///
@@ -35,13 +35,13 @@ class HttpCliClient implements CliClient {
   Future<ScanReport> scan() async {
     final http.Response response;
     try {
-      response = await _client.get(Uri.parse('$baseUrl/api/scan'));
+      response = await _client.get(Uri.parse('$baseUrl/scan'));
     } catch (e) {
       throw CliException('无法连接 provider（$baseUrl）：$e');
     }
     if (response.statusCode != 200) {
       throw CliException(
-        'provider /api/scan 失败（HTTP ${response.statusCode}）：${response.body}',
+        'provider /scan 失败（HTTP ${response.statusCode}）：${response.body}',
       );
     }
     return _parseReportJson(response.body);

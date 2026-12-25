@@ -2,10 +2,8 @@ package scan
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -14,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/httpx"
 )
 
 // cliScanTimeout 限制单次 CLI 调用的最长耗时（离线扫描通常秒级返回）。
@@ -35,18 +35,14 @@ type Options struct {
 	// RepoRoot 是 qtcloud-devops 仓库根（用于定位 src/cli）；
 	// 为空时从当前目录向上探测 git 根。
 	RepoRoot string
-	// AllowedOrigins 是浏览器跨源白名单（精确匹配）。
-	// 为空时不做跨源（同源部署或非浏览器消费端）。
-	AllowedOrigins []string
 }
 
-// Handler 提供 /healthz 与 /api/scan。
+// Handler 提供 scan 端点（GET /scan）。
 type Handler struct {
-	root           string
-	cliBin         string
-	repoRoot       string
-	allowedOrigins []string
-	run            runCommand
+	root     string
+	cliBin   string
+	repoRoot string
+	run      runCommand
 }
 
 // NewHandler 构造 Handler，解析默认值。
@@ -64,25 +60,17 @@ func NewHandler(opts Options) *Handler {
 		repoRoot = gitRootOf(cwd)
 	}
 	return &Handler{
-		root:           root,
-		cliBin:         opts.CLIBin,
-		repoRoot:       repoRoot,
-		allowedOrigins: opts.AllowedOrigins,
-		run:            execCommand,
+		root:     root,
+		cliBin:   opts.CLIBin,
+		repoRoot: repoRoot,
+		run:      execCommand,
 	}
 }
 
-// Routes 返回 HTTP 路由（含 CORS 包装）。
-func (h *Handler) Routes() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", h.handleHealth)
-	mux.HandleFunc("GET /api/scan", h.handleScan)
-	return corsMiddleware(h.allowedOrigins, mux)
-}
-
-// handleHealth 健康检查。
-func (h *Handler) handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+// Register 在 mux 上挂载 scan 路由（路径直挂，不带 /api 前缀）。
+// CORS 与健康检查由 quanttide-core server.App 统一装配。
+func (h *Handler) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET /scan", h.handleScan)
 }
 
 // handleScan 运行 CLI scan（code status <root> --offline），返回子模块状态列表。
@@ -90,10 +78,10 @@ func (h *Handler) handleHealth(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleScan(w http.ResponseWriter, r *http.Request) {
 	report, err := h.scan(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		httpx.WriteError(w, httpx.Nested, http.StatusBadGateway, "cli_unavailable", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, report)
+	httpx.WriteJSON(w, http.StatusOK, report)
 }
 
 // scan 依次尝试 CLI 候选，返回解析后的扫描报告。
@@ -325,17 +313,5 @@ func resolveScanRoot(start string) string {
 		if parent == dir {
 			return ownRoot
 		}
-	}
-}
-
-// ═══════════════════════════════════════════════════════════════════════
-// 响应辅助
-// ═══════════════════════════════════════════════════════════════════════
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
-		log.Printf("写响应失败: %v", err)
 	}
 }

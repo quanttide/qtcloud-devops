@@ -14,7 +14,7 @@ Web 端                         经 provider HTTP API（cli_client_http.dart）
 
 - 桌面端：调用 `qtcloud-devops code status <root> --offline`，候选顺序
   PATH → 仓库内预构建 → `cargo run`；单次调用 60s 超时。
-- Web 端：调用 provider `GET /api/scan`；provider 地址用编译期常量注入：
+- Web 端：调用 provider `GET /scan`；provider 地址用编译期常量注入：
   `flutter build web --dart-define=QDEV_OPS_BASE_URL=http://host:8080`
 
 ## 开发

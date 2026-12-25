@@ -9,7 +9,7 @@ void main() {
   group('HttpCliClient', () {
     test('解析 provider JSON 报告', () async {
       final client = MockClient((request) async {
-        expect(request.url.toString(), 'http://provider.test:8080/api/scan');
+        expect(request.url.toString(), 'http://provider.test:8080/scan');
         return http.Response(
           '''
 {
