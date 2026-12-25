@@ -1,0 +1,214 @@
+# 版本规划（plan）CLI 设计
+
+## 定位
+
+`qtcloud-devops plan` 是 provider 版本规划 API（见 [provider/plan.md](../provider/plan.md)）的命令行封装：
+
+- 云端 plan 是规划的唯一正本，本地不再维护规划文件，不做 Markdown 解析/格式修复，也不 `git commit`。
+- plan 以版本为锚点：正式版本与预发布版本使用同一套命令，不区分类型。
+- 所有子命令支持 `--json`，便于 CI 与 AI Agent 直接消费 provider 返回的 Plan 结构。
+
+## 配置与公共参数
+
+| 配置 / 参数 | 说明 |
+|-------------|------|
+| `QTCLOUD_DEVOPS_API_BASE_URL` | provider 基址；默认 `http://localhost:8080`（本地联调）。认证暂沿用 provider 现状，无需额外凭证 |
+| `--repo <name>` | 仓库名；省略时从 git 远程推断，回退为仓库根目录名（对齐 `deploy init`） |
+| `--scope <name>` | scope 名；省略时按当前目录自动匹配所在 scope，无法判定时报错提示显式传入 |
+| `-v, --version <version>` | 版本号，如 `v0.14.0`、`v0.14.0-rc.1`；也接受 `scope/v0.14.0`（自动拆分 scope，与 `--scope` 冲突则报错） |
+| `--json` | 输出 provider 原生 JSON（Plan / Plan[]；`plan delete` 为 `{"deleted":true}`） |
+
+- 版本必须先存在于 registry；plan 子命令不自动登记 repo / scope / version。
+- 退出码：`0` 成功；`1` 业务/网络错误（含 provider 4xx/5xx、条目歧义）；参数错误由 clap 返回非 0。
+
+## 命令总览
+
+| 命令 | 对应 provider API | 说明 |
+|------|-------------------|------|
+| `plan status` | `GET /repos/{repo}/scopes/{scope}/plans` | 查看 scope 下各版本规划进度 |
+| `plan show` | `GET /repos/{repo}/scopes/{scope}/versions/{version}/plan` | 查看单个版本 plan 与条目 |
+| `plan init` | `POST /repos/{repo}/scopes/{scope}/versions/{version}/plan` | 创建版本 plan（可带初始条目） |
+| `plan add` | `POST /repos/{repo}/scopes/{scope}/versions/{version}/plan/items` | 新增条目 |
+| `plan update` | `PATCH .../plan/items/{item_id}` | 修改条目标题/分类 |
+| `plan done` | `PATCH .../plan/items/{item_id}`（`done:true`） | 标记条目完成 |
+| `plan reopen` | `PATCH .../plan/items/{item_id}`（`done:false`） | 标记条目未完成 |
+| `plan remove` | `DELETE .../plan/items/{item_id}` | 删除条目 |
+| `plan clean` | `POST .../plan/clean` | 清理所有已完成条目 |
+| `plan delete` | `DELETE .../versions/{version}/plan` | 删除整个版本 plan |
+
+（表中 `...` 均指 `/repos/{repo}/scopes/{scope}/versions/{version}`。）
+
+## 命令详解
+
+### plan status — 查看 scope 下规划进度
+
+```bash
+qtcloud-devops plan status [--scope <scope>] [--repo <repo>] [--json]
+```
+
+调用 provider 列出该 scope 下所有版本的 plan（按 `version` 升序）；无 plan 时输出提示。
+
+```
+规划状态 — qtcloud-devops/cli
+────────────────────────────────────────
+  v0.14.0        1/2  50%
+  v0.13.0        2/2 100%
+  v0.14.0-rc.1   0/1   0%
+```
+
+### plan show — 查看单个版本 plan
+
+```bash
+qtcloud-devops plan show -v <version> [--scope <scope>] [--repo <repo>] [--json]
+```
+
+展示版本进度与全部条目（含完整 `item_id`，可直接复制到后续命令）。plan 不存在（404）时提示先执行 `plan init`。
+
+```
+v0.14.0 规划（1/2，50%）
+────────────────────────────────────────
+  [ ] a1b2c3d4-0000-4000-8000-000000000001  contract 消费对齐云端  [changed]
+  [x] a1b2c3d4-0000-4000-8000-000000000002  code status --json  [added]
+```
+
+### plan init — 创建版本 plan
+
+```bash
+qtcloud-devops plan init -v <version> [--file <items.json|->] [--scope <scope>] [--repo <repo>] [--json]
+```
+
+- 调用 `POST .../plan`；`--file` 为 JSON 数组（每项 `{title, category?, done?}`），`-` 表示从 stdin 读取；省略则创建空 plan。
+- 适合一次性导入/迁移；已存在 plan 时返回 409，提示改用 `plan show` / `plan add`。
+
+`--file` 示例：
+
+```json
+[
+  {"title": "contract 消费对齐云端", "category": "changed"},
+  {"title": "code status --json", "category": "added", "done": true}
+]
+```
+
+```
+✓ 已创建 v0.14.0 的 plan（2 条）
+```
+
+### plan add — 新增条目
+
+```bash
+qtcloud-devops plan add -v <version> --title <title> [--category <category>] [--done] \
+  [--scope <scope>] [--repo <repo>] [--json]
+```
+
+- 调用 `POST .../plan/items`；`category` 取值 `added` / `changed` / `fixed` / `removed` / `deprecated` / `security`；`--done` 默认不传（即 `false`）。
+- 写操作成功后在 stdout 打印变更摘要，`--json` 返回更新后的完整 Plan（含新条目 ID 与 `progress`）。
+
+```
+✓ 已添加 a1b2c3d4-0000-4000-8000-000000000003：契约消费对齐云端（进度 1/3）
+```
+
+### plan update — 修改条目标题或分类
+
+```bash
+qtcloud-devops plan update <item> -v <version> [--title <title>] [--category <category>] \
+  [--scope <scope>] [--repo <repo>] [--json]
+```
+
+- `--title`、`--category` 至少提供一个；`--category ''` 表示清除分类。
+- `<item>` 解析规则见"条目引用解析"；只 PATCH 提供的字段。
+
+### plan done / plan reopen — 标记完成状态
+
+```bash
+qtcloud-devops plan done   <item> -v <version> [--scope <scope>] [--repo <repo>] [--json]
+qtcloud-devops plan reopen <item> -v <version> [--scope <scope>] [--repo <repo>] [--json]
+```
+
+- `plan done` → `PATCH {done:true}`；`plan reopen` → `PATCH {done:false}`。
+- 重复执行幂等（服务端返回 200）；写操作返回最新 Plan，`progress` 同步重算。
+
+```
+✓ 已完成 a1b2c3d4-0000-4000-8000-000000000001：contract 消费对齐云端（进度 2/2）
+```
+
+### plan remove — 删除条目
+
+```bash
+qtcloud-devops plan remove <item> -v <version> [--scope <scope>] [--repo <repo>] [--json]
+```
+
+调用 `DELETE .../plan/items/{item_id}`；条目不存在（404）报错，`--json` 返回更新后的 Plan。
+
+### plan clean — 清理已完成条目
+
+```bash
+qtcloud-devops plan clean -v <version> [--scope <scope>] [--repo <repo>] [--json]
+```
+
+调用 `POST .../plan/clean`，删除该版本 plan 中所有 `done=true` 的条目；plan 本身保留。不执行任何本地 git 操作。
+
+```
+✓ 已清理 2 条已完成条目（剩余 1 条）
+```
+
+### plan delete — 删除版本 plan
+
+```bash
+qtcloud-devops plan delete -v <version> [-y|--yes] [--scope <scope>] [--repo <repo>] [--json]
+```
+
+- 破坏性操作：交互式确认，传 `-y/--yes` 跳过；非交互环境未传 `-y` 时中止并返回非 0。
+- 调用 `DELETE .../plan`；`--json` 输出 `{"deleted":true}`。
+
+## 条目引用解析
+
+`plan update` / `plan done` / `plan reopen` / `plan remove` 的 positional `<item>` 支持两种引用：
+
+1. **完整 `item_id`**：精确匹配，推荐脚本与 AI Agent 使用；
+2. **标题**：先按 `item.id` 精确匹配，未命中则按 `title` 精确匹配；唯一命中才执行，0 个命中报「条目不存在」，多个命中报歧义并列出候选 `id`/`title`，要求改用 `id`。
+
+解析前会先 `GET .../plan`，不需要用户额外查询。
+
+## 输出与错误
+
+- 人类可读输出为简洁摘要；`--json` 时 stdout 仅输出 JSON，错误信息写到 stderr。
+- `--json` 下错误以 provider 原始嵌套错误体写到 stderr：
+  ```json
+  {"error":{"code":"not_found","message":"plan 不存在"}}
+  ```
+- 常见错误与提示：
+
+| 场景 | CLI 行为 |
+|------|----------|
+| provider 不可达 | 报错 `<base_url> 无法连接`，退出 1 |
+| repo / scope / version 不存在 | 透传 provider 404，提示先完成 registry 登记 |
+| 版本 plan 已存在（409） | 提示 `plan show` 查看或 `plan add` 追加条目 |
+| `title` 为空、`category` 非法 | 本地/服务端校验失败，退出非 0 |
+| 条目歧义或不存在 | 退出 1，歧义时列出候选 |
+
+## 工作流示例
+
+```bash
+# 查看 scope 下所有版本进度
+qtcloud-devops plan status --scope cli
+
+# 为正式版本创建 plan 并导入初始条目
+qtcloud-devops plan init -v v0.14.0 --scope cli --file items.json
+
+# AI Agent 按标题完成任务并取回最新进度
+qtcloud-devops plan done "contract 消费对齐云端" -v v0.14.0 --scope cli --json
+
+# 预发布版本同一套命令
+qtcloud-devops plan show -v v0.14.0-rc.1 --scope cli
+
+# 清理已完成条目、删除整个版本 plan
+qtcloud-devops plan clean -v v0.14.0 --scope cli
+qtcloud-devops plan delete -v v0.14.0 --scope cli -y
+```
+
+## 与旧命令的关系
+
+- 旧本地文件模式下的 `plan doctor` / `plan audit` / `plan todo-from-audit` / `plan roadmap-from-audit` 随本地规划文件废弃而下线：
+  云端为结构化数据，不需要格式修复；一致性审计不在本命令范围。
+- `plan status` / `plan clean` 保留名称，语义改为操作云端 plan；`plan clean` 不再自动 `git commit`。
+- 一次性迁移：把旧本地文件内容整理为 `plan init --file` 接受的 JSON 数组，按版本导入并保留 `done` 状态；之后本地文件不再作为正本。
