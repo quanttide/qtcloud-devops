@@ -19,7 +19,7 @@ pub fn collect_tags_with_scope(root: &Path) -> HashMap<String, Vec<String>> {
     for tag in &all {
         let (scope, _) = tag.split_once('/').unwrap_or(("", tag));
         let scope_name = if scope.is_empty() {
-            "(root)".to_string()
+            "root".to_string()
         } else {
             scope.to_string()
         };
@@ -86,7 +86,7 @@ pub fn build_version(parts: &VersionParts, increment: &str, prerelease: Option<&
 
 pub fn apply_scope_prefix(scope: Option<&str>, version: &str) -> String {
     match scope {
-        Some(s) if !s.is_empty() && s != "(root)" => format!("{}/{}", s, version),
+        Some(s) if !s.is_empty() && s != "root" => format!("{}/{}", s, version),
         _ => version.to_string(),
     }
 }
@@ -424,7 +424,7 @@ mod tests {
 
     #[test]
     fn test_apply_scope_prefix_root() {
-        assert_eq!(apply_scope_prefix(Some("(root)"), "v0.1.0"), "v0.1.0");
+        assert_eq!(apply_scope_prefix(Some("root"), "v0.1.0"), "v0.1.0");
     }
 
     #[test]
@@ -490,8 +490,8 @@ mod tests {
         git_tag(d.path(), "v1.1.0");
         let tags = collect_tags_with_scope(d.path());
         assert_eq!(tags.len(), 1);
-        assert!(tags.contains_key("(root)"));
-        assert_eq!(tags["(root)"], vec!["v1.1.0", "v1.0.0"]);
+        assert!(tags.contains_key("root"));
+        assert_eq!(tags["root"], vec!["v1.1.0", "v1.0.0"]);
     }
 
     #[test]
@@ -524,7 +524,7 @@ mod tests {
         assert!(tags["sdk"][0].contains("v0.1.0"), "正式版应排首位");
         assert!(tags["sdk"][1].contains("beta"), "beta 应在 alpha 之前");
         assert!(tags["sdk"][2].contains("alpha"), "alpha 应排最后");
-        assert_eq!(tags["(root)"][0], "v0.5.0");
+        assert_eq!(tags["root"][0], "v0.5.0");
     }
 
     // ── get_latest_tag_for_scope ───────────────────────────────────
@@ -540,7 +540,7 @@ mod tests {
             Some("v2.0.0")
         );
         assert_eq!(
-            get_latest_tag_for_scope(d.path(), Some("(root)")).as_deref(),
+            get_latest_tag_for_scope(d.path(), Some("root")).as_deref(),
             Some("v2.0.0")
         );
     }

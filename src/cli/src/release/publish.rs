@@ -213,7 +213,7 @@ fn git_commit_all(plan: &ReleasePlan, repo_path: &Path, anything_changed: bool) 
 
 /// Release 正文取哪份 CHANGELOG：scope 自己的优先，没有才回退到仓根。
 ///
-/// scope 与仓根同目录（`(root)`）时两份路径相同。
+/// scope 与仓根同目录（`root`）时两份路径相同。
 fn changelog_for_notes(repo_path: &Path, scope_dir: &Path) -> PathBuf {
     let scoped = scope_dir.join("CHANGELOG.md");
     if scoped.exists() {

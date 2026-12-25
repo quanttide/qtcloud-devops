@@ -103,7 +103,7 @@ fn audit_format(roadmap_path: &Path, todo_path: &Path) -> Result<bool, PlanError
         if !path.exists() {
             continue;
         }
-        let issues = edit_roadmap(path, "(root)")?;
+        let issues = edit_roadmap(path, "root")?;
         if !issues.is_empty() {
             all_ok = false;
             println!("  ❌ {} 格式问题: {} 处", label, issues.len());

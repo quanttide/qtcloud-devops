@@ -126,7 +126,7 @@ release/
     变更日志:     CHANGELOG.md
     版本一致:     是
 
-  [(root)]
+  [root]
     状态:         已是最新
     路径:         .
     最新标签:     v5.0.0

@@ -16,6 +16,8 @@
 
 - `id` 为 UUID，由 `repo.Collection.Create` 分配；URL 用**名称**定位（`/repos/{repo}/scopes/{scope}/versions/{version}`）。
 - `Scope.Dir` / `Scope.Language` 可选（如 `src/cli` / `rust`）。
+- 根 scope 名固定为 `root`，`dir` 为 `.`，是仓库默认 scope：仓库级文件（README / CHANGELOG / docs / assets / tests）
+  与无 scope 前缀的版本（如 `v0.2.0`）归它；路径匹配时 `dir: .` 是最短前缀，作为核底。
 - `Version.Version` 为带 `v` 前缀的语义化版本（`vX.Y.Z`，可带预发布后缀），**不带 scope 前缀**
   （scope 已在路径上表达）；`prerelease` 由版本号自动推导。
 - 版本标签校验复用 `release` 的口径（`ValidateVersion` / `IsPrerelease`）。

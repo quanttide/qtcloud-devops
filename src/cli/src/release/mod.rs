@@ -98,15 +98,15 @@ pub fn confirm_release(version: &str, yes: bool) -> bool {
 
 /// 从配置文件加载 scope 名称到路径的映射。
 ///
-/// 确保 `(root)` scope 始终存在，即使配置文件中未定义。
+/// 确保 `root` scope 始终存在，即使配置文件中未定义。
 pub fn load_scopes_map(repo_path: &Path) -> std::collections::HashMap<String, String> {
     let mut map: std::collections::HashMap<String, String> =
         crate::contract::load_scopes(repo_path)
             .into_iter()
             .map(|s| (s.name, s.dir))
             .collect();
-    if !map.contains_key("(root)") {
-        map.insert("(root)".to_string(), "".to_string());
+    if !map.contains_key("root") {
+        map.insert("root".to_string(), "".to_string());
     }
     map
 }
@@ -127,13 +127,13 @@ pub fn get_latest_tags_by_scope(repo_path: &Path) -> Vec<(String, String)> {
         let scope = if let Some(slash) = tag.find('/') {
             tag[..slash].to_string()
         } else {
-            "(root)".to_string()
+            "root".to_string()
         };
         if seen.contains(&scope) {
             continue;
         }
         seen.push(scope.clone());
-        let latest = if scope == "(root)" {
+        let latest = if scope == "root" {
             filter_latest_tag(&all, "")
         } else {
             let scoped = filter_tags_by_scope(&all, &scope);
@@ -151,9 +151,9 @@ pub fn resolve_scope_dir(version: &str, repo_path: &Path) -> std::path::PathBuf 
     let scope_name = if version.contains('/') {
         version.split('/').next().unwrap_or("")
     } else {
-        "(root)"
+        "root"
     };
-    if scope_name == "(root)" || scope_name.is_empty() {
+    if scope_name == "root" || scope_name.is_empty() {
         return repo_path.to_path_buf();
     }
     let scopes = crate::contract::load_scopes(repo_path);

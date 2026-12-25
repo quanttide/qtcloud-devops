@@ -5,9 +5,9 @@ pub fn get_changed_paths_since_last_tag(root: &Path) -> Vec<String> {
     let tags = crate::source::git::tag::collect_tags_with_scope(root);
     let latest_tag = tags
         .iter()
-        .filter(|(k, _)| *k != "(root)")
+        .filter(|(k, _)| *k != "root")
         .find_map(|(_, v)| v.first())
-        .or_else(|| tags.get("(root)").and_then(|v| v.first()));
+        .or_else(|| tags.get("root").and_then(|v| v.first()));
 
     let range = match latest_tag {
         Some(tag) => format!("{}..HEAD", tag),

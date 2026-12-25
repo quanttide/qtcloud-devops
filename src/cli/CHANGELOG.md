@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- 根 scope 名由 `(root)` 改为 `root`（仓库默认 scope）：无 scope 前缀的版本归入 `root`，与云端 registry 口径一致；`release` / `build` / `plan` / `test` 输出与契约自动推断同步
+
 ## [0.12.0-alpha.4] - 2026-12-13
 
 ### Changed

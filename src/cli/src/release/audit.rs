@@ -150,7 +150,7 @@ impl ScopeFacts {
 fn scope_of(name: &str) -> String {
     match name.split_once('/') {
         Some((scope, _)) => scope.to_string(),
-        None => "(root)".to_string(),
+        None => "root".to_string(),
     }
 }
 
@@ -210,14 +210,14 @@ pub fn audit(
     Ok(results)
 }
 
-/// 契约声明的 scope 列表，`(root)` 恒在。
+/// 契约声明的 scope 列表，`root` 恒在。
 fn registered_scopes(repo_path: &Path) -> Vec<(String, PathBuf)> {
     let mut scopes: Vec<(String, PathBuf)> = contract::load_scopes(repo_path)
         .into_iter()
         .map(|s| (s.name, repo_path.join(s.dir)))
         .collect();
-    if !scopes.iter().any(|(name, _)| name == "(root)") {
-        scopes.push(("(root)".to_string(), repo_path.to_path_buf()));
+    if !scopes.iter().any(|(name, _)| name == "root") {
+        scopes.push(("root".to_string(), repo_path.to_path_buf()));
     }
     scopes
 }
@@ -799,7 +799,7 @@ mod tests {
     #[test]
     fn test_scope_of() {
         assert_eq!(scope_of("cli/v1.0.0"), "cli");
-        assert_eq!(scope_of("v1.0.0"), "(root)");
+        assert_eq!(scope_of("v1.0.0"), "root");
     }
 
     #[test]
@@ -834,11 +834,11 @@ mod tests {
 
     #[test]
     fn test_audit_no_scopes_errors_on_empty_contract() {
-        // 无契约时 (root) 恒在，audit 应返回 root 组而非报错
+        // 无契约时 root 恒在，audit 应返回 root 组而非报错
         let d = tempfile::tempdir().unwrap();
         let result = audit(d.path(), None);
         assert!(result.is_ok());
         let groups = result.unwrap();
-        assert!(groups.iter().any(|(name, _)| name == "(root)"));
+        assert!(groups.iter().any(|(name, _)| name == "root"));
     }
 }

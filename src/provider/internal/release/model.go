@@ -27,8 +27,8 @@ const (
 	StatusRetired Status = "retired"
 )
 
-// RootScope 是根 scope 的展示名，对齐 CLI release status 的输出。
-const RootScope = "(root)"
+// RootScope 是仓库默认 scope 名，也是无 scope 前缀版本（如 v1.0.0）的归属 scope。
+const RootScope = "root"
 
 // Valid 判断状态是否为合法枚举值。
 func (s Status) Valid() bool {
@@ -42,7 +42,7 @@ func (s Status) Valid() bool {
 // Release 是一条发布记录（持久化实体）。
 type Release struct {
 	ID         string    `json:"id"`              // UUID，全局唯一（由 repo.Collection 分配）
-	Scope      string    `json:"scope"`           // 契约 scope 名；根 scope 为 "(root)"
+	Scope      string    `json:"scope"`           // 契约 scope 名；根 scope 为 root
 	Version    string    `json:"version"`         // 版本号：cli/v0.12.0-alpha.4 或 v1.0.0
 	Prerelease bool      `json:"prerelease"`      // 是否预发布（-alpha/-beta/-rc 后缀）
 	Status     Status    `json:"status"`          // staged / published / retired
@@ -110,7 +110,7 @@ func asciiDigits(s string) bool {
 	return true
 }
 
-// ScopeOf 从版本标签提取 scope 名；无 scope 前缀时为 "(root)"。
+// ScopeOf 从版本标签提取 scope 名；无 scope 前缀时为仓库默认 scope root。
 func ScopeOf(version string) string {
 	if pos := strings.Index(version, "/"); pos > 0 {
 		return version[:pos]

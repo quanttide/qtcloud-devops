@@ -65,7 +65,7 @@ pub struct Issue {
 
 - 省略时自动检测当前目录所属 scope
 - 指定 scope 名称时查看指定 scope
-- 特殊值 `(root)` 查看根 scope
+- 特殊值 `root` 查看根 scope
 
 ## plan clean — 删除已完成条目
 

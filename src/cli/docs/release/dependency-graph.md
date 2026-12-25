@@ -98,7 +98,7 @@ pub struct AuditItem
 
 pub audit(repo_path, scope_filter) → Result<Vec<(String, Vec<AuditItem>)>, String>
   ├─ 委托: contract::load_scopes / validate_version / normalize_version / read_config_versions
-  ├─ 调用: registered_scopes (private)         契约 scope，(root) 恒在
+  ├─ 调用: registered_scopes (private)         契约 scope，root 恒在
   ├─ 调用: stray_group (private)               契约外 tag 单独成组
   ├─ 调用: reconcile (private, 纯函数)
   ├─ 调用: super::get_remote_repo

@@ -19,7 +19,7 @@ func TestValidName(t *testing.T) {
 		"qtcloud-devops": true,
 		"cli":            true,
 		"provider":       true,
-		"(root)":         true,
+		"root":           true,
 		"scope_v1.2":     true,
 		"":               false,
 		"bad name":       false,

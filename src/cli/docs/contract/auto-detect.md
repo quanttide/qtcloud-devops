@@ -13,7 +13,7 @@ load(repo_path)
   │           ├─ 扫描 src/*/ packages/*/ apps/*/ 下项目配置文件
   │           │   有匹配 → 每个子目录生成一个 Scope
   │           │   无匹配 → scope 为空
-  │           ├─ 根目录语言可识别? → 插入 (root) scope
+  │           ├─ 根目录语言可识别? → 插入 root scope
   │           └─ 返回 Contract（stages/platform/scopes 均默认值）
   │
   └─ 返回 Contract
@@ -44,7 +44,7 @@ load(repo_path)
 | `package.json` | `TypeScript` | `Npm` |
 | 无匹配 | 跳过（不生成 scope） | — |
 
-根目录也按同样规则检测。检测到语言时生成 `(root)` scope（`dir: "."`），优先级最低——`find_scope_by_path` 按 dir 长度排序，长的先匹配。
+根目录也按同样规则检测。检测到语言时生成 `root` scope（`dir: "."`），优先级最低——`find_scope_by_path` 按 dir 长度排序，长的先匹配。
 
 ## 三层过滤逻辑
 
@@ -76,13 +76,13 @@ src/utils/
 
 **第三层：根目录兜底**
 
-根目录能识别语言时，生成一个 `(root)` scope 覆盖整个仓库。`src/` 下没有 Cargo.toml 的源文件、`docs/`、`tests/` 等普通目录都归入 `(root)`。
+根目录能识别语言时，生成一个 `root` scope 覆盖整个仓库。`src/` 下没有 Cargo.toml 的源文件、`docs/`、`tests/` 等普通目录都归入 `root`。
 
 ```
 repo 根
-├── Cargo.toml             → 根目录可识别 → 生成 (root) scope
-├── src/main.rs             → 属于 (root)
-├── docs/                   → 属于 (root)
+├── Cargo.toml             → 根目录可识别 → 生成 root scope
+├── src/main.rs             → 属于 root
+├── docs/                   → 属于 root
 └── packages/lab/
     └── Cargo.toml          → 独立 scope "lab"
 ```

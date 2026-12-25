@@ -6,12 +6,12 @@
 
 ## 1. 记录结构
 
-一条发布记录对应一个版本号：`scope/vX.Y.Z(-prerelease)` 或根 scope 的 `vX.Y.Z`。
+一条发布记录对应一个版本号：`scope/vX.Y.Z(-prerelease)` 或仓库默认 scope（`root`）的 `vX.Y.Z`。
 
 | 字段 | 类型 | 来源 / 说明 |
 |------|------|-------------|
 | `id` | UUID | 标准字段；由 `repo.Collection.Create` 分配 |
-| `scope` | string | 从 `version` 提取的契约 scope 名；无前缀时为 `(root)` |
+| `scope` | string | 从 `version` 提取的契约 scope 名；无前缀时为仓库默认 scope `root` |
 | `version` | string | 版本号（`cli/v0.12.0-alpha.4`、`v1.0.0`） |
 | `prerelease` | bool | 是否预发布（`-alpha` / `-beta` / `-rc` 后缀） |
 | `status` | string | 生命周期：`staged` / `published` / `retired` |

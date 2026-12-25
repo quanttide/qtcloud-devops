@@ -15,7 +15,7 @@ pub fn audit(
     // 收集所有 scope 目录
     let scope_dirs: Vec<(String, PathBuf)> = if all {
         if c.scopes.is_empty() {
-            vec![("(root)".into(), repo_path.to_path_buf())]
+            vec![("root".into(), repo_path.to_path_buf())]
         } else {
             c.scopes
                 .iter()
@@ -26,7 +26,7 @@ pub fn audit(
         let current = if let Some(s) = c.find_scope_by_path(repo_path, &cwd) {
             (s.name.clone(), repo_path.join(&s.dir))
         } else {
-            ("(root)".into(), repo_path.to_path_buf())
+            ("root".into(), repo_path.to_path_buf())
         };
         vec![current]
     };

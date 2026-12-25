@@ -65,7 +65,7 @@ fn collect_untagged_states(
                 ReleaseState::builder()
                     .status(ReleaseStatus::Unreleased)
                     .scope(scope.clone())
-                    .scope_path(if scope == "(root)" {
+                    .scope_path(if scope == "root" {
                         "".to_string()
                     } else {
                         dir.clone()
@@ -115,7 +115,7 @@ pub fn status(repo_path: &Path) {
 ///     变更日志:     CHANGELOG.md
 ///     版本一致:     是
 ///
-///   [(root)]
+///   [root]
 ///     状态:         已是最新
 ///     路径:         .
 ///     最新标签:     v5.0.0
@@ -255,7 +255,7 @@ mod tests {
         assert_eq!(states.len(), 1);
         assert_eq!(states[0].status, ReleaseStatus::Inconsistent);
         assert_eq!(states[0].version_consistent, Some(false));
-        assert_eq!(states[0].scope, "(root)");
+        assert_eq!(states[0].scope, "root");
     }
 
     // ── status_to edge cases ─────────────────────────────────────
@@ -375,16 +375,16 @@ mod tests {
         .unwrap();
 
         let states = collect_all(d.path());
-        // (root) + cli + lib = 3 个 scope
+        // root + cli + lib = 3 个 scope
         assert!(
-            states.iter().any(|s| s.scope == "(root)"),
-            "应包含 (root) scope"
+            states.iter().any(|s| s.scope == "root"),
+            "应包含 root scope"
         );
         // cli 有 tag → Latest, lib、root 无 tag → Unreleased
         assert_eq!(states.len(), 3);
         let cli = states.iter().find(|s| s.scope == "cli").unwrap();
         assert_eq!(cli.status, ReleaseStatus::Latest);
-        let root = states.iter().find(|s| s.scope == "(root)").unwrap();
+        let root = states.iter().find(|s| s.scope == "root").unwrap();
         assert_eq!(root.status, ReleaseStatus::Unreleased);
         let lib = states.iter().find(|s| s.scope == "lib").unwrap();
         assert_eq!(lib.status, ReleaseStatus::Unreleased);

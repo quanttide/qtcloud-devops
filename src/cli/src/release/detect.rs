@@ -58,7 +58,7 @@ pub fn detect_version(repo_path: &Path) -> Result<DetectResult, DetectError> {
         &commits,
         llm_tag,
         project_type,
-        scope.as_deref().unwrap_or("(root)"),
+        scope.as_deref().unwrap_or("root"),
     )?;
     println!("🧠 LLM 决策: {}", decision.reason);
 
@@ -167,7 +167,7 @@ fn detect_single_scope(root: &Path) -> Result<Option<String>, DetectError> {
     }
 
     let all_tags = crate::source::git::tag::collect_tags_with_scope(root);
-    let scoped: Vec<&String> = all_tags.keys().filter(|k| *k != "(root)").collect();
+    let scoped: Vec<&String> = all_tags.keys().filter(|k| *k != "root").collect();
     if scoped.len() == 1 {
         return Ok(Some(scoped[0].clone()));
     }
@@ -186,9 +186,9 @@ fn get_changed_paths_since_last_tag(root: &Path) -> Result<Vec<String>, DetectEr
     let tags = crate::source::git::tag::collect_tags_with_scope(root);
     let latest_tag = tags
         .iter()
-        .filter(|(k, _)| *k != "(root)")
+        .filter(|(k, _)| *k != "root")
         .find_map(|(_, v)| v.first())
-        .or_else(|| tags.get("(root)").and_then(|v| v.first()));
+        .or_else(|| tags.get("root").and_then(|v| v.first()));
 
     let range = match latest_tag {
         Some(tag) => format!("{}..HEAD", tag),

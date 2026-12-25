@@ -38,7 +38,7 @@ fn append_root_status(o: &mut String, repo_path: &Path, c: &contract::Contract) 
         .next()
         .unwrap_or(contract::Language::Unknown(String::new()));
     let root_scope = contract::Scope {
-        name: "(root)".into(),
+        name: "root".into(),
         dir: ".".into(),
         language: lang.clone(),
         framework: String::new(),
@@ -51,7 +51,7 @@ fn append_root_status(o: &mut String, repo_path: &Path, c: &contract::Contract) 
     let vs = load_version_state(repo_path, &root_scope);
     let release = c.scope_release(&root_scope);
     o.push_str(&build_scope_str(&ScopeInfo {
-        name: "(root)",
+        name: "root",
         dir: repo_path,
         lang: &lang,
         c,
