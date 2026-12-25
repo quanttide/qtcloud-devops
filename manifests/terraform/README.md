@@ -1,10 +1,35 @@
 # qtcloud-devops 基础设施（Terraform）
 
-管理量潮 DevOps 轻端的云上资源：
+管理量潮 DevOps 的云上资源：
 
-| 端位 | OSS 桶 | CDN 域名 | 发布触发 |
-|------|--------|----------|----------|
-| lite（八阶段规则，只读） | `qtcloud-devops-lite` | `lite.devops.cloud.quanttide.com` | `lite/*` tag |
+| 端位 | 资源 | 入口 | 发布触发 |
+|------|------|------|----------|
+| lite（八阶段规则，只读） | OSS 桶 `qtcloud-devops-lite` + CDN | `lite.devops.cloud.quanttide.com` | `lite/**` tag |
+| studio（可视化客户端） | OSS 桶 `qtcloud-devops-studio` + CDN | `studio.devops.cloud.quanttide.com` | `studio/**` tag |
+| site（产品站） | 模块 `aliyun-static-site`（OSS + CDN） | `devops.cloud.quanttide.com` | `site/**` tag |
+| provider（服务端） | FC 3.0 函数 `qtcloud-devops-provider`（`custom.debian12` + ZIP 代码包，无容器） | HTTP 触发器（`terraform output provider_http_url`） | `provider/**` tag |
+
+## provider（二进制直上 FC）
+
+不走容器镜像（无 ACR / Dockerfile / custom-container），流程见
+`.github/workflows/deploy-provider.yml`：
+
+```text
+provider/** tag
+  → go vet + go test
+  → GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o bootstrap ./cmd/server
+  → 打 ZIP 上传 OSS（qtcloud-devops-provider/provider/…-<sha>.zip）
+  → terraform apply -target=alicloud_fcv3_function.provider -target=alicloud_fcv3_trigger.http
+  → 回读 HTTP 触发器 /healthz
+```
+
+- 代码包对象名带 git sha：同名对象重复上传时 FC 不会重拉代码，路径必须每次部署都变。
+- FC 侧 `custom_runtime_config` 启动 `./bootstrap`、监听 9000、健康检查 `/healthz`；
+  环境变量：`QDEV_OPS_ADDR=:9000`、`QDEV_OPS_STORAGE_DRIVER=oss`、
+  `QDEV_OPS_STORAGE_PATH=qtcloud-devops-provider` 及 `QTCLOUD_OSS_*`（凭证由 secrets 经 `TF_VAR_*` 注入，
+  会明文落入 tfstate）。
+- provider 桶 `qtcloud-devops-provider` 既存运行时数据（契约 / 发布记录 / 注册表），也放代码包 ZIP。
+- 远程状态与其它资源共用 `qtcloud-devops/terraform.tfstate`；CI apply 只带 provider 的 `-target`。
 
 ## 远程状态
 

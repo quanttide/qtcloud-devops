@@ -44,6 +44,18 @@ QTCLOUD_OSS_ACCESS_KEY_ID=... QTCLOUD_OSS_ACCESS_KEY_SECRET=... \
 go run ./cmd/server
 ```
 
+## 部署（FC 二进制）
+
+生产由 `.github/workflows/deploy-provider.yml` 在 `provider/**` tag 时发布：
+`go vet/test` → `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o bootstrap ./cmd/server`
+→ 打 ZIP 上传 OSS（`qtcloud-devops-provider/provider/…-<sha>.zip`）→
+`terraform apply`（`manifests/terraform/provider.tf`，FC 3.0 `custom.debian12` +
+`./bootstrap` 监听 9000、健康检查 `/healthz`）→ 回读 `/healthz`。
+不走容器镜像（无 ACR / Dockerfile / custom-container）。
+
+FC 环境变量：`QDEV_OPS_ADDR=:9000`、`QDEV_OPS_STORAGE_DRIVER=oss`、
+`QDEV_OPS_STORAGE_PATH=qtcloud-devops-provider`、`QTCLOUD_OSS_*`（凭证由 workflow secrets 注入）。
+
 ## API
 
 路径直挂，**不带 `/api` 前缀**（生态约定，对齐各 provider）。

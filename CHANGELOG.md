@@ -10,6 +10,10 @@
 - provider 新增仓库 / scope / 版本注册表：`/repos`、`/repos/{repo}/scopes`、`/repos/{repo}/scopes/{scope}/versions`（storage 集合 `repos` / `scopes` / `versions`，不调用 CLI）
 - `assets/skills/qtcloud-devops-release/references/qtcloud.md`：qtcloud 仓的发布差异收进来——六个 scope 的 tag 触发表、Release 正文取哪份 CHANGELOG 的版本差异、只推 tag 不推分支、常见错误表、发布前检查清单；主 `SKILL.md` 加一行指引（不把 119 行塞进主文件，主文件已贴近 200 行体量线）
 
+### Changed
+
+- provider 部署改为二进制直上 FC：`manifests/terraform/provider.tf`（`custom.debian12` + ZIP 代码包，无容器 / 镜像仓库），`deploy-provider.yml` 替换 `provider-ci.yml`（`provider/**` tag 触发：go vet/test → 交叉编译 bootstrap → 上传 OSS → terraform apply → `/healthz` 回读）
+
 ### Fixed
 
 - `release publish` 的 Release 正文改取 scope 自己的 `CHANGELOG.md`，缺失时才回退仓根；此前一律读仓根，导致 scope 发版拿到根里同号那一段、根里无同号段就是空正文。

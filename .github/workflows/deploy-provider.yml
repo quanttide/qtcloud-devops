@@ -1,0 +1,135 @@
+# 部署 provider（阿里云 FC 3.0 custom.debian12 + ZIP 代码包，无 Docker / 镜像仓库依赖）：
+#   provider/** tag → go vet + test + 静态编译 bootstrap → 打 ZIP → 上传 OSS
+#   → terraform apply（manifests/terraform/provider.tf）→ 回读 /healthz。
+#
+# 发版＝打 provider/v<版本> tag（不认分支推送）；版本号两处对齐（tag 号、
+# src/provider/internal/version/version.go）。
+#
+# 统一方案：代码包与运行时数据共用 qtcloud-devops-provider 桶；状态文件与仓库其它资源
+# 共用 qtcloud-devops/terraform.tfstate（apply 只带 provider 的 -target）。
+# 前置：OSS 状态桶 quanttide-terraform-state 已存在；provider 桶 qtcloud-devops-provider
+# 已存在（私有，既存数据也放代码包）。所需 GitHub secrets（org / repo 级）：
+#   - ALIYUN_ACCESS_KEY_ID / ALIYUN_ACCESS_KEY_SECRET：RAM AccessKey（OSS 上传 + terraform）
+
+name: Deploy Provider
+
+on:
+  push:
+    tags:
+      - 'provider/**'
+
+concurrency:
+  group: deploy-provider
+  cancel-in-progress: false
+
+env:
+  TF_VAR_region: cn-hangzhou
+  TF_STATE_BUCKET: quanttide-terraform-state
+  TF_STATE_KEY: qtcloud-devops/terraform.tfstate
+  OSS_CODE_BUCKET: qtcloud-devops-provider
+  # 对象名带 git sha：同名对象重复上传时 FC 不会重新拉取代码，
+  # 路径必须每次部署都变（terraform 侧见 deploy job 的 TF_VAR_code_object）。
+  OSS_CODE_OBJECT: provider/qtcloud-devops-provider-go-linux-amd64-${{ github.sha }}.zip
+
+jobs:
+  package:
+    name: Build & Upload Package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/provider/go.mod
+          cache: true
+
+      # 质量门禁：过不了就不发包、更不碰线上
+      - name: go vet & test
+        working-directory: src/provider
+        run: |
+          go vet ./...
+          go test ./... -count=1
+
+      # 版本号对齐：tag 号 == internal/version/version.go
+      - name: Check version matches tag
+        if: startsWith(github.ref, 'refs/tags/provider/v')
+        run: |
+          tag_version="${GITHUB_REF_NAME#provider/v}"
+          file_version="$(sed -n 's/^const Version = "\(.*\)"$/\1/p' src/provider/internal/version/version.go)"
+          echo "tag=$tag_version version.go=$file_version"
+          test -n "$file_version"
+          test "$tag_version" = "$file_version"
+
+      - name: Build bootstrap & package ZIP
+        run: |
+          mkdir -p build/provider
+          cd src/provider
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../../build/provider/bootstrap ./cmd/server
+          cd ../..
+          cd build/provider
+          zip -qr ../qtcloud-devops-provider-go-linux-amd64.zip bootstrap
+
+      - name: Setup ossutil
+        uses: manyuanrong/setup-ossutil@v3.0
+        with:
+          endpoint: oss-cn-hangzhou.aliyuncs.com
+          access-key-id: ${{ secrets.ALIYUN_ACCESS_KEY_ID }}
+          access-key-secret: ${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}
+
+      - name: Upload package to OSS
+        run: |
+          ossutil cp -f build/qtcloud-devops-provider-go-linux-amd64.zip \
+            "oss://${{ env.OSS_CODE_BUCKET }}/${{ env.OSS_CODE_OBJECT }}"
+
+  deploy:
+    name: Terraform Apply
+    runs-on: ubuntu-latest
+    needs: package
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      ALICLOUD_ACCESS_KEY: ${{ secrets.ALIYUN_ACCESS_KEY_ID }}
+      ALICLOUD_SECRET_KEY: ${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}
+      # provider 运行时访问存储的 AK/SK（注入 FC 环境变量）
+      TF_VAR_oss_access_key_id: ${{ secrets.ALIYUN_ACCESS_KEY_ID }}
+      TF_VAR_oss_access_key_secret: ${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.15.8'
+
+      - name: Terraform Init（OSS 远程状态）
+        working-directory: manifests/terraform
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${{ env.TF_STATE_BUCKET }}" \
+            -backend-config="key=${{ env.TF_STATE_KEY }}" \
+            -backend-config="region=${{ env.TF_VAR_region }}"
+
+      - name: Terraform Plan（只带 provider 资源）
+        working-directory: manifests/terraform
+        run: |
+          TF_VAR_code_object="$OSS_CODE_OBJECT" terraform plan -input=false -no-color -out=tfplan \
+            -target=alicloud_fcv3_function.provider \
+            -target=alicloud_fcv3_trigger.http
+
+      - name: Terraform Apply
+        working-directory: manifests/terraform
+        run: TF_VAR_code_object="$OSS_CODE_OBJECT" terraform apply -input=false -no-color tfplan
+
+      - name: Verify healthz
+        working-directory: manifests/terraform
+        run: |
+          URL=$(terraform output -raw provider_http_url)
+          echo "qtcloud-devops provider 地址：$URL"
+          for i in $(seq 1 10); do
+            if curl -fsS -m 30 "$URL/healthz"; then exit 0; fi
+            sleep 15
+          done
+          echo "✗ /healthz 无响应，函数未起来"
+          exit 1
