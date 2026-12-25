@@ -19,15 +19,16 @@ variable "lite_cdn_domain" {
 # ---- provider（FC 二进制代码包）----
 
 variable "provider_bucket_name" {
-  description = "provider 的私有 OSS 桶：既存运行时数据（契约 / 发布记录 / 注册表），也放 FC 代码包 ZIP；命名规范 <应用>-provider"
+  description = "provider 的私有 OSS 桶：只存运行时数据（契约 / 发布记录 / 注册表），不放代码包；命名规范 <应用>-provider"
   type        = string
   default     = "qtcloud-devops-provider"
 }
 
-variable "code_object" {
-  description = "FC 代码包在桶内的对象路径。CI 传带 git sha 的路径（deploy-provider.yml 的 OSS_CODE_OBJECT）——同名对象重复上传时 FC 不会重新拉取代码；本地 apply 需自行传新路径"
+variable "code_zip_base64" {
+  description = "FC 代码包 ZIP 的 Base64（provider.tf 的 code.zip_file）。CI 用 base64 -w0 生成并写入 tfvars；代码包不落 OSS，由 FC 自己持有；每次发布变化即触发函数代码更新"
   type        = string
-  default     = "provider/qtcloud-devops-provider-go-linux-amd64.zip"
+  sensitive   = true
+  default     = ""
 }
 
 variable "oss_endpoint" {

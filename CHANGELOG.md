@@ -12,7 +12,7 @@
 
 ### Changed
 
-- provider 部署改为二进制直上 FC：`manifests/terraform/provider.tf`（`custom.debian12` + ZIP 代码包，无容器 / 镜像仓库），`deploy-provider.yml` 替换 `provider-ci.yml`（`provider/**` tag 触发：go vet/test → 交叉编译 bootstrap → 上传 OSS → terraform apply → `/healthz` 回读）
+- provider 部署改为二进制直上 FC：`manifests/terraform/provider.tf`（`custom.debian12` + 内联 ZIP 代码包 `code.zip_file`，无容器 / 镜像仓库 / 代码桶），`deploy-provider.yml` 替换 `provider-ci.yml`（`provider/**` tag 触发：go vet/test → 交叉编译 bootstrap → 打 ZIP 作为 artifact → base64 写入 tfvars → terraform apply → `/healthz` 回读）
 
 ### Fixed
 

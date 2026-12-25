@@ -1,17 +1,18 @@
 # ============================================================
-# provider（qtcloud-devops 服务端）—— 阿里云 FC 3.0 二进制代码包
+# provider（qtcloud-devops 服务端）—— 阿里云 FC 3.0 二进制代码包（内联上传）
 #
 # 惯例里先做容器镜像（ACR + custom-container），小服务不值当维护镜像仓库与构建链，
-# 这里直接上二进制：Go 静态编译为 bootstrap → 打 ZIP → 上传 OSS → FC custom runtime
-# （custom.debian12，监听 9000，健康检查 /healthz）拉代码包运行。
+# 这里直接上二进制：Go 静态编译为 bootstrap → 打 ZIP → base64 随 Create/UpdateFunction
+# 请求内联提交（code.zip_file，由 FC 自己持有代码，不落 OSS）→ FC custom runtime
+# （custom.debian12，监听 9000，健康检查 /healthz）运行。
 #
 # 部署链路（.github/workflows/deploy-provider.yml）：
-#   provider/** tag → go vet + test + 交叉编译 bootstrap → 上传 ZIP 到 OSS
-#   → terraform apply（本文件）→ 回读 /healthz
+#   provider/** tag → go vet + test + 交叉编译 bootstrap → 打 ZIP
+#   → base64 写入 tfvars → terraform apply（本文件）→ 回读 /healthz
 #
-# 统一方案：代码包与运行时数据共用同一个私有桶 qtcloud-devops-provider，不另开代码桶。
-# 数据全在对象存储（QDEV_OPS_STORAGE_DRIVER=oss）：契约、发布记录、注册表不进二进制；
-# 换代码只换代码包，改数据不发版。
+# provider 桶 qtcloud-devops-provider 只存运行时数据（QDEV_OPS_STORAGE_DRIVER=oss）：
+# 契约、发布记录、注册表不进二进制；换代码只换代码包，改数据不发版。
+# 代价：tfstate 里保留最近一次部署的 base64（ZIP 约 3 MB，state 在 quanttide-terraform-state）。
 #
 # 参考 qtfounder / qtcloud-asset 的 provider 模式（custom.debian12 + ZIP）。
 # ============================================================
@@ -29,8 +30,7 @@ resource "alicloud_fcv3_function" "provider" {
   internet_access      = true
 
   code {
-    oss_bucket_name = var.provider_bucket_name
-    oss_object_name = var.code_object
+    zip_file = var.code_zip_base64
   }
 
   custom_runtime_config {
