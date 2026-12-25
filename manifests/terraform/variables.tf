@@ -16,7 +16,7 @@ variable "lite_cdn_domain" {
   default     = "lite.devops.cloud.quanttide.com"
 }
 
-# ---- provider（FC 二进制代码包）----
+# ---- provider（FC custom-container）----
 
 variable "provider_bucket_name" {
   description = "provider 的私有 OSS 桶：只存运行时数据（契约 / 发布记录 / 注册表），不放代码包；命名规范 <应用>-provider"
@@ -24,10 +24,9 @@ variable "provider_bucket_name" {
   default     = "qtcloud-devops-provider"
 }
 
-variable "code_zip_base64" {
-  description = "FC 代码包 ZIP 的 Base64（provider.tf 的 code.zip_file）。CI 用 base64 -w0 生成并写入 tfvars；代码包不落 OSS，由 FC 自己持有；每次发布变化即触发函数代码更新"
+variable "image" {
+  description = "provider 的 FC 容器镜像（ACR 地址）。由 deploy-provider.yml 注入"
   type        = string
-  sensitive   = true
   default     = ""
 }
 

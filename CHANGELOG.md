@@ -7,27 +7,15 @@
 
 ### Added
 
-- provider 新增仓库 / scope / 版本注册表：`/repos`、`/repos/{repo}/scopes`、`/repos/{repo}/scopes/{scope}/versions`（storage 集合 `repos` / `scopes` / `versions`，不调用 CLI）
-- provider 新增版本规划（plan）API：`/repos/{repo}/scopes/{scope}/plans`、`/repos/{repo}/scopes/{scope}/versions/{version}/plan` 及条目增改删、`clean`（storage 集合 `plans`；版本须先存在于 registry，`progress` 只读计算）
-- provider 新增代码修订（revision）API：`/repos/{repo}/scopes/{scope}/revisions`、`/repos/{repo}/scopes/{scope}/versions/{version}/revision`（`GET / PUT / DELETE`，`PUT` 幂等上报/覆盖；storage 集合 `revisions`；版本须先存在于 registry；不登记 commit）
-- provider 新增构建制品（artifact）API：`/repos/{repo}/scopes/{scope}/artifacts`、`/repos/{repo}/scopes/{scope}/versions/{version}/artifact`（`GET / PUT / DELETE`，`PUT` 幂等上报/覆盖；storage 集合 `artifacts`；版本须先存在于 registry；只存元数据，不存二进制）
-- provider 新增测试用例（test case）API：`/repos/{repo}/scopes/{scope}/test-cases`、`/repos/{repo}/scopes/{scope}/versions/{version}/test-case`（`GET / PUT / DELETE`，`PUT` 幂等上报/覆盖；storage 集合 `test_cases`；版本须先存在于 registry；`summary` 只读计算）
 - `assets/skills/qtcloud-devops-release/references/qtcloud.md`：qtcloud 仓的发布差异收进来——六个 scope 的 tag 触发表、Release 正文取哪份 CHANGELOG 的版本差异、只推 tag 不推分支、常见错误表、发布前检查清单；主 `SKILL.md` 加一行指引（不把 119 行塞进主文件，主文件已贴近 200 行体量线）
 
 ### Changed
 
 - 四条重复技能移出本仓：`assets/skills/qtcloud-devops-{commit,submodule,release,review}` 与 `src/cli/skills/` 残留删除，内容收归 qtcloud-github 仓 `assets/skills/`（`qtcloud-github-commit`、`-submodule`、`-release`、`-audit`）
-- provider 部署改为二进制直上 FC：`manifests/terraform/provider.tf`（`custom.debian12` + 内联 ZIP 代码包 `code.zip_file`，无容器 / 镜像仓库 / 代码桶），`deploy-provider.yml` 替换 `provider-ci.yml`（`provider/**` tag 触发：go vet/test → 交叉编译 bootstrap → 打 ZIP 作为 artifact → base64 写入 tfvars → terraform apply → `/healthz` 回读）
-- provider 与 Git / GitHub 解绑：不登记 commit / branch / ref，云视图数据一律由 CLI / CI / agent 上报；设计术语统一使用 scope（不再使用 component），发布文档与 ROADMAP 同步清理
 
 ### Fixed
 
-- provider 部署代码包改用 zopfli 生成标准 deflate ZIP（`src/provider/scripts/package.py`）：`zip -9` 的 base64 约 4.27 MB，超过 terraform provider gRPC 单条消息 4 MiB 上限导致 plan 失败；zopfli 约 4.11 MB，FC 解压无差异
 - `release publish` 的 Release 正文改取 scope 自己的 `CHANGELOG.md`，缺失时才回退仓根；此前一律读仓根，导致 scope 发版拿到根里同号那一段、根里无同号段就是空正文。
-
-### Removed
-
-- provider 移除 `GET /scan` 与 `internal/scan`（含 `QDEV_OPS_ROOT` / `QDEV_OPS_CLI_BIN`），provider 不再调用 CLI；studio Web 扫描端同步下线，待云端状态 API（`GET /scopes`）恢复。
 
 ## [0.2.0] - 2026-07-16
 

@@ -44,18 +44,17 @@ QTCLOUD_OSS_ACCESS_KEY_ID=... QTCLOUD_OSS_ACCESS_KEY_SECRET=... \
 go run ./cmd/server
 ```
 
-## 部署（FC 二进制）
+## 部署（FC 容器）
 
 生产由 `.github/workflows/deploy-provider.yml` 在 `provider/**` tag 时发布：
-`go vet/test` → `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o bootstrap ./cmd/server`
-→ `scripts/package.py`（zopfli 生成标准 deflate ZIP）作为 workflow artifact → base64 写入 tfvars →
-`terraform apply`（`manifests/terraform/provider.tf`，`code.zip_file` 内联提交，代码由 FC 自己持有、
-不落 OSS；FC 3.0 `custom.debian12` + `./bootstrap` 监听 9000、健康检查 `/healthz`）→ 回读 `/healthz`。
-不走容器镜像（无 ACR / Dockerfile / custom-container），也不需要代码桶。
+`go vet/test` 与版本/CHANGELOG 对齐校验 → Docker 多阶段构建（`Dockerfile`）→ 镜像推 ACR
+（`quanttide/qtcloud-devops-provider`，不可变 tag `<版本>-<短 commit>`）→
+`terraform apply`（`manifests/terraform/provider.tf`，FC 3.0 `custom-container` + HTTP 触发器）→
+回读 `/healthz`。前置：ACR 仓库由主账号创建（PUBLIC，FC 免凭证直拉）；
+数据桶 `qtcloud-devops-provider` 只存运行时数据（契约 / 发布记录 / 注册表），代码走 ACR 不进桶。
 
-FC 环境变量：`QDEV_OPS_ADDR=:9000`、`QDEV_OPS_STORAGE_DRIVER=oss`、
-`QDEV_OPS_STORAGE_PATH=qtcloud-devops-provider`、`QTCLOUD_OSS_*`（凭证由 workflow secrets 注入）。
-`qtcloud-devops-provider` 桶只存运行时数据（契约 / 发布记录 / 注册表），不放代码包。
+FC 环境变量：`QDEV_OPS_ADDR=:8080`、`QDEV_OPS_STORAGE_DRIVER=oss`、
+`QDEV_OPS_STORAGE_PATH=qtcloud-devops-provider`、`QTCLOUD_OSS_*`（凭证由 workflow secrets 经 `TF_VAR_*` 注入）。
 
 ## API
 
@@ -111,6 +110,7 @@ FC 环境变量：`QDEV_OPS_ADDR=:9000`、`QDEV_OPS_STORAGE_DRIVER=oss`、
 
 ```
 src/provider/
+├── Dockerfile             多阶段构建（FC 容器镜像）
 ├── cmd/server/main.go       装配：读配置 → 建存储 → NewApp → Run
 └── internal/
     ├── config/config.go     环境变量（core config）

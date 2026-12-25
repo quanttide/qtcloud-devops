@@ -1,0 +1,25 @@
+# CHANGELOG
+
+## [0.1.0-alpha.1] - 2026-12-26
+
+### Added
+
+- provider 服务骨架：`GET /healthz`、CORS、优雅启停；HTTP 骨架（路由 / 响应封装 / 配置 / 存储）来自 `quanttide-core-toolkit`
+- 仓库 / scope / 版本注册表 API：`/repos`、`/repos/{repo}/scopes`、`/repos/{repo}/scopes/{scope}/versions`（storage 集合 `repos` / `scopes` / `versions`）
+- 版本规划（plan）API：`/repos/{repo}/scopes/{scope}/plans`、`/repos/{repo}/scopes/{scope}/versions/{version}/plan`，含条目增改删与 `clean`（storage 集合 `plans`；`progress` 只读计算）
+- 代码修订（revision）API：`/repos/{repo}/scopes/{scope}/revisions`、`/repos/{repo}/scopes/{scope}/versions/{version}/revision`（`GET / PUT / DELETE`，`PUT` 幂等上报/覆盖；storage 集合 `revisions`；不登记 commit）
+- 构建制品（artifact）API：`/repos/{repo}/scopes/{scope}/artifacts`、`/repos/{repo}/scopes/{scope}/versions/{version}/artifact`（`GET / PUT / DELETE`；storage 集合 `artifacts`；只存元数据，不存二进制）
+- 测试用例（test case）API：`/repos/{repo}/scopes/{scope}/test-cases`、`/repos/{repo}/scopes/{scope}/versions/{version}/test-case`（`GET / PUT / DELETE`；storage 集合 `test_cases`；`summary` 只读计算）
+- 发布记录（release）API：`/releases`、`/releases/{id}`、`/releases/{id}/publish`、`/releases/{id}/retire`（状态机 `staged → published → retired`；storage 集合 `releases`）
+- 契约下发：`GET /contract`（OSS 桶 `qtcloud-devops-provider` 的 `contract.yaml`；解析失败 502）
+- API 设计文档：`docs/api-references/provider/{plan,revision,artifact,test-case}.md`；产品定位 `docs/intro/index.md`
+
+### Changed
+
+- provider 与 Git / GitHub 解绑：不登记 commit / branch / ref，云视图数据由 CLI / CI / agent 上报；所有版本锚定实体唯一键 `(repo, scope, version)` 且版本须先存在于 registry
+- 术语统一使用 scope，不使用 component
+- 部署走 ACR 镜像 + FC custom-container：`provider/**` tag 触发 Actions 构建镜像推送 `quanttide/qtcloud-devops-provider`，terraform apply FC 函数 / HTTP 触发器并回读 `/healthz`；数据落 OSS 桶 `qtcloud-devops-provider`，代码不进数据桶
+
+### Removed
+
+- `GET /scan` 与 `internal/scan`（含 `QDEV_OPS_ROOT` / `QDEV_OPS_CLI_BIN`），provider 不再调用 CLI
