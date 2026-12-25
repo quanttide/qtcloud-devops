@@ -68,7 +68,7 @@ grep -qF "本次删除的旧文案串" /tmp/live.js || echo old:gone
 
 1. **先比对兄弟仓选路子**，用 `deploy init` 起头生成 workflow + terraform：族内两条——轻量（workflow 只构建上传，基础设施脚本入仓）与 IaC（terraform job）。不写从没 apply 过的 terraform（写了没 apply＝状态与现实漂移）；本机 `terraform init` 残留旧 state 会停在交互提示，加 `-reconfigure -input=false`；provider 被限流时按 init 生成的文件头注释走 CLI 落地并明写「线上由 CLI 创建，待 terraform import 收敛 state」。
 2. **workflow 先于 tag 入库**：init 生成的 workflow 提交推到 main 之后再打 tag——tag 指向的提交不含 workflow 就不触发。secrets 用 org 级 `ALIYUN_ACCESS_KEY_ID/SECRET`，新仓直接继承，run 里 `Setup ossutil` 一步 success 即证。
-3. **云侧手工**（坑库正本：`quanttide-founder-private` 的 `apps/qtfounder-hermes/skills/quanttide-devops/aliyun-static-site-deploy/`，别从零试）：建桶 `ossutil mb` + `website --method put` 设 index/error 后**立刻 get 回读**（put 无输出也可能是没生效）→ CDN `AddCdnDomain`（Sources 必须 JSON 数组串）→ 私有回源三件套 → acme.sh 签证书 `--install-cert --reloadcmd` 装续期钩子（三层子域泛域名盖不住，要单域名签）→ DNS CNAME（RR 写全相对名如 `lite.founder`，`dig` 直查确认）→ 轮询 `DomainStatus=online` + `ServerCertificateStatus=on`（配置类还要轮询到 success 才算生效）。**新域名首验不等 DNS 全生效**：用 `curl --resolve <域名>:443:<边缘IP>` 钉住边缘节点直测链路，通了 tag 才是「复现」而不是「首次冒险」。
+3. **云侧手工**（坑库正本：`quanttide-founder-private` 的 `data/archive/hermes/skills-2026-10-27/quanttide-devops/aliyun-static-site-deploy/`，别从零试）：建桶 `ossutil mb` + `website --method put` 设 index/error 后**立刻 get 回读**（put 无输出也可能是没生效）→ CDN `AddCdnDomain`（Sources 必须 JSON 数组串）→ 私有回源三件套 → acme.sh 签证书 `--install-cert --reloadcmd` 装续期钩子（三层子域泛域名盖不住，要单域名签）→ DNS CNAME（RR 写全相对名如 `lite.founder`，`dig` 直查确认）→ 轮询 `DomainStatus=online` + `ServerCertificateStatus=on`（配置类还要轮询到 success 才算生效）。**新域名首验不等 DNS 全生效**：用 `curl --resolve <域名>:443:<边缘IP>` 钉住边缘节点直测链路，通了 tag 才是「复现」而不是「首次冒险」。
 
 ## 站体检（用户说"查看 X 的状况"）
 
