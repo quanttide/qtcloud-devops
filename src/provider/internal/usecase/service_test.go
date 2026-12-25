@@ -1,4 +1,4 @@
-package testcase
+package usecase
 
 import (
 	"encoding/json"
@@ -64,13 +64,13 @@ func seedVersion(t *testing.T, mux *http.ServeMux, repoName, scopeName, version 
 	}
 }
 
-func testCasePath(repoName, scopeName, version string) string {
-	return "/repos/" + repoName + "/scopes/" + scopeName + "/versions/" + version + "/test-case"
+func useCasePath(repoName, scopeName, version string) string {
+	return "/repos/" + repoName + "/scopes/" + scopeName + "/versions/" + version + "/use-case"
 }
 
-func decodeTestCase(t *testing.T, rec *httptest.ResponseRecorder) TestCaseResponse {
+func decodeUseCase(t *testing.T, rec *httptest.ResponseRecorder) UseCaseResponse {
 	t.Helper()
-	var out TestCaseResponse
+	var out UseCaseResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatalf("响应不是合法 JSON: %v（body: %s）", err, rec.Body.String())
 	}
@@ -91,16 +91,16 @@ func decodeError(t *testing.T, rec *httptest.ResponseRecorder) (code, message st
 	return body.Error.Code, body.Error.Message
 }
 
-func TestUpsertTestCaseFlow(t *testing.T) {
+func TestUpsertUseCaseFlow(t *testing.T) {
 	mux := newTestMux(t)
 	seedRepoScope(t, mux)
 	seedVersion(t, mux, "qtcloud-devops", "cli", "v0.15.0")
-	path := testCasePath("qtcloud-devops", "cli", "v0.15.0")
+	path := useCasePath("qtcloud-devops", "cli", "v0.15.0")
 
 	// 未上报 404。
 	rec := doRequest(t, mux, http.MethodGet, path, "")
 	if rec.Code != http.StatusNotFound {
-		t.Fatalf("GET 未上报 test case = %d, 期望 404（body: %s）", rec.Code, rec.Body.String())
+		t.Fatalf("GET 未上报 use case = %d, 期望 404（body: %s）", rec.Code, rec.Body.String())
 	}
 
 	// PUT 首次创建 201。
@@ -109,10 +109,10 @@ func TestUpsertTestCaseFlow(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("PUT 首次 = %d, 期望 201（body: %s）", rec.Code, rec.Body.String())
 	}
-	created := decodeTestCase(t, rec)
+	created := decodeUseCase(t, rec)
 	if created.ID == "" || created.Repo != "qtcloud-devops" || created.Scope != "cli" ||
 		created.Version != "v0.15.0" || created.Prerelease {
-		t.Errorf("TestCase 标准字段 = %+v", created)
+		t.Errorf("UseCase 标准字段 = %+v", created)
 	}
 	if created.ReportedBy != "ci" {
 		t.Errorf("reported_by = %q, 期望 ci", created.ReportedBy)
@@ -140,18 +140,18 @@ func TestUpsertTestCaseFlow(t *testing.T) {
 	// GET 读取。
 	rec = doRequest(t, mux, http.MethodGet, path, "")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET test case = %d（body: %s）", rec.Code, rec.Body.String())
+		t.Fatalf("GET use case = %d（body: %s）", rec.Code, rec.Body.String())
 	}
-	if got := decodeTestCase(t, rec); got.ID != created.ID || len(got.Cases) != 2 || got.Summary != wantSummary {
+	if got := decodeUseCase(t, rec); got.ID != created.ID || len(got.Cases) != 2 || got.Summary != wantSummary {
 		t.Errorf("读取结果 = %+v", got)
 	}
 
 	// 列表包含。
-	rec = doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/cli/test-cases", "")
+	rec = doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/cli/use-cases", "")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET test-cases = %d（body: %s）", rec.Code, rec.Body.String())
+		t.Fatalf("GET use-cases = %d（body: %s）", rec.Code, rec.Body.String())
 	}
-	var list []TestCaseResponse
+	var list []UseCaseResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatalf("列表不是合法 JSON: %v", err)
 	}
@@ -165,7 +165,7 @@ func TestUpsertTestCaseFlow(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT 覆盖 = %d, 期望 200（body: %s）", rec.Code, rec.Body.String())
 	}
-	updated := decodeTestCase(t, rec)
+	updated := decodeUseCase(t, rec)
 	if updated.ID != created.ID || !updated.CreatedAt.Equal(created.CreatedAt) {
 		t.Errorf("覆盖应保留 id / created_at：%+v", updated)
 	}
@@ -178,11 +178,11 @@ func TestUpsertTestCaseFlow(t *testing.T) {
 	}
 }
 
-func TestEmptyTestCaseAndPrerelease(t *testing.T) {
+func TestEmptyUseCaseAndPrerelease(t *testing.T) {
 	mux := newTestMux(t)
 	seedRepoScope(t, mux)
 	seedVersion(t, mux, "qtcloud-devops", "cli", "v0.15.0-rc.1")
-	path := testCasePath("qtcloud-devops", "cli", "v0.15.0-rc.1")
+	path := useCasePath("qtcloud-devops", "cli", "v0.15.0-rc.1")
 
 	rec := doRequest(t, mux, http.MethodPut, path, `{}`)
 	if rec.Code != http.StatusCreated {
@@ -191,18 +191,18 @@ func TestEmptyTestCaseAndPrerelease(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"cases":[]`) {
 		t.Errorf("空 cases 应为 []：%s", rec.Body.String())
 	}
-	got := decodeTestCase(t, rec)
+	got := decodeUseCase(t, rec)
 	if !got.Prerelease {
 		t.Error("v0.15.0-rc.1 应标记 prerelease=true")
 	}
 	if got.ReportedBy != "" || len(got.Cases) != 0 {
-		t.Errorf("空 test case = %+v", got)
+		t.Errorf("空 use case = %+v", got)
 	}
 	if got.Summary != (Summary{}) {
-		t.Errorf("空 test case summary = %+v, 期望全 0", got.Summary)
+		t.Errorf("空 use case summary = %+v, 期望全 0", got.Summary)
 	}
 	if got.ReportedAt.IsZero() {
-		t.Error("空 test case 也应写 reported_at")
+		t.Error("空 use case 也应写 reported_at")
 	}
 }
 
@@ -210,21 +210,21 @@ func TestPutReplacesClearsFields(t *testing.T) {
 	mux := newTestMux(t)
 	seedRepoScope(t, mux)
 	seedVersion(t, mux, "qtcloud-devops", "cli", "v0.15.0")
-	path := testCasePath("qtcloud-devops", "cli", "v0.15.0")
+	path := useCasePath("qtcloud-devops", "cli", "v0.15.0")
 
 	rec := doRequest(t, mux, http.MethodPut, path,
 		`{"cases":[{"key":"a","title":"t","status":"passed"}],"reported_by":"ci"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("PUT = %d（body: %s）", rec.Code, rec.Body.String())
 	}
-	created := decodeTestCase(t, rec)
+	created := decodeUseCase(t, rec)
 
 	// 整份替换：未提供字段按清空处理。
 	rec = doRequest(t, mux, http.MethodPut, path, `{}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT 空体覆盖 = %d, 期望 200（body: %s）", rec.Code, rec.Body.String())
 	}
-	cleared := decodeTestCase(t, rec)
+	cleared := decodeUseCase(t, rec)
 	if cleared.ReportedBy != "" || len(cleared.Cases) != 0 || cleared.Summary != (Summary{}) {
 		t.Errorf("整份替换应清空未提供字段：%+v", cleared)
 	}
@@ -237,7 +237,7 @@ func TestSummaryCounts(t *testing.T) {
 	mux := newTestMux(t)
 	seedRepoScope(t, mux)
 	seedVersion(t, mux, "qtcloud-devops", "cli", "v0.15.0")
-	path := testCasePath("qtcloud-devops", "cli", "v0.15.0")
+	path := useCasePath("qtcloud-devops", "cli", "v0.15.0")
 
 	body := `{"cases":[
 		{"key":"a","title":"t1","status":"planned"},
@@ -250,7 +250,7 @@ func TestSummaryCounts(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("PUT = %d（body: %s）", rec.Code, rec.Body.String())
 	}
-	got := decodeTestCase(t, rec)
+	got := decodeUseCase(t, rec)
 	want := Summary{Total: 5, Planned: 2, Passed: 1, Failed: 1, Skipped: 1}
 	if got.Summary != want {
 		t.Errorf("summary = %+v, 期望 %+v", got.Summary, want)
@@ -261,7 +261,7 @@ func TestPutValidation(t *testing.T) {
 	mux := newTestMux(t)
 	seedRepoScope(t, mux)
 	seedVersion(t, mux, "qtcloud-devops", "cli", "v0.15.0")
-	path := testCasePath("qtcloud-devops", "cli", "v0.15.0")
+	path := useCasePath("qtcloud-devops", "cli", "v0.15.0")
 
 	bodies := []string{
 		`not-json`,
@@ -305,9 +305,9 @@ func TestRegistryPrerequisite(t *testing.T) {
 
 	// 仓库不存在。
 	for _, tc := range []struct{ method, path, body string }{
-		{http.MethodGet, "/repos/missing/scopes/cli/test-cases", ""},
-		{http.MethodGet, testCasePath("missing", "cli", "v0.15.0"), ""},
-		{http.MethodPut, testCasePath("missing", "cli", "v0.15.0"), `{}`},
+		{http.MethodGet, "/repos/missing/scopes/cli/use-cases", ""},
+		{http.MethodGet, useCasePath("missing", "cli", "v0.15.0"), ""},
+		{http.MethodPut, useCasePath("missing", "cli", "v0.15.0"), `{}`},
 	} {
 		rec := doRequest(t, mux, tc.method, tc.path, tc.body)
 		if rec.Code != http.StatusNotFound {
@@ -316,20 +316,20 @@ func TestRegistryPrerequisite(t *testing.T) {
 	}
 
 	// scope 不存在。
-	rec := doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/missing/test-cases", "")
+	rec := doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/missing/use-cases", "")
 	if rec.Code != http.StatusNotFound {
-		t.Errorf("GET missing scope test-cases = %d, 期望 404", rec.Code)
+		t.Errorf("GET missing scope use-cases = %d, 期望 404", rec.Code)
 	}
-	rec = doRequest(t, mux, http.MethodPut, testCasePath("qtcloud-devops", "missing", "v0.15.0"), `{}`)
+	rec = doRequest(t, mux, http.MethodPut, useCasePath("qtcloud-devops", "missing", "v0.15.0"), `{}`)
 	if rec.Code != http.StatusNotFound {
-		t.Errorf("PUT missing scope test case = %d, 期望 404", rec.Code)
+		t.Errorf("PUT missing scope use case = %d, 期望 404", rec.Code)
 	}
 
-	// 版本不存在：test case 不隐式创建版本。
+	// 版本不存在：use case 不隐式创建版本。
 	for _, tc := range []struct{ method, path, body string }{
-		{http.MethodPut, testCasePath("qtcloud-devops", "cli", "v9.9.9"), `{}`},
-		{http.MethodGet, testCasePath("qtcloud-devops", "cli", "v9.9.9"), ""},
-		{http.MethodDelete, testCasePath("qtcloud-devops", "cli", "v9.9.9"), ""},
+		{http.MethodPut, useCasePath("qtcloud-devops", "cli", "v9.9.9"), `{}`},
+		{http.MethodGet, useCasePath("qtcloud-devops", "cli", "v9.9.9"), ""},
+		{http.MethodDelete, useCasePath("qtcloud-devops", "cli", "v9.9.9"), ""},
 	} {
 		rec := doRequest(t, mux, tc.method, tc.path, tc.body)
 		if rec.Code != http.StatusNotFound {
@@ -345,15 +345,15 @@ func TestRegistryPrerequisite(t *testing.T) {
 		t.Fatalf("versions 不是合法 JSON: %v", err)
 	}
 	if len(versions) != 1 || versions[0].Version != "v0.15.0" {
-		t.Errorf("versions = %+v，test case 不应创建版本", versions)
+		t.Errorf("versions = %+v，use case 不应创建版本", versions)
 	}
 }
 
-func TestTestCaseNotFoundForExistingVersion(t *testing.T) {
+func TestUseCaseNotFoundForExistingVersion(t *testing.T) {
 	mux := newTestMux(t)
 	seedRepoScope(t, mux)
 	seedVersion(t, mux, "qtcloud-devops", "cli", "v0.15.0")
-	path := testCasePath("qtcloud-devops", "cli", "v0.15.0")
+	path := useCasePath("qtcloud-devops", "cli", "v0.15.0")
 
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodGet, path},
@@ -382,20 +382,20 @@ func TestListSortedAndScoped(t *testing.T) {
 	seedVersion(t, mux, "qtcloud-devops", "provider", "v0.1.0")
 
 	for _, v := range []string{"v0.13.0", "v0.12.0", "v0.15.0-rc.1"} {
-		rec = doRequest(t, mux, http.MethodPut, testCasePath("qtcloud-devops", "cli", v), `{}`)
+		rec = doRequest(t, mux, http.MethodPut, useCasePath("qtcloud-devops", "cli", v), `{}`)
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("PUT %s = %d（body: %s）", v, rec.Code, rec.Body.String())
 		}
 	}
-	if rec := doRequest(t, mux, http.MethodPut, testCasePath("qtcloud-devops", "provider", "v0.1.0"), `{}`); rec.Code != http.StatusCreated {
-		t.Fatalf("PUT provider test case = %d", rec.Code)
+	if rec := doRequest(t, mux, http.MethodPut, useCasePath("qtcloud-devops", "provider", "v0.1.0"), `{}`); rec.Code != http.StatusCreated {
+		t.Fatalf("PUT provider use case = %d", rec.Code)
 	}
 
-	rec = doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/cli/test-cases", "")
+	rec = doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/cli/use-cases", "")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET test-cases = %d（body: %s）", rec.Code, rec.Body.String())
+		t.Fatalf("GET use-cases = %d（body: %s）", rec.Code, rec.Body.String())
 	}
-	var list []TestCaseResponse
+	var list []UseCaseResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatalf("列表不是合法 JSON: %v", err)
 	}
@@ -417,24 +417,24 @@ func TestListSortedAndScoped(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST empty scope = %d", rec.Code)
 	}
-	rec = doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/empty/test-cases", "")
+	rec = doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/empty/use-cases", "")
 	if strings.TrimSpace(rec.Body.String()) != "[]" {
 		t.Errorf("空 scope 列表 = %s, 期望 []", rec.Body.String())
 	}
 }
 
-func TestDeleteTestCase(t *testing.T) {
+func TestDeleteUseCase(t *testing.T) {
 	mux := newTestMux(t)
 	seedRepoScope(t, mux)
 	seedVersion(t, mux, "qtcloud-devops", "cli", "v0.15.0")
-	path := testCasePath("qtcloud-devops", "cli", "v0.15.0")
+	path := useCasePath("qtcloud-devops", "cli", "v0.15.0")
 	if rec := doRequest(t, mux, http.MethodPut, path, `{"cases":[{"key":"a","title":"t"}]}`); rec.Code != http.StatusCreated {
 		t.Fatalf("PUT = %d", rec.Code)
 	}
 
 	rec := doRequest(t, mux, http.MethodDelete, path, "")
 	if rec.Code != http.StatusNoContent {
-		t.Fatalf("DELETE test case = %d, 期望 204（body: %s）", rec.Code, rec.Body.String())
+		t.Fatalf("DELETE use case = %d, 期望 204（body: %s）", rec.Code, rec.Body.String())
 	}
 	if rec.Body.Len() != 0 {
 		t.Errorf("204 不应有响应体: %q", rec.Body.String())
@@ -442,7 +442,7 @@ func TestDeleteTestCase(t *testing.T) {
 	if rec := doRequest(t, mux, http.MethodGet, path, ""); rec.Code != http.StatusNotFound {
 		t.Errorf("删除后 GET = %d, 期望 404", rec.Code)
 	}
-	rec = doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/cli/test-cases", "")
+	rec = doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/cli/use-cases", "")
 	if strings.TrimSpace(rec.Body.String()) != "[]" {
 		t.Errorf("删除后列表 = %s, 期望 []", rec.Body.String())
 	}
@@ -452,7 +452,7 @@ func TestTimestampsOnUpsert(t *testing.T) {
 	mux, svc := newTestMuxWithService(t)
 	seedRepoScope(t, mux)
 	seedVersion(t, mux, "qtcloud-devops", "cli", "v0.15.0")
-	path := testCasePath("qtcloud-devops", "cli", "v0.15.0")
+	path := useCasePath("qtcloud-devops", "cli", "v0.15.0")
 
 	t0 := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
 	svc.now = func() time.Time { return t0 }
@@ -460,7 +460,7 @@ func TestTimestampsOnUpsert(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("PUT = %d（body: %s）", rec.Code, rec.Body.String())
 	}
-	created := decodeTestCase(t, rec)
+	created := decodeUseCase(t, rec)
 	if !created.CreatedAt.Equal(t0) || !created.UpdatedAt.Equal(t0) || !created.ReportedAt.Equal(t0) {
 		t.Fatalf("首次时间戳 = %v / %v / %v, 期望 %v", created.CreatedAt, created.UpdatedAt, created.ReportedAt, t0)
 	}
@@ -471,7 +471,7 @@ func TestTimestampsOnUpsert(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT 覆盖 = %d（body: %s）", rec.Code, rec.Body.String())
 	}
-	updated := decodeTestCase(t, rec)
+	updated := decodeUseCase(t, rec)
 	if !updated.CreatedAt.Equal(t0) {
 		t.Errorf("created_at 不应变：%v", updated.CreatedAt)
 	}

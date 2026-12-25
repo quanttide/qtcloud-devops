@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## [0.1.0-alpha.2] - 2026-12-26
+
+### Changed
+
+- 概念与 API 由 test case 更名为 use case：实体 `UseCase`，路由改为 `/repos/{repo}/scopes/{scope}/use-cases` 与 `/repos/{repo}/scopes/{scope}/versions/{version}/use-case`，storage 集合改为 `use_cases`；原 `test_cases` 集合与 `/test-cases`、`/test-case` 路由移除
+- API 设计文档改为 `docs/api-references/provider/use-case.md`
+
 ## [0.1.0-alpha.1] - 2026-12-26
 
 ### Added

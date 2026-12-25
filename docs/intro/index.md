@@ -10,7 +10,7 @@ AI 深度参与研发后，Git 不再适合作为事实源。Git 记录“发生
 
 ## 组成与职责
 
-量潮 DevOps 云由云端服务 provider、命令行 CLI 和 studio Web 端组成。provider 是事实正本，用 `(repo, scope, version)` 锚定记录：`registry` 登记仓库、scope 与版本，`plan` 声明版本要交付什么，`revision` 登记版本在 develop 阶段的修订与相关 scope 的版本对位，`artifact` 登记构建制品元数据，`testcase` 登记测试用例与验证结论，`release` 记录发布与退役；审计与就绪度视图汇总 CLI、CI、agent 上报的数据。术语统一使用 scope，不使用 component。
+量潮 DevOps 云由云端服务 provider、命令行 CLI 和 studio Web 端组成。provider 是事实正本，用 `(repo, scope, version)` 锚定记录：`registry` 登记仓库、scope 与版本，`plan` 声明版本要交付什么，`revision` 登记版本在 develop 阶段的修订与相关 scope 的版本对位，`artifact` 登记构建制品元数据，`usecase` 登记用例与验证结论，`release` 记录发布与退役；审计与就绪度视图汇总 CLI、CI、agent 上报的数据。术语统一使用 scope，不使用 component。
 
 规则不是文档里的说明，而是服务端的校验：版本必须先登记，请求不接受契约之外的字段，发布必须经状态机流转，领域模型不引入 commit、branch、ref 等外部概念。数据来自 CLI、CI、agent 上报，provider 不调用 CLI，不读 git 托管 API。
 

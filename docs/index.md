@@ -31,4 +31,4 @@ qtcloud-devops release publish -v cli/v0.4.1 -y
 - [子模块管理](api-references/cli/code.md) — code status / sync / retire
 - [版本规划](api-references/cli/plan.md) — plan status / show / init / add / done / clean / delete
 - [安装指南](api-references/cli/install.md) — pip / cargo / GitHub Releases
-- [Provider API](api-references/provider/plan.md) — plan / revision / artifact / test-case
+- [Provider API](api-references/provider/plan.md) — plan / revision / artifact / use-case

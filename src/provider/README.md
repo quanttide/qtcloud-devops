@@ -1,12 +1,12 @@
 # provider
 
 qtcloud-devops 的服务端（provider）：按 `quanttide-core-toolkit` 的 provider 规范骨架，
-用 HTTP 暴露并持久化**仓库/scope/版本注册表（registry）**、**版本规划（plan）**、**代码修订（revision）**、**构建制品（artifact）**、**测试用例（test case）**、**发布记录（release）**、下发**契约（contract）**。
+用 HTTP 暴露并持久化**仓库/scope/版本注册表（registry）**、**版本规划（plan）**、**代码修订（revision）**、**构建制品（artifact）**、**用例（use case）**、**发布记录（release）**、下发**契约（contract）**。
 
 ## 定位
 
-数据面服务：仓库/scope/版本注册表、版本规划、代码修订、构建制品、测试用例与发布记录由 provider 自己持有（`quanttide-core` 的
-`storage` 持久化，`repos` / `scopes` / `versions` / `plans` / `revisions` / `artifacts` / `test_cases` / `releases` 集合）；契约正本在云端 OSS（`qtcloud-devops-provider` 桶的 `contract.yaml`），
+数据面服务：仓库/scope/版本注册表、版本规划、代码修订、构建制品、用例与发布记录由 provider 自己持有（`quanttide-core` 的
+`storage` 持久化，`repos` / `scopes` / `versions` / `plans` / `revisions` / `artifacts` / `use_cases` / `releases` 集合）；契约正本在云端 OSS（`qtcloud-devops-provider` 桶的 `contract.yaml`），
 由 provider 读取并解析下发，**不调用 CLI**。HTTP 骨架（路由、健康检查、优雅启停、CORS、响应封装、
 环境变量读取）来自 `github.com/quanttide/quanttide-core-toolkit/packages/go`：
 
@@ -15,10 +15,10 @@ qtcloud-devops 的服务端（provider）：按 `quanttide-core-toolkit` 的 pro
 - `config` —— 环境变量读取
 - `storage` —— 持久层（默认 `file` 驱动；`oss` 驱动按需引入）
 
-> provider 全部能力不调用 CLI：发布记录、修订登记、构建制品、测试用例与契约均由 provider 自身持有/下发。
+> provider 全部能力不调用 CLI：发布记录、修订登记、构建制品、用例与契约均由 provider 自身持有/下发。
 
 ```
-studio Web 端 ──HTTP──▶ provider（/repos 注册表、/…/plan 版本规划、/…/revision 代码修订、/…/artifact 构建制品、/…/test-case 测试用例、/releases 发布记录、/contract 契约）
+studio Web 端 ──HTTP──▶ provider（/repos 注册表、/…/plan 版本规划、/…/revision 代码修订、/…/artifact 构建制品、/…/use-case 用例、/releases 发布记录、/contract 契约）
 ```
 
 ## 运行
@@ -88,10 +88,10 @@ FC 环境变量：`QDEV_OPS_ADDR=:8080`、`QDEV_OPS_STORAGE_DRIVER=oss`、
 | `GET /repos/{repo}/scopes/{scope}/versions/{version}/artifact` | 读取版本 Artifact；未登记 404 |
 | `PUT /repos/{repo}/scopes/{scope}/versions/{version}/artifact` | 上报/覆盖登记：`{artifacts?, reported_by?}`（幂等 upsert） |
 | `DELETE /repos/{repo}/scopes/{scope}/versions/{version}/artifact` | 删除版本 Artifact；204 |
-| `GET /repos/{repo}/scopes/{scope}/test-cases` | 列出 scope 下所有版本的 TestCase（按版本号排序） |
-| `GET /repos/{repo}/scopes/{scope}/versions/{version}/test-case` | 读取版本 TestCase（含 `cases`、`summary`）；未登记 404 |
-| `PUT /repos/{repo}/scopes/{scope}/versions/{version}/test-case` | 上报/覆盖登记：`{cases?, reported_by?}`（幂等 upsert） |
-| `DELETE /repos/{repo}/scopes/{scope}/versions/{version}/test-case` | 删除版本 TestCase；204 |
+| `GET /repos/{repo}/scopes/{scope}/use-cases` | 列出 scope 下所有版本的 UseCase（按版本号排序） |
+| `GET /repos/{repo}/scopes/{scope}/versions/{version}/use-case` | 读取版本 UseCase（含 `cases`、`summary`）；未登记 404 |
+| `PUT /repos/{repo}/scopes/{scope}/versions/{version}/use-case` | 上报/覆盖登记：`{cases?, reported_by?}`（幂等 upsert） |
+| `DELETE /repos/{repo}/scopes/{scope}/versions/{version}/use-case` | 删除版本 UseCase；204 |
 | `GET /releases` | 列出发布记录；可选 `?scope=cli&status=published` 过滤 |
 | `POST /releases` | 记录一条发布：`{version, notes?, status?}`；`status` 省略为 `staged`，正式版可直发 `published` |
 | `GET /releases/{id}` | 单条发布记录 |
@@ -103,8 +103,8 @@ FC 环境变量：`QDEV_OPS_ADDR=:8080`、`QDEV_OPS_STORAGE_DRIVER=oss`、
 [docs/release.md](docs/release.md)；版本规划数据模型与接口见
 [../../docs/api-references/provider/plan.md](../../docs/api-references/provider/plan.md)；代码修订（revision）设计见
 [../../docs/api-references/provider/revision.md](../../docs/api-references/provider/revision.md)；构建制品（artifact）设计见
-[../../docs/api-references/provider/artifact.md](../../docs/api-references/provider/artifact.md)；测试用例（test case）设计见
-[../../docs/api-references/provider/test-case.md](../../docs/api-references/provider/test-case.md)；契约来源与 JSON 形状见 [docs/contract.md](docs/contract.md)。
+[../../docs/api-references/provider/artifact.md](../../docs/api-references/provider/artifact.md)；用例（use case）设计见
+[../../docs/api-references/provider/use-case.md](../../docs/api-references/provider/use-case.md)；契约来源与 JSON 形状见 [docs/contract.md](docs/contract.md)。
 
 ## 目录
 
@@ -120,7 +120,7 @@ src/provider/
     ├── plan/                版本规划（model / service / tests）
     ├── revision/            代码修订登记（model / service / tests）
     ├── artifact/            构建制品登记（model / service / tests）
-    ├── testcase/            测试用例登记（model / service / tests）
+    ├── usecase/             用例登记（model / service / tests）
     ├── release/             发布记录（model / service / tests）
     └── contract/            契约下发（model / service / tests）
 ```

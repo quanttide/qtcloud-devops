@@ -8,7 +8,7 @@
 - [x] 版本规划（plan）接口：`/repos/{repo}/scopes/{scope}/plans`、`/repos/{repo}/scopes/{scope}/versions/{version}/plan`（创建/读取/删除、条目增改删、`clean`；storage 集合 `plans`，版本须先存在于 registry）
 - [x] 代码修订（revision）接口：`/repos/{repo}/scopes/{scope}/revisions`、`/repos/{repo}/scopes/{scope}/versions/{version}/revision`（`GET / PUT / DELETE` 版本登记；storage 集合 `revisions`，版本须先存在于 registry；不登记 commit）
 - [x] 构建制品（artifact）接口：`/repos/{repo}/scopes/{scope}/artifacts`、`/repos/{repo}/scopes/{scope}/versions/{version}/artifact`（`GET / PUT / DELETE` 版本登记；storage 集合 `artifacts`，版本须先存在于 registry；只存元数据，不存二进制）
-- [x] 测试用例（test case）接口：`/repos/{repo}/scopes/{scope}/test-cases`、`/repos/{repo}/scopes/{scope}/versions/{version}/test-case`（`GET / PUT / DELETE` 版本登记；storage 集合 `test_cases`，版本须先存在于 registry；汇总只读）
+- [x] 用例（use case）接口：`/repos/{repo}/scopes/{scope}/use-cases`、`/repos/{repo}/scopes/{scope}/versions/{version}/use-case`（`GET / PUT / DELETE` 版本登记；storage 集合 `use_cases`，版本须先存在于 registry；汇总只读）
 - [ ] 新增 `GET /scopes`：scope 状态云视图，不调用 CLI，数据来自 CLI / CI / agent 上报（替代已移除的 `/scan`）
 - [ ] 新增 `GET /release-audits`：发布合规审计云视图，数据来自 CI / agent 上报
 - [ ] 新增 `POST /audits` + `GET /audits`：code/test/build 审计报告上报与聚合（provider 只存储与聚合，不重算、不调 CLI）

@@ -137,15 +137,15 @@ func TestArtifactsRouteWired(t *testing.T) {
 	}
 }
 
-func TestTestCasesRouteWired(t *testing.T) {
+func TestUseCasesRouteWired(t *testing.T) {
 	h := newTestApp(t)
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/repos/missing/scopes/cli/test-cases", nil))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/repos/missing/scopes/cli/use-cases", nil))
 	if rec.Code != http.StatusNotFound {
-		t.Fatalf("GET test-cases（仓库不存在）= %d, 期望 404", rec.Code)
+		t.Fatalf("GET use-cases（仓库不存在）= %d, 期望 404", rec.Code)
 	}
 	if !strings.Contains(rec.Body.String(), `"not_found"`) {
-		t.Errorf("应由 test case 处理器返回 JSON 错误，body = %s", rec.Body.String())
+		t.Errorf("应由 use case 处理器返回 JSON 错误，body = %s", rec.Body.String())
 	}
 }
 

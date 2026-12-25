@@ -1,4 +1,4 @@
-package testcase
+package usecase
 
 import (
 	"encoding/json"
@@ -17,39 +17,39 @@ import (
 	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
 )
 
-// Service 是测试用例登记的读写服务。
+// Service 是用例登记的读写服务。
 type Service struct {
-	testCases *repo.Collection[TestCase]
-	registry  *registry.Service
-	now       func() time.Time
+	useCases *repo.Collection[UseCase]
+	registry *registry.Service
+	now      func() time.Time
 }
 
-// NewService 构造服务，测试用例登记存于 storage 的 test_cases 集合。
+// NewService 构造服务，用例登记存于 storage 的 use_cases 集合。
 func NewService(st storage.Storage) *Service {
 	return &Service{
-		testCases: repo.NewCollection[TestCase](st, Collection),
-		registry:  registry.NewService(st),
-		now:       func() time.Time { return time.Now().UTC() },
+		useCases: repo.NewCollection[UseCase](st, Collection),
+		registry: registry.NewService(st),
+		now:      func() time.Time { return time.Now().UTC() },
 	}
 }
 
-// Register 在 mux 上挂载测试用例路由（路径直挂，不带 /api 前缀）：
+// Register 在 mux 上挂载用例路由（路径直挂，不带 /api 前缀）：
 //
-//	GET    /repos/{repo}/scopes/{scope}/test-cases                    列出 scope 下所有版本的 test case
-//	GET    /repos/{repo}/scopes/{scope}/versions/{version}/test-case 读取版本 test case
-//	PUT    /repos/{repo}/scopes/{scope}/versions/{version}/test-case 上报 / 覆盖登记（幂等 upsert）
-//	DELETE /repos/{repo}/scopes/{scope}/versions/{version}/test-case 删除版本 test case
+//	GET    /repos/{repo}/scopes/{scope}/use-cases                    列出 scope 下所有版本的 use case
+//	GET    /repos/{repo}/scopes/{scope}/versions/{version}/use-case 读取版本 use case
+//	PUT    /repos/{repo}/scopes/{scope}/versions/{version}/use-case 上报 / 覆盖登记（幂等 upsert）
+//	DELETE /repos/{repo}/scopes/{scope}/versions/{version}/use-case 删除版本 use case
 func (s *Service) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/test-cases", s.handleList)
-	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/versions/{version}/test-case", s.handleGet)
-	mux.HandleFunc("PUT /repos/{repo}/scopes/{scope}/versions/{version}/test-case", s.handlePut)
-	mux.HandleFunc("DELETE /repos/{repo}/scopes/{scope}/versions/{version}/test-case", s.handleDelete)
+	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/use-cases", s.handleList)
+	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/versions/{version}/use-case", s.handleGet)
+	mux.HandleFunc("PUT /repos/{repo}/scopes/{scope}/versions/{version}/use-case", s.handlePut)
+	mux.HandleFunc("DELETE /repos/{repo}/scopes/{scope}/versions/{version}/use-case", s.handleDelete)
 }
 
-// putRequest 是 PUT .../test-case 的请求体（整份登记）。
+// putRequest 是 PUT .../use-case 的请求体（整份登记）。
 type putRequest struct {
-	Cases      []TestCaseItem `json:"cases"`
-	ReportedBy string         `json:"reported_by"`
+	Cases      []UseCaseItem `json:"cases"`
+	ReportedBy string        `json:"reported_by"`
 }
 
 func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
@@ -57,18 +57,18 @@ func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	all, err := s.testCases.List()
+	all, err := s.useCases.List()
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	out := make([]TestCaseResponse, 0)
+	out := make([]UseCaseResponse, 0)
 	for _, tc := range all {
 		if tc.Repo == repoName && tc.Scope == scopeName {
 			out = append(out, tc.response())
 		}
 	}
-	slices.SortFunc(out, func(a, b TestCaseResponse) int { return strings.Compare(a.Version, b.Version) })
+	slices.SortFunc(out, func(a, b UseCaseResponse) int { return strings.Compare(a.Version, b.Version) })
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
@@ -77,7 +77,7 @@ func (s *Service) handleGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	tc, ok := s.requireTestCase(w, repoName, scopeName, version)
+	tc, ok := s.requireUseCase(w, repoName, scopeName, version)
 	if !ok {
 		return
 	}
@@ -101,13 +101,13 @@ func (s *Service) handlePut(w http.ResponseWriter, r *http.Request) {
 	reportedBy := strings.TrimSpace(req.ReportedBy)
 	now := s.now()
 
-	existing, err := s.findTestCase(repoName, scopeName, version)
+	existing, err := s.findUseCase(repoName, scopeName, version)
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		writeInternalError(w, err)
 		return
 	}
 	if errors.Is(err, storage.ErrNotFound) {
-		rec := TestCase{
+		rec := UseCase{
 			Repo:       repoName,
 			Scope:      scopeName,
 			Version:    version,
@@ -118,7 +118,7 @@ func (s *Service) handlePut(w http.ResponseWriter, r *http.Request) {
 			CreatedAt:  now,
 			UpdatedAt:  now,
 		}
-		created, err := s.testCases.Create(&rec)
+		created, err := s.useCases.Create(&rec)
 		if err != nil {
 			writeInternalError(w, err)
 			return
@@ -132,9 +132,9 @@ func (s *Service) handlePut(w http.ResponseWriter, r *http.Request) {
 	existing.ReportedBy = reportedBy
 	existing.ReportedAt = now
 	existing.UpdatedAt = now
-	updated, err := s.testCases.Update(existing.ID, existing)
+	updated, err := s.useCases.Update(existing.ID, existing)
 	if err != nil {
-		writeStorageError(w, err, "test case 不存在")
+		writeStorageError(w, err, "use case 不存在")
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, updated.response())
@@ -145,12 +145,12 @@ func (s *Service) handleDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	tc, ok := s.requireTestCase(w, repoName, scopeName, version)
+	tc, ok := s.requireUseCase(w, repoName, scopeName, version)
 	if !ok {
 		return
 	}
-	if err := s.testCases.Delete(tc.ID); err != nil {
-		writeStorageError(w, err, "test case 不存在")
+	if err := s.useCases.Delete(tc.ID); err != nil {
+		writeStorageError(w, err, "use case 不存在")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -185,9 +185,9 @@ func (s *Service) resolveVersion(w http.ResponseWriter, r *http.Request) (repoNa
 	return repoName, scopeName, version, true
 }
 
-// findTestCase 按 (repo, scope, version) 查找测试用例登记；不存在返回 storage.ErrNotFound。
-func (s *Service) findTestCase(repoName, scopeName, version string) (*TestCase, error) {
-	all, err := s.testCases.List()
+// findUseCase 按 (repo, scope, version) 查找用例登记；不存在返回 storage.ErrNotFound。
+func (s *Service) findUseCase(repoName, scopeName, version string) (*UseCase, error) {
+	all, err := s.useCases.List()
 	if err != nil {
 		return nil, err
 	}
@@ -199,13 +199,13 @@ func (s *Service) findTestCase(repoName, scopeName, version string) (*TestCase, 
 	return nil, storage.ErrNotFound
 }
 
-// requireTestCase 读取路径对应版本的 test case；不存在时已写 404。
-func (s *Service) requireTestCase(w http.ResponseWriter, repoName, scopeName, version string) (*TestCase, bool) {
-	tc, err := s.findTestCase(repoName, scopeName, version)
+// requireUseCase 读取路径对应版本的 use case；不存在时已写 404。
+func (s *Service) requireUseCase(w http.ResponseWriter, repoName, scopeName, version string) (*UseCase, bool) {
+	tc, err := s.findUseCase(repoName, scopeName, version)
 	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "not_found",
-				fmt.Sprintf("版本 %s 的 test case 不存在", version))
+				fmt.Sprintf("版本 %s 的 use case 不存在", version))
 			return nil, false
 		}
 		writeInternalError(w, err)
@@ -215,8 +215,8 @@ func (s *Service) requireTestCase(w http.ResponseWriter, repoName, scopeName, ve
 }
 
 // normalizeCases 校验并规范化用例条目：key / title 去空白后非空，key 不重复，status 合法。
-func normalizeCases(cases []TestCaseItem) ([]TestCaseItem, error) {
-	out := make([]TestCaseItem, 0, len(cases))
+func normalizeCases(cases []UseCaseItem) ([]UseCaseItem, error) {
+	out := make([]UseCaseItem, 0, len(cases))
 	seen := make(map[string]struct{}, len(cases))
 	for i, c := range cases {
 		key := strings.TrimSpace(c.Key)
@@ -238,7 +238,7 @@ func normalizeCases(cases []TestCaseItem) ([]TestCaseItem, error) {
 		if !ValidStatus(status) {
 			return nil, fmt.Errorf("第 %d 个用例: status 非法: %s", i+1, c.Status)
 		}
-		out = append(out, TestCaseItem{
+		out = append(out, UseCaseItem{
 			Key:      key,
 			Title:    title,
 			Status:   status,
