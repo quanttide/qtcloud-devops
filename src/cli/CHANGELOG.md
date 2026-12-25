@@ -96,8 +96,6 @@
 
 - src/cli/ROADMAP.md 中过细的函数级条目，移至 TODO.md
 
-# CHANGELOG
-
 ## [0.10.2] - 2026-07-15
 
 ### Added
@@ -122,23 +120,29 @@
 
 - 删除已完成的 TODO.md 和过时的 ROADMAP.md
 - 删除旧模块 release/util 和 release/detect 文件
+
 ## [0.10.1] - 2026-07-15
 
 ### Added
+
 - 新增 ReleaseStatus 结构体
 - 新增 provider 样本（Go），参考 qtadmin 结构
 
 ### Changed
+
 - 重构 release 模块：提升测试覆盖率至 99%，清理模块结构
 - 以 Display trait 替代游离的 status_label 函数
 - 规范化 prerelease 条目格式为 ### Added/Changed/Fixed
 - 更新 quanttide-devops 依赖至 0.3.3
 
 ### Fixed
+
 - 修复 collect_git_log 正确处理库级别的 NoNewCommits 错误
 
 ### Removed
+
 - 移除 v0.8.3 过时的 CHANGELOG 条目
+
 ## [0.10.0] - 2026-07-07
 
 ### Added
@@ -190,34 +194,42 @@
 - `test run` / `test clean`（本地测试清理由 cargo 管理）
 - `code sync` / `git editor` 命令
 - 未用依赖：`regex`、`uuid`
+
 ## [0.10.0-rc.2] - 2026-07-07
 
 ### Fixed
+
 - 修复 release publish 中 stage promotion 时 CHANGELOG 生成的问题
 
 ### Added
+
 - 在 TODO 中添加关于 release publish CHANGELOG 改进的条目
 
 ## [0.10.0-rc.1] - 2026-07-07
 
 ### Changed
+
 - 阶段晋级：beta → rc，代码质量评审通过（🔴 MUST 清零），覆盖率 ≥ 80%
 
 ## [0.10.0-beta.8] - 2026-07-07
 
 ### Added
+
 - 为计划审计、构建审计、计划状态等模块添加 CLI 集成测试和覆盖率测试
 
 ### Changed
+
 - 对计划编辑功能进行批量清理与重构优化
 
 ## [0.10.0-beta.7] - 2026-07-07
 
 ### Fixed
+
 - 修复计划审计工具中发现的问题
 - 修正 ROADMAP 中 plan edit 与 plan doctor 的错误命名
 
 ### Changed
+
 - 根据代码审查与手动审计结果更新 ROADMAP 和 TODO 文档
 - 优化 v0.10.0 计划项，完善 TODO.md 内容
 - 将 plan upgrade 内容合并至 v0.10.0 的 ROADMAP 与 TODO 中
@@ -225,45 +237,55 @@
 ## [0.10.0-beta.6] - 2026-07-07
 
 ### Added
+
 - 新增对 GitHub 认证状态的检查，用于聚合状态判断
 
 ### Changed
+
 - 将 `plan edit` 命令重命名为 `plan doctor`，并扩展其处理范围至 ROADMAP 和 TODO 文件
 - 移除了代码中不必要的 `unwrap`/`expect` 密度检查
 
 ### Fixed
+
 - 使用离线模式处理聚合状态，修复相关逻辑问题
 
 ## [0.10.0-beta.5] - 2026-07-06
 
 ### Fixed
+
 - 使用 Git CLI 进行网络操作，修复发布流程中的相关问题
 
 ## [0.10.0-beta.4] - 2026-07-06
 
 ### Added
+
 - 审计功能新增导入计数和热点检查
 
 ### Changed
+
 - 在 AGENTS.md 和 audit.md 中记录 DevOps 与代码的边界
 
 ### Fixed
+
 - 跳过生成的代码生成文件，避免审计误报
 - 移除不可操作的代码热点指标
 
 ## [0.10.0-beta.3] - 2026-07-06
 
 ### Changed
+
 - 整合 Git 模块与 release/util 相关工具，并扩展代码审计功能
 
 ## [0.10.0-beta.2] - 2026-07-06
 
 ### Fixed
+
 - LLM 调用前检查 `llm_base_url` 和 `llm_model`，避免 API key 有值时默认 base URL 阻塞（涉及 plan edit、release changelog、release detect）
 
 ## [0.10.0-beta.1] - 2026-07-06
 
 ### Breaking
+
 - `doctor` → `source`（`doctor status` 改为 `source status`，无向后兼容）
 - `plan doctor` → `plan edit`
 - `test review` → `test audit`
@@ -271,6 +293,7 @@
 - `test run` / `test clean` 移除
 
 ### Added
+
 - 新增 `audit` 命令（顶层聚合 build/test/release 审计）
 - 新增 `build audit` / `build clean` — 构建配置审计、产物清理
 - 新增 `test audit` — 测试覆盖率与错误变体覆盖审计
@@ -281,6 +304,7 @@
 - 新增 `docs/architecture.md` — status/audit/action 三层架构文档
 
 ### Changed
+
 - 升级 quanttide-devops 0.2.3 → 0.3.0（`latest_tag` 返回原始 tag + `latest_version` 标准化版本）
 - `release publish` 内部预检使用 `release audit` 模块
 - `parse_roadmap` 改用 toolkit 的 `RoadmapVersion`/`RoadmapChecklistItem` 数据模型
@@ -288,45 +312,55 @@
 - 代码总量减少 854 行
 
 ### Removed
+
 - `code sync` / `git editor` — 组件同步功能移除
 - `test run` / `test clean` — 测试执行功能移除
 - 删除 `publish.rs` 中的死代码（重复的 `audit` 函数和 `AuditItem`）
 
 ### Fixed
+
 - Issue #14：`release publish --force` 推送标签失败
 
 ## [0.10.0-alpha.2] - 2026-07-06
 
 ## [0.10.0-alpha.1] - 2026-07-06
 
-- Added
-  - 新增 contract 模块，实现四维契约模型，支持自动推断 scope、版本检测和状态命令
-  - 新增 plan 命令（status/clean/doctor），支持 ROADMAP 状态诊断、自动清理和工具链检查
-  - 新增 release status / build status / test status 命令，支持多语言版本检测、覆盖率展示和 CI 状态
-  - 新增 code sync 支持 rebase 双向同步，以及 test run 的 Docker 容器执行
-  - 新增 release publish 的 --force 自动清理、--dry-run 和自动版本检测功能
-- Changed
-  - 重构底层 Git 操作，使用 gix 和 git2 替代大量 CLI git 调用，提升性能和可测试性
-  - 重构命令结构，将 release、code、plan 等拆分为独立子命令模块，消除冗余代码
-  - 升级依赖 quanttide-devops 至 0.2.1，委托部分逻辑至 toolkit，清理手写实现
-  - 重构测试基础设施，提取共享测试工具，消除重复的 git_init/git_commit 样板代码
-  - 改进输出格式，println 改为 writeln 提升可测试性，优化模块文档和注释
-- Fixed
-  - 修复多语言项目识别（pyproject.toml + Cargo.toml 共存）和配置文件版本检测逻辑
-  - 修复 plan clean 自动提交、doctor 非标准格式诊断、gix::Tree 多级路径查找等行为
-  - 修复 publish/release 相关幂等性问题（push_tag、create_release、create_tag 跳过重复）
-  - 修复 ensure_changelog 写入后自动提交、相对路径和版本格式匹配问题
-  - 修复并行测试竞争、缺失导入（如 RepoState）、ROADMAP 文件污染等编译和运行时错误
-- Removed
-  - 删除旧的 detect_all_languages、auto_detect_contract 等手写代码，改用 scope.language 和 toolkit
-  - 删除 test_support.rs 和部分测试辅助函数，改用 git2 模拟替代 CLI git
-  - 删除冗余文档（default.md、contract.yaml 等）和过期配置（如旧版 contract.yaml 格式）
-  - 删除 cancel 命令（v0.4.0 起移除）和 prerelease tag 检查相关代码
-  - 删除死代码、不再需要的依赖（如 git2 在某次重构中被完全替换）和自动生成的 API 引用
+### Added
+
+- 新增 contract 模块，实现四维契约模型，支持自动推断 scope、版本检测和状态命令
+- 新增 plan 命令（status/clean/doctor），支持 ROADMAP 状态诊断、自动清理和工具链检查
+- 新增 release status / build status / test status 命令，支持多语言版本检测、覆盖率展示和 CI 状态
+- 新增 code sync 支持 rebase 双向同步，以及 test run 的 Docker 容器执行
+- 新增 release publish 的 --force 自动清理、--dry-run 和自动版本检测功能
+
+### Changed
+
+- 重构底层 Git 操作，使用 gix 和 git2 替代大量 CLI git 调用，提升性能和可测试性
+- 重构命令结构，将 release、code、plan 等拆分为独立子命令模块，消除冗余代码
+- 升级依赖 quanttide-devops 至 0.2.1，委托部分逻辑至 toolkit，清理手写实现
+- 重构测试基础设施，提取共享测试工具，消除重复的 git_init/git_commit 样板代码
+- 改进输出格式，println 改为 writeln 提升可测试性，优化模块文档和注释
+
+### Fixed
+
+- 修复多语言项目识别（pyproject.toml + Cargo.toml 共存）和配置文件版本检测逻辑
+- 修复 plan clean 自动提交、doctor 非标准格式诊断、gix::Tree 多级路径查找等行为
+- 修复 publish/release 相关幂等性问题（push_tag、create_release、create_tag 跳过重复）
+- 修复 ensure_changelog 写入后自动提交、相对路径和版本格式匹配问题
+- 修复并行测试竞争、缺失导入（如 RepoState）、ROADMAP 文件污染等编译和运行时错误
+
+### Removed
+
+- 删除旧的 detect_all_languages、auto_detect_contract 等手写代码，改用 scope.language 和 toolkit
+- 删除 test_support.rs 和部分测试辅助函数，改用 git2 模拟替代 CLI git
+- 删除冗余文档（default.md、contract.yaml 等）和过期配置（如旧版 contract.yaml 格式）
+- 删除 cancel 命令（v0.4.0 起移除）和 prerelease tag 检查相关代码
+- 删除死代码、不再需要的依赖（如 git2 在某次重构中被完全替换）和自动生成的 API 引用
 
 ## [0.9.3] - 2026-07-05
 
 ### Added
+
 - 新增 `doctor` 命令，支持系统依赖检查、多语言开发工具检测（Python/Go/Flutter/Node/uv/dart/npx）及按项目语言过滤。
 - 新增 `status` 命令，聚合所有二级状态（contract status、release status、code status 等），按生命周期排序输出。
 - 新增 `contract` 模块，实现四维契约模型，支持自动推断 scope 及无文件时自动检测。
@@ -334,6 +368,7 @@
 - 新增 `plan` 命令（status/clean/doctor）及 `contract status` 子命令。
 
 ### Changed
+
 - 全面使用 `gix` 和 `git2` 库替代 CLI git 命令，提升性能和可靠性（包括 dirty/fetch/tag 操作等）。
 - 重构 `push` 操作保持 CLI（因 git2 不支持非 bare 仓库），`tag` 操作改用 git2，并重构 `test run` 容器逻辑剥离到独立脚本。
 - 重构 `doctor` 命令按工具链分组显示，提取共享测试工具消除重复，并采用 `writeln!` 提升可测试性。
@@ -341,6 +376,7 @@
 - 版本检测和发布流程改进：`publish` 支持自动检测 prerelease、`--dry-run` 和 `--force` 自动清理已存在 tag/Release。
 
 ### Fixed
+
 - 修复多语言项目识别（pyproject.toml + Cargo.toml 共存）和自动检测阈值引用问题。
 - 修复 `ensure_changelog` 写入后自动提交、`git add` 使用相对路径以及 `extract_notes` 跳过格式问题。
 - 修复 `push_tag` 和 `create_release` 的幂等性（远端已存在时跳过）。
@@ -348,6 +384,7 @@
 - 修复 `gix::Tree::find_entry` 仅查单层 name 的问题，改用 `lookup_entry` 支持多级路径；修复 `dirty/fetch` 的 CLI 替代问题。
 
 ### Removed
+
 - 移除 `test_support.rs`，用 git2 替代测试中的 CLI git 调用。
 - 移除冗余 ARG 代理参数和 `--build-arg` 传递。
 - 删除 `contract.yaml` 旧格式及 `default.md` 文档，清理旧格式解析代码。
@@ -355,7 +392,8 @@
 
 ## [0.9.3-alpha.4] - 2026-07-05
 
-**Changed**
+### Changed
+
 - 全面重构 git 模块：`CommitHash` → `gix::ObjectId`，gix 替代 CLI 读操作，
   git2 替代 CLI 写操作
 - 测试 `git_init`/`git_commit` 从 CLI 换成 git2，消除 7 份重复
@@ -364,74 +402,86 @@
 - `today()` 从 `date` CLI → `jiff`
 - `get_remote_repo` / `create_tag` / `delete_tag` 从 CLI → gix/git2
 
-**Removed**
+### Removed
+
 - `git_output` 通用 CLI 封装函数删除（零调用）
 - `test_support.rs` 删除（7 份 git2 内联替代共享模块）
 
 ## [0.9.3-alpha.3] - 2026-07-05
 
-**Fixed**
+### Fixed
+
 - `DetectResult` 移除未使用的 `scope` 和 `project_type` 字段，消除 dead_code warning
 - `with_mock_env` 加全局锁串行化，消除 mock 测试 flaky 失败
 
 ## [0.9.3-alpha.2] - 2026-07-05
 
-**Added**
+### Added
+
 - release publish 命令 `-v` 参数变为可选，省略时自动检测版本；新增 `--dry-run` 选项用于预演发布流程。
 
-**Changed**
+### Changed
+
 - 更新 ROADMAP 及相关文档，说明自动版本检测和 `--dry-run` 的使用方式。
 
 ## [0.9.3-alpha.1] - 2026-07-05
 
-- **Changed**
-  - 修复 test run OOM: repo_path 限制到 crate 根，test/coverage 分离
-  - 修复 test status 误触发编译：改为读缓存
-  - 提升测试覆盖率至 86.7%（test.rs +85%、detect.rs +80%）
-  - 新增 test clean 子命令
-  - 新增性能/边界测试 45 个
+### Changed
+
+- 修复 test run OOM: repo_path 限制到 crate 根，test/coverage 分离
+- 修复 test status 误触发编译：改为读缓存
+- 提升测试覆盖率至 86.7%（test.rs +85%、detect.rs +80%）
+- 新增 test clean 子命令
+- 新增性能/边界测试 45 个
 
 ## [0.9.2] - 2026-07-04
 
-- **Added**  
-  - 新增 `doctor` 命令，支持系统依赖检查和开发工具（Python/Go/Flutter/Node/dart/npx）检测，并按工具链分组显示。  
-  - 新增 `plan` 命令，包含 status、clean、doctor 子命令，采用 LLM 优先架构并输出状态诊断。  
-  - 新增 `contract` 模块，实现四维契约模型（语言汇总、自动推断 scope、platform 字段对齐），包括 contract status 命令。  
-  - 新增 `test run` 命令，支持多语言覆盖率测试（Rust/Python/Go/Dart/TS），自动按语言分发报告。  
-  - 新增 `release publish --force` 选项，自动清理已存在的 tag/Release 后重新发布；新增聚合状态命令 `status`。
+### Added
 
-- **Changed**  
-  - 重构 publish API，简化参数（移除 `pre_release`），支持自动检测 prerelease 版本并合并 `stage` 命令。  
-  - 重构代码模块为三子领域（code ↔ git ↔ release），拆分同步逻辑，提升可测试性和可维护性。  
-  - 重构 doctor 输出，按工具链分组显示，并将 `println` 替换为 `writeln` 以支持测试。  
-  - 重构 contract 模块，清理重复代码并委托 toolkit 库，`contract.yaml` 配置文件移至 `.quanttide/devops/`。  
-  - 将 Python 包结构调整为 `packages/python/`，分离 Rust/Python 构建配置。
+- 新增 `doctor` 命令，支持系统依赖检查和开发工具（Python/Go/Flutter/Node/dart/npx）检测，并按工具链分组显示。
+- 新增 `plan` 命令，包含 status、clean、doctor 子命令，采用 LLM 优先架构并输出状态诊断。
+- 新增 `contract` 模块，实现四维契约模型（语言汇总、自动推断 scope、platform 字段对齐），包括 contract status 命令。
+- 新增 `test run` 命令，支持多语言覆盖率测试（Rust/Python/Go/Dart/TS），自动按语言分发报告。
+- 新增 `release publish --force` 选项，自动清理已存在的 tag/Release 后重新发布；新增聚合状态命令 `status`。
 
-- **Fixed**  
-  - 修复多语言项目识别问题，支持 `pyproject.toml` 与 `Cargo.toml` 共存时的自动检测。  
-  - 修复 `plan clean` 命令不能自动提交的问题，以及 `plan status` 诊断输出的非标准格式提示。  
-  - 修复发布相关命令的幂等性问题（`create_tag`/`create_release` 跳过已存在的 tag/release）。  
-  - 修复覆盖率报告按语言分发不准确的问题，以及无覆盖率报告时提示生成命令。  
-  - 修复 `gh-auth` 命令作为 `gh` 子条目并显示完整账户信息，增加登录状态检查。
+### Changed
 
-- **Removed**  
-  - 移除旧格式解析代码（OldContractYaml），全面采用四维架构新格式。  
-  - 移除 `contract.yaml` 配置文件（已被自动检测机制完全覆盖）。  
-  - 移除 `cancel` 命令及相关功能（已被 `publish --pre-release` 替代）。  
-  - 移除 `build-prerelease` CI 工作流（整合到发布流程中）。  
-  - 移除废弃的测试辅助模块和不再需要的文档文件（STATUS.md、TODO.md 等）。
+- 重构 publish API，简化参数（移除 `pre_release`），支持自动检测 prerelease 版本并合并 `stage` 命令。
+- 重构代码模块为三子领域（code ↔ git ↔ release），拆分同步逻辑，提升可测试性和可维护性。
+- 重构 doctor 输出，按工具链分组显示，并将 `println` 替换为 `writeln` 以支持测试。
+- 重构 contract 模块，清理重复代码并委托 toolkit 库，`contract.yaml` 配置文件移至 `.quanttide/devops/`。
+- 将 Python 包结构调整为 `packages/python/`，分离 Rust/Python 构建配置。
+
+### Fixed
+
+- 修复多语言项目识别问题，支持 `pyproject.toml` 与 `Cargo.toml` 共存时的自动检测。
+- 修复 `plan clean` 命令不能自动提交的问题，以及 `plan status` 诊断输出的非标准格式提示。
+- 修复发布相关命令的幂等性问题（`create_tag`/`create_release` 跳过已存在的 tag/release）。
+- 修复覆盖率报告按语言分发不准确的问题，以及无覆盖率报告时提示生成命令。
+- 修复 `gh-auth` 命令作为 `gh` 子条目并显示完整账户信息，增加登录状态检查。
+
+### Removed
+
+- 移除旧格式解析代码（OldContractYaml），全面采用四维架构新格式。
+- 移除 `contract.yaml` 配置文件（已被自动检测机制完全覆盖）。
+- 移除 `cancel` 命令及相关功能（已被 `publish --pre-release` 替代）。
+- 移除 `build-prerelease` CI 工作流（整合到发布流程中）。
+- 移除废弃的测试辅助模块和不再需要的文档文件（STATUS.md、TODO.md 等）。
 
 ## [0.9.1] - 2026-07-04
 
 ### Added
+
 - release status 命令支持子模组计数
 
 ### Fixed
+
 - release publish 命令自动同步 Cargo.lock
 
 ## [0.9.0] - 2026-07-04
 
 ### Added
+
 - 新增 contract 模块，支持四维契约模型和自动推断 scope
 - 新增 doctor 命令，检查系统依赖和开发工具（Python/Go/Flutter/Node），按项目语言过滤
 - 新增 status 命令，聚合所有二级状态（code/release/contract）
@@ -439,6 +489,7 @@
 - 新增 release status 命令，支持多语言版本检测和 GitHub Release 检测
 
 ### Changed
+
 - 重构 doctor 命令，按工具链分组显示，新增 uv/dart/npx 检测
 - 重构 code 模块，拆分为 code↔git↔release 三子领域，API 重设计
 - 重构 publish 命令，合并 stage 到 --pre-release，支持自动检测 prerelease
@@ -446,6 +497,7 @@
 - 优化 plan 命令，提取 print_progress 并采用 LLM-first 架构
 
 ### Fixed
+
 - 修复 plan clean 自动提交问题
 - 修复 auto_detect 阈值引用默认值而非硬编码
 - 修复多语言项目识别（pyproject.toml + Cargo.toml 共存）
@@ -453,6 +505,7 @@
 - 修复 ensure_changelog git add 使用相对路径，以及多路径问题
 
 ### Removed
+
 - 移除 cancel 命令
 - 移除旧 contract 格式解析代码（OldContractYaml）
 - 移除 test_support 模块和死代码，收紧可见性
@@ -462,21 +515,25 @@
 ## [0.8.4] - 2026-07-04
 
 ### Fixed
+
 - publish 全流程幂等（push_tag 远端已存在时跳过）
 
 ## [0.8.3] - 2026-07-04
 
 ### Added
+
 - contract 自动推断（无 contract.yaml 时扫描 src/* packages/* apps/* 自动生成 scope）
 - monorepo 默认布局规范
 - 文档：contract/ 模块文档（auto-detect、config、model、monorepo、scope、version）
 - 教程：monorepo 入门
 
 ### Changed
+
 - println → writeln(writer) 重构，提升可测试性
 - repo_path() 自动查找 git 根目录，支持 monorepo 子目录运行
 
 ### Fixed
+
 - release publish scope 子目录被当作独立 git 仓库的问题
 - release publish 版本号更新时序（先更新、再检查）
 - plan doctor/status/clean 多格式检测和级联清理
@@ -485,6 +542,7 @@
 - eprintln 暴露原始 OS 错误
 
 ### Removed
+
 - 仓库中的 contract.yaml（auto-detect 已覆盖）
 
 ## [0.8.2] - 2026-07-03
@@ -670,6 +728,7 @@
 - 依赖更新（`quanttide-agent`）
 
 ### Fixed
+
 - 修复 `release status` 命令的多项问题：按 scope 分组展示 tag 与未发布提交、子目录检查回退、配置文件检测优化、以 tag 为事实源等。
 - 修复 `extract_notes` 对版本标题行的处理逻辑（跳过 `## [` 而非 break），并支持 `v` 前缀格式。
 - 修复 `ensure_changelog` 跳过检查时同时兼容 `[0.1.0]` 和 `[v0.1.0]` 两种格式。
@@ -693,11 +752,13 @@
 ## [0.6.0-rc.3] - 2026-06-26
 
 ### Changed
+
 - Bumped version to v0.6.0-rc.3.
 
 ## [0.6.0-rc.2] - 2026-06-26
 
 ### Fixed
+
 - CHANGELOG 自动生成：版本号 normalize 后写入，与 precheck 搜索格式一致
 
 ## [0.6.0-rc.1] - 2026-06-26
@@ -935,8 +996,6 @@
 - Windows 构建：添加 `build.rs` 链接 `advapi32`
 - macOS 构建：`pyo3` optional 修复
 - CI 版本校验：tag 版本正确比对 Cargo.toml + pyproject.toml
-
----
 
 ## [0.3.0-rc.8] - 2026-05-24
 
