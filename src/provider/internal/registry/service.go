@@ -283,6 +283,21 @@ func (s *Service) handleGetVersion(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, ver)
 }
 
+// FindRepo 按名称查找仓库；不存在时返回 storage.ErrNotFound。
+func (s *Service) FindRepo(name string) (*Repo, error) {
+	return s.findRepo(name)
+}
+
+// FindScope 按仓库名与 scope 名查找 scope；不存在时返回 storage.ErrNotFound。
+func (s *Service) FindScope(repoName, name string) (*Scope, error) {
+	return s.findScope(repoName, name)
+}
+
+// FindVersion 按 repo / scope / 版本号查找版本；不存在时返回 storage.ErrNotFound。
+func (s *Service) FindVersion(repoName, scopeName, version string) (*Version, error) {
+	return s.findVersion(repoName, scopeName, version)
+}
+
 // resolveScope 解析路径上的 repo / scope（不存在时已写错误响应）。
 func (s *Service) resolveScope(w http.ResponseWriter, r *http.Request) (*Repo, *Scope, bool) {
 	repoRec, err := s.findRepo(r.PathValue("repo"))

@@ -1,0 +1,429 @@
+package plan
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/httpx"
+	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/repo"
+	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/storage"
+
+	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
+)
+
+// Service 是版本规划的读写服务。
+type Service struct {
+	plans    *repo.Collection[Plan]
+	registry *registry.Service
+	now      func() time.Time
+}
+
+// NewService 构造服务，规划存于 storage 的 plans 集合。
+func NewService(st storage.Storage) *Service {
+	return &Service{
+		plans:    repo.NewCollection[Plan](st, Collection),
+		registry: registry.NewService(st),
+		now:      func() time.Time { return time.Now().UTC() },
+	}
+}
+
+// Register 在 mux 上挂载版本规划路由（路径直挂，不带 /api 前缀）：
+//
+//	GET    /repos/{repo}/scopes/{scope}/plans                                   列出 scope 下所有版本的 plan
+//	GET    /repos/{repo}/scopes/{scope}/versions/{version}/plan                 读取版本 plan
+//	POST   /repos/{repo}/scopes/{scope}/versions/{version}/plan                  创建版本 plan
+//	DELETE /repos/{repo}/scopes/{scope}/versions/{version}/plan                 删除版本 plan
+//	POST   /repos/{repo}/scopes/{scope}/versions/{version}/plan/items           新增条目
+//	PATCH  /repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id} 修改条目
+//	DELETE /repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id} 删除条目
+//	POST   /repos/{repo}/scopes/{scope}/versions/{version}/plan/clean           清理已完成条目
+func (s *Service) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/plans", s.handleListPlans)
+	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/versions/{version}/plan", s.handleGetPlan)
+	mux.HandleFunc("POST /repos/{repo}/scopes/{scope}/versions/{version}/plan", s.handleCreatePlan)
+	mux.HandleFunc("DELETE /repos/{repo}/scopes/{scope}/versions/{version}/plan", s.handleDeletePlan)
+	mux.HandleFunc("POST /repos/{repo}/scopes/{scope}/versions/{version}/plan/items", s.handleCreateItem)
+	mux.HandleFunc("PATCH /repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}", s.handlePatchItem)
+	mux.HandleFunc("DELETE /repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}", s.handleDeleteItem)
+	mux.HandleFunc("POST /repos/{repo}/scopes/{scope}/versions/{version}/plan/clean", s.handleClean)
+}
+
+// createPlanRequest 是 POST .../plan 的请求体。
+type createPlanRequest struct {
+	Items []itemInput `json:"items"`
+}
+
+// itemInput 是 POST .../plan/items 与 POST .../plan 内条目的请求体（title/category/done）。
+type itemInput struct {
+	Title    string `json:"title"`
+	Category string `json:"category"`
+	Done     bool   `json:"done"`
+}
+
+// patchItemRequest 是 PATCH .../plan/items/{item_id} 的请求体；字段按需提供。
+type patchItemRequest struct {
+	Title    *string `json:"title"`
+	Category *string `json:"category"`
+	Done     *bool   `json:"done"`
+}
+
+func (s *Service) handleListPlans(w http.ResponseWriter, r *http.Request) {
+	repoName, scopeName, ok := s.resolveScope(w, r)
+	if !ok {
+		return
+	}
+	all, err := s.plans.List()
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	out := make([]PlanResponse, 0)
+	for _, p := range all {
+		if p.Repo == repoName && p.Scope == scopeName {
+			out = append(out, p.response())
+		}
+	}
+	slices.SortFunc(out, func(a, b PlanResponse) int { return strings.Compare(a.Version, b.Version) })
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (s *Service) handleGetPlan(w http.ResponseWriter, r *http.Request) {
+	repoName, scopeName, version, ok := s.resolveVersion(w, r)
+	if !ok {
+		return
+	}
+	p, ok := s.requirePlan(w, repoName, scopeName, version)
+	if !ok {
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, p.response())
+}
+
+func (s *Service) handleCreatePlan(w http.ResponseWriter, r *http.Request) {
+	repoName, scopeName, version, ok := s.resolveVersion(w, r)
+	if !ok {
+		return
+	}
+	var req createPlanRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	now := s.now()
+	items := make([]PlanItem, 0, len(req.Items))
+	for i, in := range req.Items {
+		title, category, err := normalizeItem(in.Title, in.Category)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_request",
+				fmt.Sprintf("第 %d 个条目: %v", i+1, err))
+			return
+		}
+		items = append(items, PlanItem{
+			ID:        storage.NewID(),
+			Title:     title,
+			Category:  category,
+			Done:      in.Done,
+			CreatedAt: now,
+			UpdatedAt: now,
+		})
+	}
+	existing, err := s.findPlan(repoName, scopeName, version)
+	if err == nil {
+		writeError(w, http.StatusConflict, "conflict",
+			fmt.Sprintf("版本 %s 的 plan 已存在（id: %s）", version, existing.ID))
+		return
+	}
+	if !errors.Is(err, storage.ErrNotFound) {
+		writeInternalError(w, err)
+		return
+	}
+	rec := Plan{
+		Repo:       repoName,
+		Scope:      scopeName,
+		Version:    version,
+		Prerelease: registry.IsPrerelease(version),
+		Items:      items,
+		CreatedAt:  now,
+		UpdatedAt:  now,
+	}
+	created, err := s.plans.Create(&rec)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, created.response())
+}
+
+func (s *Service) handleDeletePlan(w http.ResponseWriter, r *http.Request) {
+	repoName, scopeName, version, ok := s.resolveVersion(w, r)
+	if !ok {
+		return
+	}
+	p, ok := s.requirePlan(w, repoName, scopeName, version)
+	if !ok {
+		return
+	}
+	if err := s.plans.Delete(p.ID); err != nil {
+		writeStorageError(w, err, "plan 不存在")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Service) handleCreateItem(w http.ResponseWriter, r *http.Request) {
+	repoName, scopeName, version, ok := s.resolveVersion(w, r)
+	if !ok {
+		return
+	}
+	p, ok := s.requirePlan(w, repoName, scopeName, version)
+	if !ok {
+		return
+	}
+	var req itemInput
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	title, category, err := normalizeItem(req.Title, req.Category)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	now := s.now()
+	item := PlanItem{
+		ID:        storage.NewID(),
+		Title:     title,
+		Category:  category,
+		Done:      req.Done,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	p.Items = append(p.Items, item)
+	p.UpdatedAt = now
+	updated, err := s.plans.Update(p.ID, p)
+	if err != nil {
+		writeStorageError(w, err, "plan 不存在")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, updated.response())
+}
+
+func (s *Service) handlePatchItem(w http.ResponseWriter, r *http.Request) {
+	repoName, scopeName, version, ok := s.resolveVersion(w, r)
+	if !ok {
+		return
+	}
+	p, ok := s.requirePlan(w, repoName, scopeName, version)
+	if !ok {
+		return
+	}
+	var req patchItemRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	itemID := r.PathValue("item_id")
+	idx := slices.IndexFunc(p.Items, func(it PlanItem) bool { return it.ID == itemID })
+	if idx < 0 {
+		writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("条目 %s 不存在", itemID))
+		return
+	}
+	item := p.Items[idx]
+	changed := false
+	if req.Title != nil {
+		title := strings.TrimSpace(*req.Title)
+		if title == "" {
+			writeError(w, http.StatusBadRequest, "invalid_request", "title 不能为空")
+			return
+		}
+		item.Title = title
+		changed = true
+	}
+	if req.Category != nil {
+		category := strings.TrimSpace(*req.Category)
+		if category != "" && !ValidCategory(category) {
+			writeError(w, http.StatusBadRequest, "invalid_request",
+				fmt.Sprintf("category 非法: %s", category))
+			return
+		}
+		item.Category = category
+		changed = true
+	}
+	if req.Done != nil {
+		item.Done = *req.Done
+		changed = true
+	}
+	if !changed {
+		httpx.WriteJSON(w, http.StatusOK, p.response())
+		return
+	}
+	now := s.now()
+	item.UpdatedAt = now
+	p.Items[idx] = item
+	p.UpdatedAt = now
+	updated, err := s.plans.Update(p.ID, p)
+	if err != nil {
+		writeStorageError(w, err, "plan 不存在")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, updated.response())
+}
+
+func (s *Service) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
+	repoName, scopeName, version, ok := s.resolveVersion(w, r)
+	if !ok {
+		return
+	}
+	p, ok := s.requirePlan(w, repoName, scopeName, version)
+	if !ok {
+		return
+	}
+	itemID := r.PathValue("item_id")
+	idx := slices.IndexFunc(p.Items, func(it PlanItem) bool { return it.ID == itemID })
+	if idx < 0 {
+		writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("条目 %s 不存在", itemID))
+		return
+	}
+	p.Items = slices.Delete(p.Items, idx, idx+1)
+	if p.Items == nil {
+		p.Items = []PlanItem{}
+	}
+	p.UpdatedAt = s.now()
+	updated, err := s.plans.Update(p.ID, p)
+	if err != nil {
+		writeStorageError(w, err, "plan 不存在")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, updated.response())
+}
+
+func (s *Service) handleClean(w http.ResponseWriter, r *http.Request) {
+	repoName, scopeName, version, ok := s.resolveVersion(w, r)
+	if !ok {
+		return
+	}
+	p, ok := s.requirePlan(w, repoName, scopeName, version)
+	if !ok {
+		return
+	}
+	kept := make([]PlanItem, 0, len(p.Items))
+	for _, it := range p.Items {
+		if !it.Done {
+			kept = append(kept, it)
+		}
+	}
+	// 没有已完成条目时原样返回（不刷新 updated_at）。
+	if len(kept) == len(p.Items) {
+		httpx.WriteJSON(w, http.StatusOK, p.response())
+		return
+	}
+	p.Items = kept
+	p.UpdatedAt = s.now()
+	updated, err := s.plans.Update(p.ID, p)
+	if err != nil {
+		writeStorageError(w, err, "plan 不存在")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, updated.response())
+}
+
+// resolveScope 解析路径上的 repo / scope（不存在时已写错误响应）。
+func (s *Service) resolveScope(w http.ResponseWriter, r *http.Request) (repoName, scopeName string, ok bool) {
+	repoName = r.PathValue("repo")
+	scopeName = r.PathValue("scope")
+	if _, err := s.registry.FindRepo(repoName); err != nil {
+		writeStorageError(w, err, "仓库不存在")
+		return "", "", false
+	}
+	if _, err := s.registry.FindScope(repoName, scopeName); err != nil {
+		writeStorageError(w, err, "scope 不存在")
+		return "", "", false
+	}
+	return repoName, scopeName, true
+}
+
+// resolveVersion 按 repo → scope → version 解析 registry（任一不存在返回 404）。
+func (s *Service) resolveVersion(w http.ResponseWriter, r *http.Request) (repoName, scopeName, version string, ok bool) {
+	repoName, scopeName, ok = s.resolveScope(w, r)
+	if !ok {
+		return "", "", "", false
+	}
+	version = r.PathValue("version")
+	if _, err := s.registry.FindVersion(repoName, scopeName, version); err != nil {
+		writeStorageError(w, err, "版本不存在")
+		return "", "", "", false
+	}
+	return repoName, scopeName, version, true
+}
+
+// findPlan 按 (repo, scope, version) 查找 plan；不存在返回 storage.ErrNotFound。
+func (s *Service) findPlan(repoName, scopeName, version string) (*Plan, error) {
+	all, err := s.plans.List()
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range all {
+		if p.Repo == repoName && p.Scope == scopeName && p.Version == version {
+			return p, nil
+		}
+	}
+	return nil, storage.ErrNotFound
+}
+
+// requirePlan 读取路径对应版本的 plan；不存在时已写 404。
+func (s *Service) requirePlan(w http.ResponseWriter, repoName, scopeName, version string) (*Plan, bool) {
+	p, err := s.findPlan(repoName, scopeName, version)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "not_found",
+				fmt.Sprintf("版本 %s 的 plan 不存在", version))
+			return nil, false
+		}
+		writeInternalError(w, err)
+		return nil, false
+	}
+	return p, true
+}
+
+// normalizeItem 校验并规范化条目输入：title 去空白后非空，category 为空或合法枚举值。
+func normalizeItem(title, category string) (string, string, error) {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return "", "", errors.New("title 不能为空")
+	}
+	category = strings.TrimSpace(category)
+	if category != "" && !ValidCategory(category) {
+		return "", "", fmt.Errorf("category 非法: %s", category)
+	}
+	return title, category, nil
+}
+
+// decodeJSON 读取并解码 JSON 请求体（拒绝未知字段，限制 1 MiB）。
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "请求体不是合法 JSON")
+		return false
+	}
+	return true
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	httpx.WriteError(w, httpx.Nested, status, code, message)
+}
+
+func writeStorageError(w http.ResponseWriter, err error, notFoundMessage string) {
+	if errors.Is(err, storage.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", notFoundMessage)
+		return
+	}
+	writeInternalError(w, err)
+}
+
+func writeInternalError(w http.ResponseWriter, err error) {
+	writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+}

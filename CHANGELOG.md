@@ -8,11 +8,14 @@
 ### Added
 
 - provider 新增仓库 / scope / 版本注册表：`/repos`、`/repos/{repo}/scopes`、`/repos/{repo}/scopes/{scope}/versions`（storage 集合 `repos` / `scopes` / `versions`，不调用 CLI）
+- provider 新增版本规划（plan）API：`/repos/{repo}/scopes/{scope}/plans`、`/repos/{repo}/scopes/{scope}/versions/{version}/plan` 及条目增改删、`clean`（storage 集合 `plans`；版本须先存在于 registry，`progress` 只读计算）
+- provider 新增代码修订（revision）API：`/repos/{repo}/scopes/{scope}/revisions`、`/repos/{repo}/scopes/{scope}/versions/{version}/revision`（`GET / PUT / DELETE`，`PUT` 幂等上报/覆盖；storage 集合 `revisions`；版本须先存在于 registry；不登记 commit）
 - `assets/skills/qtcloud-devops-release/references/qtcloud.md`：qtcloud 仓的发布差异收进来——六个 scope 的 tag 触发表、Release 正文取哪份 CHANGELOG 的版本差异、只推 tag 不推分支、常见错误表、发布前检查清单；主 `SKILL.md` 加一行指引（不把 119 行塞进主文件，主文件已贴近 200 行体量线）
 
 ### Changed
 
 - provider 部署改为二进制直上 FC：`manifests/terraform/provider.tf`（`custom.debian12` + 内联 ZIP 代码包 `code.zip_file`，无容器 / 镜像仓库 / 代码桶），`deploy-provider.yml` 替换 `provider-ci.yml`（`provider/**` tag 触发：go vet/test → 交叉编译 bootstrap → 打 ZIP 作为 artifact → base64 写入 tfvars → terraform apply → `/healthz` 回读）
+- provider 与 Git / GitHub 解绑：不登记 commit / branch / ref，云视图数据一律由 CLI / CI / agent 上报；设计术语统一使用 scope（不再使用 component），发布文档与 ROADMAP 同步清理
 
 ### Fixed
 

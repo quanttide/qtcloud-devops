@@ -6,20 +6,20 @@
 
 ## 1. 记录结构
 
-一条发布记录对应一个版本标签：`scope/vX.Y.Z(-prerelease)` 或根 scope 的 `vX.Y.Z`。
+一条发布记录对应一个版本号：`scope/vX.Y.Z(-prerelease)` 或根 scope 的 `vX.Y.Z`。
 
 | 字段 | 类型 | 来源 / 说明 |
 |------|------|-------------|
 | `id` | UUID | 标准字段；由 `repo.Collection.Create` 分配 |
 | `scope` | string | 从 `version` 提取的契约 scope 名；无前缀时为 `(root)` |
-| `version` | string | 版本标签（`cli/v0.12.0-alpha.4`、`v1.0.0`） |
+| `version` | string | 版本号（`cli/v0.12.0-alpha.4`、`v1.0.0`） |
 | `prerelease` | bool | 是否预发布（`-alpha` / `-beta` / `-rc` 后缀） |
 | `status` | string | 生命周期：`staged` / `published` / `retired` |
 | `notes` | string? | 发布说明（CHANGELOG 版本段），可省略 |
 | `created_at` | time | 标准字段；创建时间，不可变 |
 | `updated_at` | time | 标准字段；最后状态变更时间 |
 
-版本标签校验（`ValidateVersion`）与预发布判断（`IsPrerelease`）复用 CLI 口径
+版本号校验（`ValidateVersion`）与预发布判断（`IsPrerelease`）复用 CLI 口径
 （`contract::validate_version` / `is_prerelease`）。
 
 ## 2. 状态机
@@ -31,7 +31,7 @@ staged ──publish──▶ published ──retire──▶ retired（终态�
 | 状态 | 含义（对齐 CLI 设计） |
 |------|----------------------|
 | `staged` | 版本已标记（预发布），等待验证 |
-| `published` | 版本已正式上线（标签推送 + GitHub Release） |
+| `published` | 版本已正式上线 |
 | `retired` | 版本已退役，终态 |
 
 - 创建即可为 `staged`（默认）或 `published`（正式版直发，对齐 CLI 正式版无需先 stage）。

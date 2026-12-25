@@ -101,6 +101,30 @@ func TestReposRouteWired(t *testing.T) {
 	}
 }
 
+func TestPlansRouteWired(t *testing.T) {
+	h := newTestApp(t)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/repos/missing/scopes/cli/plans", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET plans（仓库不存在）= %d, 期望 404", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"not_found"`) {
+		t.Errorf("应由 plan 处理器返回 JSON 错误，body = %s", rec.Body.String())
+	}
+}
+
+func TestRevisionsRouteWired(t *testing.T) {
+	h := newTestApp(t)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/repos/missing/scopes/cli/revisions", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET revisions（仓库不存在）= %d, 期望 404", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"not_found"`) {
+		t.Errorf("应由 revision 处理器返回 JSON 错误，body = %s", rec.Body.String())
+	}
+}
+
 func TestReleasesRouteWired(t *testing.T) {
 	h := newTestApp(t)
 	rec := httptest.NewRecorder()

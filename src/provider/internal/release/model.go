@@ -1,10 +1,10 @@
 // Package release 记录发布信息：发布记录的结构、生命周期与持久化。
 //
 // 结构与 CLI 的 release 设计对齐：
-//   - 一条记录对应一个带 scope 前缀的版本标签（`cli/v0.12.0-alpha.4` 或根 scope 的 `v1.0.0`）；
+//   - 一条记录对应一个带 scope 前缀的版本号（`cli/v0.12.0-alpha.4` 或根 scope 的 `v1.0.0`）；
 //   - 生命周期状态机：Staged（已标记，等待验证）→ Published（已上线）→ Retired（已退役，终态）；
 //   - 标准字段：id（UUID）、created_at、updated_at；
-//   - 版本标签格式与预发布判断复用 CLI 的口径（validate_version / is_prerelease）。
+//   - 版本号格式与预发布判断复用 CLI 的口径（validate_version / is_prerelease）。
 //
 // provider 自己持有发布记录（quanttide-core storage 的 releases 集合），不调用 CLI。
 package release
@@ -21,7 +21,7 @@ type Status string
 const (
 	// StatusStaged 已标记版本（等待验证），对应 CLI 的预发布 stage。
 	StatusStaged Status = "staged"
-	// StatusPublished 已正式上线（标签推送 + GitHub Release）。
+	// StatusPublished 已正式上线。
 	StatusPublished Status = "published"
 	// StatusRetired 已退役，终态不可逆。
 	StatusRetired Status = "retired"
@@ -43,7 +43,7 @@ func (s Status) Valid() bool {
 type Release struct {
 	ID         string    `json:"id"`              // UUID，全局唯一（由 repo.Collection 分配）
 	Scope      string    `json:"scope"`           // 契约 scope 名；根 scope 为 "(root)"
-	Version    string    `json:"version"`         // 版本标签：cli/v0.12.0-alpha.4 或 v1.0.0
+	Version    string    `json:"version"`         // 版本号：cli/v0.12.0-alpha.4 或 v1.0.0
 	Prerelease bool      `json:"prerelease"`      // 是否预发布（-alpha/-beta/-rc 后缀）
 	Status     Status    `json:"status"`          // staged / published / retired
 	Notes      string    `json:"notes,omitempty"` // 发布说明（CHANGELOG 版本段）
@@ -51,7 +51,7 @@ type Release struct {
 	UpdatedAt  time.Time `json:"updated_at"`      // 最后状态变更时间
 }
 
-// ValidateVersion 校验版本标签格式，规则对齐 CLI 的 contract::validate_version：
+// ValidateVersion 校验版本号格式，规则对齐 CLI 的 contract::validate_version：
 // 可选的 `scope/` 前缀 + `vX.Y.Z` + 可选的 `-prerelease` 后缀。
 func ValidateVersion(version string) bool {
 	if version == "" {
