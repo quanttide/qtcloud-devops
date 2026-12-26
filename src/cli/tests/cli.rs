@@ -279,17 +279,6 @@ fn test_cli_status() {
 }
 
 #[test]
-fn test_cli_plan_status() {
-    let d = tempfile::tempdir().unwrap();
-    let output = cli()
-        .args(["plan", "status"])
-        .current_dir(d.path())
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-}
-
-#[test]
 fn test_cli_release_status() {
     let d = tempfile::tempdir().unwrap();
     let output = cli()
@@ -312,17 +301,6 @@ fn test_cli_test_status() {
 }
 
 #[test]
-fn test_cli_plan_doctor() {
-    let d = tempfile::tempdir().unwrap();
-    let output = cli()
-        .args(["plan", "doctor"])
-        .current_dir(d.path())
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-}
-
-#[test]
 fn test_cli_code_audit_help() {
     let output = cli().args(["code", "--help"]).output().unwrap();
     assert!(output.status.success());
@@ -338,67 +316,16 @@ fn test_cli_doctor_help() {
 }
 
 #[test]
-fn test_cli_code_status_empty() {
+fn test_cli_removed_legacy_commands() {
+    let output = cli().args(["plan", "--help"]).output().unwrap();
+    assert!(!output.status.success(), "plan 命令已下线");
     let d = tempfile::tempdir().unwrap();
-    std::process::Command::new("git")
-        .args(["init", "-b", "main"])
-        .current_dir(d.path())
-        .output()
-        .unwrap();
     let output = cli()
         .args(["code", "status"])
         .current_dir(d.path())
         .output()
         .unwrap();
-    assert!(output.status.success());
-}
-
-#[test]
-fn test_cli_plan_clean() {
-    let d = tempfile::tempdir().unwrap();
-    std::fs::write(
-        d.path().join("ROADMAP.md"),
-        "## [0.1.0]\n- [x] done\n- [ ] todo\n",
-    )
-    .unwrap();
-    let output = cli()
-        .args(["plan", "clean"])
-        .current_dir(d.path())
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    let content = std::fs::read_to_string(d.path().join("ROADMAP.md")).unwrap_or_default();
-    assert!(!content.contains("done"), "ROADMAP: done 条目应被清理");
-    assert!(content.contains("todo"), "ROADMAP: todo 条目应保留");
-}
-
-#[test]
-fn test_cli_plan_clean_both_files() {
-    let d = tempfile::tempdir().unwrap();
-    std::fs::write(
-        d.path().join("ROADMAP.md"),
-        "## [0.1.0]\n- [x] done\n- [ ] todo\n",
-    )
-    .unwrap();
-    std::fs::write(
-        d.path().join("TODO.md"),
-        "## plan clean\n- [x] `src/main.rs` 完成\n- [ ] `src/plan.rs` 待办\n",
-    )
-    .unwrap();
-    let output = cli()
-        .args(["plan", "clean"])
-        .current_dir(d.path())
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-
-    let roadmap = std::fs::read_to_string(d.path().join("ROADMAP.md")).unwrap_or_default();
-    assert!(!roadmap.contains("done"), "ROADMAP: done 应被清理");
-    assert!(roadmap.contains("todo"), "ROADMAP: todo 应保留");
-
-    let todo = std::fs::read_to_string(d.path().join("TODO.md")).unwrap_or_default();
-    assert!(!todo.contains("src/main.rs"), "TODO: 已完成条目应被清理");
-    assert!(todo.contains("src/plan.rs"), "TODO: 待办应保留");
+    assert!(!output.status.success(), "code status 已下线");
 }
 
 #[test]
@@ -410,64 +337,11 @@ fn test_cli_contract_help() {
 }
 
 #[test]
-fn test_cli_plan_help() {
-    let output = cli().args(["plan", "--help"]).output().unwrap();
-    assert!(output.status.success());
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("plan"));
-}
-
-#[test]
 fn test_cli_release_help() {
     let output = cli().args(["release", "--help"]).output().unwrap();
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("publish"));
-}
-
-// ── plan audit ─────────────────────────────────────────────────
-
-#[test]
-fn test_cli_plan_audit_ok() {
-    let d = tempfile::tempdir().unwrap();
-    std::fs::write(
-        d.path().join("ROADMAP.md"),
-        "## [0.1.0]\n### Added\n- [ ] `src/main.rs` 功能\n",
-    )
-    .unwrap();
-    std::fs::write(d.path().join("TODO.md"), "- [ ] `src/main.rs` 实现功能\n").unwrap();
-    std::fs::create_dir_all(d.path().join("src")).unwrap();
-    std::fs::write(d.path().join("src/main.rs"), "").unwrap();
-    let output = cli()
-        .args(["plan", "audit"])
-        .current_dir(d.path())
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    // 路径引用有效 + TODO 条目不含格式问题 → 路径检查通过
-    assert!(
-        stdout.contains("路径引用均有效"),
-        "路径检查应通过: {}",
-        stdout
-    );
-}
-
-#[test]
-fn test_cli_plan_audit_path_missing() {
-    let d = tempfile::tempdir().unwrap();
-    std::fs::write(
-        d.path().join("ROADMAP.md"),
-        "## [0.1.0]\n### Added\n- [ ] 无路径条目\n",
-    )
-    .unwrap();
-    std::fs::write(d.path().join("TODO.md"), "- [ ] `missing.rs` 路径不存在\n").unwrap();
-    let output = cli()
-        .args(["plan", "audit"])
-        .current_dir(d.path())
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("路径不存在"), "应检测路径缺失: {}", stdout);
 }
 
 // ── build audit ────────────────────────────────────────────────
@@ -487,25 +361,4 @@ fn test_cli_build_audit() {
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("编译器"), "应显示编译器检查: {}", stdout);
-}
-
-// ── plan status with data ──────────────────────────────────────
-
-#[test]
-fn test_cli_plan_status_with_roadmap() {
-    let d = tempfile::tempdir().unwrap();
-    std::fs::write(
-        d.path().join("ROADMAP.md"),
-        "# ROADMAP\n## [0.1.0]\n### Added\n- [x] done\n- [ ] todo\n",
-    )
-    .unwrap();
-    let output = cli()
-        .args(["plan", "status"])
-        .current_dir(d.path())
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("0.1.0"), "应显示版本号");
-    assert!(stdout.contains("1/2"), "应显示进度 1/2");
 }

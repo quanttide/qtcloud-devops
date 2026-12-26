@@ -9,6 +9,8 @@
 
 ## 旧命令下线
 
-- `plan doctor` / `plan audit` / `plan todo-from-audit` / `plan roadmap-from-audit` 随本地规划文件废弃而下线：
+- 本地 ROADMAP/TODO 规划命令随本地规划文件废弃而下线（v0.12.0-alpha.5 移除）：
+  `plan doctor` / `plan audit` / `plan todo-from-audit` / `plan roadmap-from-audit` / `plan status` / `plan clean`。
   云端为结构化数据，不需要格式修复；一致性审计不在本命令范围。
-- `plan status` / `plan clean` 保留名称，语义改为操作云端 plan；`plan clean` 不再自动 `git commit`。
+- 云端 plan 为唯一正本；CLI 侧 `plan` 子命令随 v0.12.0-beta.1 按 provider plan API 重新对接
+  （见 [plan CLI](../api-references/cli/plan.md)），在此之前通过 provider HTTP API 读写。

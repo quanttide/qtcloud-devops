@@ -95,38 +95,13 @@ fn setup_repo() -> (tempfile::TempDir, PathBuf) {
     (d, path)
 }
 
-/// 创建 mock git repo + 契约文件。
-fn setup_repo_with_contract() -> (tempfile::TempDir, PathBuf) {
-    let d = tempfile::tempdir().expect("temp dir");
-    let path = d.path().to_path_buf();
-    git_init(&path);
-    let contract_dir = path.join(".quanttide/devops");
-    std::fs::create_dir_all(&contract_dir).unwrap();
-    std::fs::write(
-        contract_dir.join("contract.yaml"),
-        "stages:\n  build:\n    command: cargo build\n  test:\n    command: cargo test\n    threshold: 80\n  release:\n    changelog: CHANGELOG.md\nplatform:\n  source_control: github\n  pipeline: github_actions\n  artifact_registry: crates\nsources:\n  version:\n    type: cargo\nscopes:\n  cli:\n    dir: .\n    language: rust\n    build_tool: cargo\n    registry: crates\n",
-    )
-    .unwrap();
-    Command::new("git")
-        .args(["add", "."])
-        .current_dir(&path)
-        .output()
-        .unwrap();
-    Command::new("git")
-        .args(["commit", "-m", "add contract"])
-        .current_dir(&path)
-        .output()
-        .unwrap();
-    (d, path)
-}
-
 // ═══════════════════════════════════════════════════════════════════════
 // build status 场景
 // ═══════════════════════════════════════════════════════════════════════
 
 #[test]
 fn test_build_status_gh_not_found() {
-    let (_d, path) = setup_repo_with_contract();
+    let (_d, path) = setup_repo();
     with_mock_env(&[("gh", &mock_not_found())], || {
         qtcloud_devops_cli::build::status(&path);
     });
@@ -134,7 +109,7 @@ fn test_build_status_gh_not_found() {
 
 #[test]
 fn test_build_status_gh_empty_array() {
-    let (_d, path) = setup_repo_with_contract();
+    let (_d, path) = setup_repo();
     with_mock_env(&[("gh", &mock_script("[]", "", 0))], || {
         qtcloud_devops_cli::build::status(&path);
     });
@@ -142,7 +117,7 @@ fn test_build_status_gh_empty_array() {
 
 #[test]
 fn test_build_status_gh_success_run() {
-    let (_d, path) = setup_repo_with_contract();
+    let (_d, path) = setup_repo();
     let gh_out =
         r#"[{"conclusion":"success","displayTitle":"CI","headBranch":"main","number":42}]"#;
     with_mock_env(&[("gh", &mock_script(gh_out, "", 0))], || {
@@ -152,7 +127,7 @@ fn test_build_status_gh_success_run() {
 
 #[test]
 fn test_build_status_gh_failed_run() {
-    let (_d, path) = setup_repo_with_contract();
+    let (_d, path) = setup_repo();
     let gh_out =
         r#"[{"conclusion":"failure","displayTitle":"Build","headBranch":"feat/x","number":7}]"#;
     with_mock_env(&[("gh", &mock_script(gh_out, "", 0))], || {
@@ -162,7 +137,7 @@ fn test_build_status_gh_failed_run() {
 
 #[test]
 fn test_build_status_gh_cancelled_run() {
-    let (_d, path) = setup_repo_with_contract();
+    let (_d, path) = setup_repo();
     let gh_out =
         r#"[{"conclusion":"cancelled","displayTitle":"CI","headBranch":"main","number":99}]"#;
     with_mock_env(&[("gh", &mock_script(gh_out, "", 0))], || {
@@ -172,7 +147,7 @@ fn test_build_status_gh_cancelled_run() {
 
 #[test]
 fn test_build_status_gh_unknown_conclusion() {
-    let (_d, path) = setup_repo_with_contract();
+    let (_d, path) = setup_repo();
     let gh_out =
         r#"[{"conclusion":"neutral","displayTitle":"Check","headBranch":"main","number":1}]"#;
     with_mock_env(&[("gh", &mock_script(gh_out, "", 0))], || {
@@ -313,14 +288,7 @@ fn test_test_run_multiple_scopes() {
     let py_dir = path.join("packages/sdk");
     std::fs::create_dir_all(&py_dir).unwrap();
     std::fs::write(py_dir.join("pyproject.toml"), "[project]\nname = \"sdk\"\n").unwrap();
-    // 创建契约使两个 scope 被识别
-    let contract_dir = path.join(".quanttide/devops");
-    std::fs::create_dir_all(&contract_dir).unwrap();
-    std::fs::write(
-        contract_dir.join("contract.yaml"),
-        "scopes:\n  cli:\n    dir: packages/cli\n    language: rust\n  sdk:\n    dir: packages/sdk\n    language: python\n",
-    )
-    .unwrap();
+
     // mock: Rust scope 用 cargo (llvm-cov)，Python scope 用 python + coverage
     let cargo_ok = mock_custom("exit 0");
     let py_ok = mock_custom("exit 0");
@@ -356,14 +324,6 @@ fn test_test_run_scoped_by_cwd() {
     std::fs::write(
         sdk_dir.join("Cargo.toml"),
         "[package]\nname = \"sdk\"\nversion = \"0.2.0\"\n",
-    )
-    .unwrap();
-    // 写入契约，让两个 scope 被识别
-    let contract_dir = path.join(".quanttide/devops");
-    std::fs::create_dir_all(&contract_dir).unwrap();
-    std::fs::write(
-        contract_dir.join("contract.yaml"),
-        "scopes:\n  cli:\n    dir: packages/cli\n    language: rust\n  sdk:\n    dir: packages/sdk\n    language: rust\n",
     )
     .unwrap();
 
@@ -496,7 +456,7 @@ fn test_test_status_cargo_test_failed() {
 
 #[test]
 fn test_release_status_with_tags() {
-    let (_d, path) = setup_repo_with_contract();
+    let (_d, path) = setup_repo();
     Command::new("git")
         .args(["tag", "v1.0.0"])
         .current_dir(&path)
@@ -517,7 +477,7 @@ fn test_release_status_with_tags() {
 
 #[test]
 fn test_release_status_no_tags() {
-    let (_d, path) = setup_repo_with_contract();
+    let (_d, path) = setup_repo();
     qtcloud_devops_cli::release::status(&path);
 }
 
@@ -584,7 +544,7 @@ fn test_create_release_scenarios() {
 /// gh release view 返回 body 且与 CHANGELOG 一致。
 #[test]
 fn test_release_status_gh_view_matches() {
-    let (_d, path) = setup_repo_with_contract();
+    let (_d, path) = setup_repo();
     Command::new("git")
         .args(["tag", "v1.0.0"])
         .current_dir(&path)
@@ -615,7 +575,7 @@ fn test_release_status_gh_view_matches() {
 /// gh release view 返回空 body。
 #[test]
 fn test_release_status_gh_view_empty_body() {
-    let (_d, path) = setup_repo_with_contract();
+    let (_d, path) = setup_repo();
     Command::new("git")
         .args(["tag", "v1.0.0"])
         .current_dir(&path)
@@ -645,7 +605,7 @@ fn test_release_status_gh_view_empty_body() {
 /// gh CLI 不存在。
 #[test]
 fn test_release_status_gh_not_found() {
-    let (_d, path) = setup_repo_with_contract();
+    let (_d, path) = setup_repo();
     Command::new("git")
         .args(["tag", "v1.0.0"])
         .current_dir(&path)
@@ -674,7 +634,7 @@ fn test_release_status_gh_not_found() {
 /// gh release view 返回不同步的 body。
 #[test]
 fn test_release_status_gh_view_different() {
-    let (_d, path) = setup_repo_with_contract();
+    let (_d, path) = setup_repo();
     Command::new("git")
         .args(["tag", "v1.0.0"])
         .current_dir(&path)
@@ -704,7 +664,7 @@ fn test_release_status_gh_view_different() {
 /// CHANGELOG 无此版本条目。
 #[test]
 fn test_release_status_gh_view_no_changelog_entry() {
-    let (_d, path) = setup_repo_with_contract();
+    let (_d, path) = setup_repo();
     Command::new("git")
         .args(["tag", "v2.0.0"])
         .current_dir(&path)

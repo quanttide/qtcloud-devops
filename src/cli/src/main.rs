@@ -1,13 +1,12 @@
 use clap::{Parser, Subcommand};
-use qtcloud_devops_cli::code::{self, StatusReport};
 use qtcloud_devops_cli::release::PublishTarget;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process;
 
 #[derive(Parser)]
 #[command(
     name = "qtcloud-devops",
-    about = "量潮DevOps实验室 — Git 子模块管理 & 发布管理",
+    about = "量潮DevOps云命令行工具",
     version,
     disable_help_subcommand(true)
 )]
@@ -18,7 +17,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// 组件同步管理命令集
+    /// 代码质量命令集
     Code {
         #[command(subcommand)]
         action: CodeAction,
@@ -32,11 +31,6 @@ enum Commands {
     Test {
         #[command(subcommand)]
         action: TestAction,
-    },
-    /// 规划管理：ROADMAP.md 进度查看与维护
-    Plan {
-        #[command(subcommand)]
-        action: PlanAction,
     },
     /// 查看契约状态
     Contract {
@@ -90,42 +84,6 @@ enum TestAction {
         /// 展示每个未覆盖函数详情
         #[arg(long, short = 'v')]
         verbose: bool,
-    },
-}
-
-#[derive(Subcommand)]
-enum PlanAction {
-    /// 查看 scope 规划进度
-    Status {
-        /// scope 名称（省略时自动检测当前目录所属 scope）
-        #[arg(long)]
-        scope: Option<String>,
-    },
-    /// 删除 scope 已完成条目
-    Clean {
-        /// scope 名称
-        #[arg(long)]
-        scope: Option<String>,
-    },
-    /// 审计 ROADMAP 与 TODO 的关系：ROADMAP 是完整规划，TODO 是待办
-    Audit,
-    /// 修复 ROADMAP 和 TODO 的格式：标准化版本头、分类、checkbox
-    Doctor {
-        /// scope 名称
-        #[arg(long)]
-        scope: Option<String>,
-    },
-    /// 从审计 JSON 更新 TODO.md（从 stdin 读取 JSON）
-    TodoFromAudit {
-        /// scope 名称（省略时自动检测当前目录所属 scope）
-        #[arg(long)]
-        scope: Option<String>,
-    },
-    /// 从审计 JSON 更新 ROADMAP.md（从 stdin 读取 JSON）
-    RoadmapFromAudit {
-        /// scope 名称（省略时自动检测当前目录所属 scope）
-        #[arg(long)]
-        scope: Option<String>,
     },
 }
 
@@ -210,18 +168,11 @@ enum DoctorAction {
 
 #[derive(Subcommand)]
 enum CodeAction {
-    /// 查看组件同步状态
-    Status {
-        #[arg(default_value = ".")]
-        path: PathBuf,
-        #[arg(long)]
-        offline: bool,
-    },
     /// 审计代码质量：scope 目录、TODO/FIXME 密度、语法检查
     Audit {
         #[arg(default_value = ".")]
         path: PathBuf,
-        /// 以 JSON 格式输出（供 plan todo-from-audit 消费）
+        /// 以 JSON 格式输出（供 CI / agent 消费）
         #[arg(long)]
         json: bool,
     },
@@ -229,27 +180,6 @@ enum CodeAction {
 
 fn resolve_path(path: &PathBuf) -> Result<PathBuf, String> {
     std::fs::canonicalize(path).map_err(|e| format!("无法解析路径 '{}': {}", path.display(), e))
-}
-
-fn print_report(report: &StatusReport) {
-    println!("仓库: {}", report.root);
-    println!("组件总数: {}", report.total);
-    if report.pending > 0 {
-        println!("待处理: {}", report.pending);
-        for c in &report.components {
-            if c.status != code::SyncStatus::Synced {
-                let detail = match (c.ahead, c.behind) {
-                    (a, 0) if a > 0 => format!(" (领先 {} 提交)", a),
-                    (0, b) if b > 0 => format!(" (落后 {} 提交)", b),
-                    (a, b) if a > 0 && b > 0 => format!(" (+{}/-{})", a, b),
-                    _ => String::new(),
-                };
-                println!("  {:<20} {}{}", c.name, c.status.label(), detail);
-            }
-        }
-    } else {
-        println!("全部组件已同步");
-    }
 }
 
 fn repo_path() -> PathBuf {
@@ -281,7 +211,6 @@ fn dispatch(cli: Cli) -> Result<(), String> {
         Commands::Test { action } => run_test(action),
         Commands::Release { action } => run_release(action),
         Commands::Deploy { action } => run_deploy(action),
-        Commands::Plan { action } => run_plan(action),
         Commands::Contract { action } => run_contract(action),
         Commands::Help => run_help(),
         Commands::Status => run_overall_status(),
@@ -532,32 +461,6 @@ fn print_audit_results(
     }
 }
 
-fn run_plan(action: PlanAction) -> Result<(), String> {
-    match action {
-        PlanAction::Status { scope } => {
-            qtcloud_devops_cli::plan::print_status(&repo_path(), scope.as_deref())
-                .map_err(|e| format!("{}", e))
-        }
-        PlanAction::Clean { scope } => run_plan_clean(scope),
-        PlanAction::Doctor { scope } => run_plan_doctor(scope),
-        PlanAction::Audit => {
-            qtcloud_devops_cli::plan::plan_audit(&repo_path()).map_err(|e| format!("{}", e))
-        }
-        PlanAction::TodoFromAudit { scope } => {
-            let input = std::io::read_to_string(std::io::stdin().lock())
-                .map_err(|e| format!("读取 stdin 失败: {}", e))?;
-            qtcloud_devops_cli::plan::todo_from_audit(&repo_path(), &input, scope.as_deref())
-                .map_err(|e| format!("{}", e))
-        }
-        PlanAction::RoadmapFromAudit { scope } => {
-            let input = std::io::read_to_string(std::io::stdin().lock())
-                .map_err(|e| format!("读取 stdin 失败: {}", e))?;
-            qtcloud_devops_cli::plan::roadmap_from_audit(&repo_path(), &input, scope.as_deref())
-                .map_err(|e| format!("{}", e))
-        }
-    }
-}
-
 fn run_contract(action: ContractAction) -> Result<(), String> {
     match action {
         ContractAction::Status => {
@@ -588,8 +491,7 @@ fn run_help() -> Result<(), String> {
     println!("  deploy init / status / audit");
     println!();
     println!("Cross-stage:");
-    println!("  code status / audit");
-    println!("  plan  status / clean / doctor / audit");
+    println!("  code audit");
     println!("  contract status");
     println!("  doctor status");
     println!();
@@ -606,12 +508,6 @@ fn run_overall_status() -> Result<(), String> {
     qtcloud_devops_cli::contract::status(&rp);
     println!();
     qtcloud_devops_cli::doctor::status(&rp);
-    println!();
-    qtcloud_devops_cli::plan::print_status(&rp, None).ok();
-    println!();
-    if let Ok(report) = qtcloud_devops_cli::code::status(rp.clone(), true) {
-        print_report(&report);
-    }
     println!();
     qtcloud_devops_cli::build::status(&rp);
     println!();
@@ -636,7 +532,6 @@ fn run_overall_audit() -> Result<(), String> {
 
 fn run_code(action: CodeAction) -> Result<(), String> {
     match action {
-        CodeAction::Status { path, offline } => run_code_status(path, offline),
         CodeAction::Audit { path, json } => {
             let root = resolve_path(&path)?;
             if json {
@@ -648,96 +543,6 @@ fn run_code(action: CodeAction) -> Result<(), String> {
             Ok(())
         }
     }
-}
-
-fn run_code_status(path: PathBuf, offline: bool) -> Result<(), String> {
-    let root = resolve_path(&path)?;
-    let report = code::status(root, offline).map_err(|e| format!("{}", e))?;
-    print_report(&report);
-    Ok(())
-}
-
-fn run_plan_clean(scope: Option<String>) -> Result<(), String> {
-    let repo_path = repo_path();
-    let dir = qtcloud_devops_cli::plan::resolve_roadmap_dir(&repo_path, scope.as_deref());
-    let cleaned_files = collect_cleaned_files(&repo_path, &dir);
-    if cleaned_files.is_empty() {
-        println!("  无已完成条目可清理");
-        return Ok(());
-    }
-    git_commit_cleaned(&repo_path, &cleaned_files)
-}
-
-fn collect_cleaned_files(repo_path: &Path, dir: &Path) -> Vec<String> {
-    ["ROADMAP.md", "TODO.md"]
-        .iter()
-        .filter_map(|name| {
-            let path = dir.join(name);
-            if !path.exists() {
-                return None;
-            }
-            match qtcloud_devops_cli::plan::clean_done_items(&path) {
-                Ok(removed) if removed > 0 => {
-                    println!("  ✓ 已清理 {} 字节，文件: {}", removed, path.display());
-                    let rel = path
-                        .strip_prefix(repo_path)
-                        .unwrap_or(&path)
-                        .to_str()
-                        .unwrap_or(name)
-                        .to_string();
-                    Some(rel)
-                }
-                Ok(_) => None,
-                Err(e) => {
-                    eprintln!("  ✗ 清理失败 {}: {}", name, e);
-                    None
-                }
-            }
-        })
-        .collect()
-}
-
-fn git_commit_cleaned(repo_path: &Path, files: &[String]) -> Result<(), String> {
-    for rel in files {
-        std::process::Command::new("git")
-            .args(["add", rel])
-            .current_dir(repo_path)
-            .output()
-            .map_err(|e| format!("git add 失败: {}", e))?;
-    }
-    let files_str = files.join(", ");
-    std::process::Command::new("git")
-        .args([
-            "commit",
-            "-m",
-            &format!("chore: clean completed items from {}", files_str),
-        ])
-        .current_dir(repo_path)
-        .output()
-        .map_err(|e| format!("git commit 失败: {}", e))?;
-    println!("  ✓ 已提交 ({})", files_str);
-    Ok(())
-}
-
-fn run_plan_doctor(scope: Option<String>) -> Result<(), String> {
-    let repo_path = repo_path();
-    let scope_label = scope.clone().unwrap_or_else(|| "(auto)".to_string());
-
-    for file_name in &["ROADMAP.md", "TODO.md"] {
-        let dir = qtcloud_devops_cli::plan::resolve_roadmap_dir(&repo_path, scope.as_deref());
-        let path = dir.join(file_name);
-        if !path.exists() {
-            continue;
-        }
-        let issues = qtcloud_devops_cli::plan::doctor_file(&path, &scope_label)
-            .map_err(|e| format!("{}", e))?;
-        if issues.is_empty() {
-            println!("  ✅ {} 格式无误", file_name);
-        } else {
-            println!("  📝 {}: 已转换 {} 处格式", file_name, issues.len());
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

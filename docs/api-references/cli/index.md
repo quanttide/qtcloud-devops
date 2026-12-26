@@ -7,7 +7,7 @@
 | 组 | 说明 |
 |------|------|
 | `release` | 发布管理（stage / publish / retire / status） |
-| `code` | 子模块管理（status / sync / retire） |
+| `code` | 代码质量审计（audit） |
 | `plan` | 版本规划管理（status / show / init / add / done / clean / delete） |
 
 ## 快速开始
@@ -34,6 +34,6 @@ qtcloud-devops release publish -v cli/v0.4.1 -y
 | 文档 | 说明 |
 |------|------|
 | [release](release.md) | 发布管理命令详解 |
-| [code](code.md) | 子模块管理命令详解 |
+| [code](code.md) | 代码质量审计（code audit）命令详解 |
 | [plan](plan.md) | 版本规划（云端 plan）命令详解 |
 | [install](install.md) | 安装方式说明 |

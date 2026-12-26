@@ -149,16 +149,7 @@ pub status_to(writer, repo_path) → io::Result<()>
   └─ 调用: collect_all
 
 fn count_unreleased_in_dir(repo_path, tag, scope_dir) → Option<usize>   ← private
-  ├─ 调用: is_git_repo (private)
-  ├─ 调用: count_unreleased_in_submodule (private)
-  └─ 系统: git rev-list --count tag..HEAD
-
-fn is_git_repo(path) → bool                                    ← private
-  └─ 文件系统: path.join(".git").is_dir() || .is_file()
-
-fn count_unreleased_in_submodule(submodule_path, tag) → Option<usize>
-                                                              ← private
-  └─ 系统: git rev-list --count tag..HEAD (在子模块目录内执行)
+  └─ 系统: git rev-list --count tag..HEAD -- scope_dir
 ```
 
 流程图：
@@ -172,8 +163,7 @@ flowchart LR
     collect_all --> resolve_scope_dir
     collect_all -->|CHANGELOG 检查| Changelog[Changelog::from_path]
     collect_all --> count_unreleased_in_dir
-    count_unreleased_in_dir -->|是子模块| count_unreleased_in_submodule
-    count_unreleased_in_dir -->|主仓库| git[git rev-list --count]
+    count_unreleased_in_dir --> git[git rev-list --count]
 ```
 
 ---

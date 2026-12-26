@@ -49,14 +49,8 @@ fn commit(dir: &Path, msg: &str) {
 fn multi_scope_repo() -> tempfile::TempDir {
     let d = tempfile::tempdir().unwrap();
     let root = d.path();
-    std::fs::create_dir_all(root.join(".quanttide/devops")).unwrap();
     std::fs::create_dir_all(root.join("src/cli")).unwrap();
     std::fs::create_dir_all(root.join("src/studio")).unwrap();
-    std::fs::write(
-        root.join(".quanttide/devops/contract.yaml"),
-        "scopes:\n  cli:\n    dir: src/cli\n    language: rust\n  studio:\n    dir: src/studio\n    language: dart\n",
-    )
-    .unwrap();
     std::fs::write(
         root.join("src/cli/Cargo.toml"),
         "[package]\nname = \"cli\"\nversion = \"0.1.0\"\n",

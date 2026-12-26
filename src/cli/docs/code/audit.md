@@ -20,7 +20,7 @@
 扫描过程分三层：
 
 ```
-walk_scope_files()      → 遍历 contract.yaml 中所有 scope 的 dir，收集源码文件路径
+walk_scope_files()      → 遍历契约中所有 scope 的 dir，收集源码文件路径
 scan_files()            → 批量扫描，返回 Vec<ScannedFile>
 check_*() × 9          → 每个检查项产出 RuleResult { name, passed, details }
 print_report()          → 汇总输出
@@ -37,7 +37,7 @@ print_report()          → 汇总输出
 
 | 维度 | 测量方法 | 阈值 |
 |------|----------|------|
-| **Scope 目录完整性** | 对照 `contract.yaml` 的 scope 定义检查 `dir` 路径是否存在 | 全部存在 |
+| **Scope 目录完整性** | 对照契约的 scope 定义检查 `dir` 路径是否存在 | 全部存在 |
 | **TODO/FIXME/HACK 密度** | 扫描源码文件的 `todo`/`fixme`/`hack` 标记位置，计算千行密度 | < 5‰ |
 | **函数长度** | 基于 `fn`/`def`/`func` 定义行，计算到下一个函数定义之间的行数 | ≤ 40 行（超过 80 行标记"大幅超限"） |
 | **API 文档覆盖率** | `pub fn` / `pub(crate) fn` 前 1-3 行的 `///` 注释存在性 | 全部有文档注释 |
@@ -69,7 +69,7 @@ print_report()          → 汇总输出
 | TypeScript | `npx tsc --noEmit` | 类型检查 |
 | 其他 | 跳过 | — |
 
-语言由 contract.yaml 自动检测，不支持的语言跳过语法检查（不计入失败）。
+语言由契约自动检测，不支持的语言跳过语法检查（不计入失败）。
 
 ## 输出示例
 
@@ -92,18 +92,14 @@ print_report()          → 汇总输出
 
 ## JSON 输出（--json）
 
-以 JSON 格式输出审计结果，供 `plan todo-from-audit` 消费。
+以 JSON 格式输出审计结果，供 CI / agent 消费（本地 `plan todo-from-audit` 写入流水线已下线）。
 
 ```bash
 # 查看 JSON
 qtcloud-devops code audit --json
 
-# 管道到 plan 写入 TODO.md
-qtcloud-devops code audit --json | qtcloud-devops plan todo-from-audit
-
-# 两步操作（CI 场景）
+# CI / agent 场景
 qtcloud-devops code audit --json > audit.json
-qtcloud-devops plan todo-from-audit < audit.json
 ```
 
 JSON 结构：
@@ -125,14 +121,12 @@ JSON 结构：
 
 ### 优先级分级
 
-`plan todo-from-audit` 按以下规则将检查项写入 TODO.md 的 `#### MUST` / `#### SHOULD` / `#### MAY` 子节：
+JSON 输出中的 `priority` 按以下规则分级（供 CI / agent 消费）：
 
 | 优先级 | 条件 |
 |--------|------|
 | MUST | Scope 目录缺失、语法检查失败、函数大幅超限（>80 行）、结构复杂度超标 |
 | SHOULD | 函数超限（>40 行）、API 文档缺失、导入数超标 |
 | MAY | TODO/FIXME 密度、文件长度、模块文档缺失 |
-
-多次运行幂等——已有的 `### 代码审计` 节会被整节替换，不会重复追加。
 
 `code audit` 的每次运行都是对自身的间接检查——如果一个提交把审计代码本身改得更复杂，下次运行就会检出它自己。这在 AGENTS.md 中记为经验第 7 条：**"用工具扫自己比手动挑问题更系统"**。

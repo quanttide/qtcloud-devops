@@ -572,15 +572,24 @@ fn build_parts(stack: DeployStack) -> (String, &'static str) {
 mod tests {
     use super::*;
 
-    fn contract_repo(scope_list: &str) -> tempfile::TempDir {
+    /// 造一个多 scope 夹具仓：按仓库结构自动推断 scope。
+    fn contract_repo() -> tempfile::TempDir {
         let d = tempfile::tempdir().unwrap();
-        let cfg_dir = d.path().join(".quanttide/devops");
-        std::fs::create_dir_all(&cfg_dir).unwrap();
-        std::fs::write(
-            cfg_dir.join("contract.yaml"),
-            format!("scopes:\n{}\n", scope_list),
-        )
-        .unwrap();
+        let scopes: [(&str, &str, &str); 4] = [
+            (
+                "src/cli",
+                "Cargo.toml",
+                "[package]\nname = \"cli\"\nversion = \"0.1.0\"\n",
+            ),
+            ("src/provider", "go.mod", "module provider\n"),
+            ("src/studio", "pubspec.yaml", "name: studio\n"),
+            ("src/site", "package.json", "{\"name\": \"site\"}\n"),
+        ];
+        for (dir, file, content) in scopes {
+            let path = d.path().join(dir);
+            std::fs::create_dir_all(&path).unwrap();
+            std::fs::write(path.join(file), content).unwrap();
+        }
         d
     }
 
@@ -595,8 +604,6 @@ mod tests {
             repo_path: repo_path.to_path_buf(),
         }
     }
-
-    const SCOPES: &str = "  cli:\n    dir: src/cli\n    language: rust\n  provider:\n    dir: src/provider\n    language: go\n  studio:\n    dir: src/studio\n    language: dart\n  site:\n    dir: src/site\n    language: typescript\n";
 
     #[test]
     fn test_parse_domain_subdomain() {
@@ -651,7 +658,7 @@ mod tests {
 
     #[test]
     fn test_init_scope_studio_static_site_module() {
-        let d = contract_repo(SCOPES);
+        let d = contract_repo();
         let r = init(&opts("studio.quanttide.com", "studio", d.path())).unwrap();
         assert_eq!(r.kind, DeployKind::Studio);
         assert_eq!(r.stack, DeployStack::Flutter);
@@ -677,7 +684,7 @@ mod tests {
 
     #[test]
     fn test_init_scope_provider_fc_module() {
-        let d = contract_repo(SCOPES);
+        let d = contract_repo();
         let r = init(&opts("api.quanttide.com", "provider", d.path())).unwrap();
         assert_eq!(r.kind, DeployKind::Provider);
         assert_eq!(r.stack, DeployStack::Go);
@@ -695,7 +702,7 @@ mod tests {
 
     #[test]
     fn test_init_scope_not_found() {
-        let d = contract_repo(SCOPES);
+        let d = contract_repo();
         assert!(matches!(
             init(&opts("x.quanttide.com", "missing", d.path())),
             Err(DeployError::ScopeNotFound(_))
@@ -706,7 +713,7 @@ mod tests {
     fn test_init_workflow_shell_vars_not_actions_expression() {
         // GitHub Actions 表达式里没有 shell 变量：${{ f }} 会让 workflow 在
         // 解析期直接失败（workflow_name 为 null、0 job）。shell 变量必须用 ${f}。
-        let d = contract_repo(SCOPES);
+        let d = contract_repo();
         let r = init(&opts("site.example.com", "site", d.path())).unwrap();
         let wf = r
             .files

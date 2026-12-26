@@ -16,9 +16,7 @@
 test status     测试缓存中的通过数/覆盖率
 release status  git 标签/未发布提交数
 build status    本地编译/CI/依赖状态
-contract status  契约文件内容
-env status      系统命令安装状态
-code status     子模块同步状态
+contract status  契约内容
 ```
 
 输出：数据。无 ❌ 图标，无门禁判定。
@@ -30,6 +28,7 @@ code status     子模块同步状态
 ```
 test audit      函数覆盖率/错误变体覆盖 vs 契约质量门禁
 release audit   版本/配置/CHANGELOG/工作区/标签/远程/GH Release 6+1 项
+code audit      文本级代码质量门禁（9 项检查）
 ```
 
 输出：✅/❌。门禁不达标退出码 1。
@@ -39,7 +38,6 @@ release audit   版本/配置/CHANGELOG/工作区/标签/远程/GH Release 6+1 �
 读 source + 读 contract + 写。
 
 ```
-code sync       推送子模块变更
 test run        执行测试 + 覆盖率
 release publish 创建 tag + 推送 + GitHub Release
 ```
@@ -48,7 +46,7 @@ release publish 创建 tag + 推送 + GitHub Release
 
 ## 格栅：scopes × stages
 
-scope 由 `contract.yaml` 定义（如 `cli`、`studio`、`provider`），stage 是 DevOps 生命周期阶段。每个 `(scope, stage)` 格子的命令参数由 scope 的路径决定。
+scope 由契约（contract）定义（当前按仓库结构自动推断，如 `cli`、`studio`、`provider`），stage 是 DevOps 生命周期阶段。每个 `(scope, stage)` 格子的命令参数由 scope 的路径决定。
 
 ```
             cli              studio           provider
@@ -68,12 +66,10 @@ release     release status   release status   release status
 
 | 命令 | 定位 |
 |------|------|
-| `code status / sync` | 子模块管理（跨 stage 的代码协作） |
 | `contract status` | 契约配置浏览 |
-| `source status` | 系统依赖诊断 |
-| `plan status / clean / edit` | ROADMAP 规划与编辑 |
+| `doctor status` | 系统依赖诊断 |
 
-每个命令的 scope 由 `contract.yaml` 和当前工作目录决定。例如 `test audit` 扫描 `cli` 还是 `studio`，取决于你在哪个目录。
+每个命令的 scope 由契约和当前工作目录决定。例如 `test audit` 扫描 `cli` 还是 `studio`，取决于你在哪个目录。
 
 ## 不变量
 

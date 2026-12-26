@@ -6,7 +6,6 @@ pub mod platform;
 pub mod source;
 
 pub mod deploy;
-pub mod plan;
 pub mod release;
 pub mod test;
 

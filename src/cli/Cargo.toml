@@ -49,10 +49,6 @@ python = ["dep:pyo3"]
 cli = []
 
 [[test]]
-name = "code"
-path = "tests/code.rs"
-
-[[test]]
 name = "release"
 path = "tests/release.rs"
 

@@ -15,7 +15,7 @@ qtcloud-devops build status      按 scope 查看构建状态
 全过程依赖 `contract::load()`：
 
 ```
-contract.yaml → Contract
+contract（自动推断）→ Contract
                    ├── scopes[i].dir          → 确定检查哪个目录
                    ├── scopes[i].language      → 决定语法校验命令
                    ├── scopes[i].build_tool    → 决定校验工具
@@ -93,7 +93,7 @@ contract.yaml → Contract
 
 ### scope 复用 contract 模块
 
-根 scope（无 `contract.yaml`）和命名 scope 都走同一套 `contract::version_status()` 接口，不重复实现。
+根 scope（契约未定义 scope 时的回退）和命名 scope 都走同一套 `contract::version_status()` 接口，不重复实现。
 
 ### 错误反馈
 

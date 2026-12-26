@@ -1,8 +1,11 @@
 # 契约配置
 
+> 本地 `.quanttide/devops/contract.yaml` 的加载路径已于 v0.12.0-alpha.5 下线；
+> 以下 YAML 结构仅作契约数据模型参考，CLI 当前按仓库结构自动推断（见 auto-detect.md）。
+
 ## YAML 格式
 
-契约配置文件位于 `.quanttide/devops/contract.yaml`。
+过去契约配置文件为 `.quanttide/devops/contract.yaml`（现已不再作为加载路径）。
 
 ```yaml
 stages:

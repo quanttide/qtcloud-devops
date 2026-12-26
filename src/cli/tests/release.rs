@@ -267,16 +267,7 @@ fn test_release_publish_scoped_monorepo() {
     let dir = tempfile::tempdir().unwrap();
     git_init(dir.path());
 
-    // 创建契约
-    let contract_dir = dir.path().join(".quanttide/devops");
-    std::fs::create_dir_all(&contract_dir).unwrap();
-    std::fs::write(
-        contract_dir.join("contract.yaml"),
-        "scopes:\n  cli:\n    dir: packages/cli\n    language: rust\n",
-    )
-    .unwrap();
-
-    // 创建 scope 子目录
+    // 创建 scope 子目录（按仓库结构自动推断 scope）
     let scope_dir = dir.path().join("packages/cli");
     std::fs::create_dir_all(&scope_dir).unwrap();
 

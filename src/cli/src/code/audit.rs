@@ -12,7 +12,7 @@ pub fn audit(repo_path: &Path) {
     print_report(&results);
 }
 
-/// 运行审计并以 JSON 格式输出（供 plan todo-from-audit 消费）。
+/// 运行审计并以 JSON 格式输出（供 CI / agent 消费）。
 pub fn audit_json(repo_path: &Path) -> String {
     let results = run_audit(repo_path);
     let plan = to_audit_plan(&results);
@@ -62,7 +62,7 @@ impl RuleResult {
     }
 }
 
-// ── 审计计划（JSON 输出，供 plan todo-from-audit 消费） ──
+// ── 审计计划（JSON 输出，供 CI / agent 消费） ──
 
 /// 审计输出的 JSON 顶层结构。
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -985,13 +985,20 @@ mod tests {
 
     fn with_contract_scope(scope_dir: &str) -> (tempfile::TempDir, contract::Contract) {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join(".quanttide/devops")).unwrap();
-        std::fs::write(
-            dir.path().join(".quanttide/devops/contract.yaml"),
-            format!("stages:\nscopes:\n  core:\n    dir: {}\n", scope_dir),
-        )
-        .unwrap();
-        let c = contract::load(dir.path());
+        let c = contract::Contract {
+            scopes: vec![contract::Scope {
+                name: "core".into(),
+                dir: scope_dir.into(),
+                language: contract::Language::default(),
+                framework: String::new(),
+                build_tool: contract::BuildTool::default(),
+                registry: contract::Registry::default(),
+                release: contract::StageRelease::default(),
+                test_threshold: None,
+                ci_workflow: None,
+            }],
+            ..Default::default()
+        };
         (dir, c)
     }
 

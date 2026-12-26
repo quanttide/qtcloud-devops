@@ -314,16 +314,15 @@ mod tests {
         assert_eq!(get_remote_repo(d.path()), None);
     }
     #[test]
-    fn test_resolve_scope_dir_with_contract() {
+    fn test_resolve_scope_dir_auto_detected() {
         let d = tempfile::tempdir().unwrap();
-        let contract_dir = d.path().join(".quanttide/devops");
-        std::fs::create_dir_all(&contract_dir).unwrap();
+        let scope_dir = d.path().join("packages/cli");
+        std::fs::create_dir_all(&scope_dir).unwrap();
         std::fs::write(
-            contract_dir.join("contract.yaml"),
-            "scopes:\n  cli:\n    dir: packages/cli\n    language: rust\n",
+            scope_dir.join("Cargo.toml"),
+            "[package]\nname = \"cli\"\nversion = \"0.1.0\"\n",
         )
         .unwrap();
-        std::fs::create_dir_all(d.path().join("packages/cli")).unwrap();
         let resolved = resolve_scope_dir("cli/v0.1.0", d.path());
         assert!(
             resolved.ends_with("packages/cli"),

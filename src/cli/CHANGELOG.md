@@ -5,6 +5,15 @@
 ### Changed
 
 - 根 scope 名由 `(root)` 改为 `root`（仓库默认 scope）：无 scope 前缀的版本归入 `root`，与云端 registry 口径一致；`release` / `build` / `plan` / `test` 输出与契约自动推断同步
+- skill 合并为单一 `qtcloud-devops` 技能：`qtcloud-devops-build` / `-deploy` / `-plan` / `-test` 四个子技能的内容并入 `assets/skills/qtcloud-devops/SKILL.md`，`assets/skills/` 只保留一个目录
+
+### Removed
+
+- 下线 Git 子模块（submodule）全部功能：移除 `source/git/submodule.rs`（`.gitmodules` 解析、`determine_submodule_status`、`scan_all_submodules`）、`code status` 组件同步视图与 `--offline` 参数、`release/status.rs` 的 `count_unreleased_in_submodule` 子模块特判，以及相关测试与文档；跨仓库协作改由 provider registry / dependency 承载
+- 下线本地 ROADMAP/TODO 规划：移除 `plan` 子命令（`plan doctor` / `plan audit` / `plan todo-from-audit` / `plan roadmap-from-audit` / `plan status` / `plan clean`）与 `source/roadmap.rs`；规划正本迁 provider plan API
+- 下线 `code audit --json` 到本地 `plan todo-from-audit` 的写入流水线；`--json` 改为供 CI / agent 消费
+- 下线仓库内 `.quanttide/devops/contract.yaml` 加载路径：`contract::load` 按仓库结构自动推断（provider `GET /contract` 对接见 v0.12.0-beta.1）
+- 下线 `qtcloud-devops-code` 技能，并同步 `qtcloud-devops` 技能中的组件同步 / 子模块 / 本地 ROADMAP 等旧口径描述
 
 ## [0.12.0-alpha.4] - 2026-12-13
 

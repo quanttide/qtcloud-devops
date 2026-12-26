@@ -1,10 +1,12 @@
 use std::path::Path;
 
-pub use quanttide_devops::contract::{load_or_default, Contract, ContractError};
+pub use quanttide_devops::contract::{Contract, ContractError};
 
-/// 加载契约。有 `contract.yaml` 则解析，无则自动推测。
+/// 加载契约。
+///
+/// 仓库内 `.quanttide/devops/contract.yaml` 加载路径已下线，当前按仓库结构自动推断。
 pub fn load(repo_path: &Path) -> Contract {
-    load_or_default(repo_path)
+    Contract::auto_detect(repo_path)
 }
 
 /// 显示当前契约的完整状态。
@@ -16,26 +18,13 @@ pub fn status(repo_path: &Path) {
 /// 写入指定 writer 的版本（可测试）。
 pub fn status_to(writer: &mut impl std::io::Write, repo_path: &Path) -> std::io::Result<()> {
     let c = load(repo_path);
-    let contract_path = repo_path.join(".quanttide/devops/contract.yaml");
-    let exists = contract_path.exists();
-
-    let status = if exists {
-        "✅ 已加载"
+    let source = if c.scopes.is_empty() {
+        "默认配置（未识别到 scope）"
     } else {
-        "⚠ 默认配置"
-    };
-    let loc = if exists {
-        format!("{}", contract_path.display())
-    } else {
-        "未找到，使用默认契约".into()
+        "按仓库结构自动推断"
     };
 
-    let mut o = format!(
-        "契约状态\n{}\n  配置文件:  {}\n  状态:      {}\n\n",
-        "-".repeat(40),
-        loc,
-        status,
-    );
+    let mut o = format!("契约状态\n{}\n  来源:      {}\n\n", "-".repeat(40), source,);
     o.push_str(&format!(
         "  Stages:\n    build:    {}\n    test:     {}（阈值 {}%）\n    release:  {}（pre_publish: {:?}）\n\n",
         c.stages.build.command.as_deref().unwrap_or("—"),
@@ -106,19 +95,18 @@ mod tests {
     }
 
     #[test]
-    fn test_status_to_with_contract() {
+    fn test_status_to_with_auto_detect_scope() {
         let d = tmpdir();
-        let contract_dir = d.path().join(".quanttide/devops");
-        std::fs::create_dir_all(&contract_dir).unwrap();
+        std::fs::create_dir_all(d.path().join("src/cli")).unwrap();
         std::fs::write(
-            contract_dir.join("contract.yaml"),
-            "stages:\n  test:\n    threshold: 80\nscopes:\n  cli:\n    dir: src/cli\n",
+            d.path().join("src/cli/Cargo.toml"),
+            "[package]\nname = \"cli\"\nversion = \"0.1.0\"\n",
         )
         .unwrap();
         let mut buf = Vec::new();
         status_to(&mut buf, d.path()).unwrap();
         let output = String::from_utf8_lossy(&buf);
-        assert!(output.contains("已加载"));
+        assert!(output.contains("自动推断"));
         assert!(output.contains("cli"));
     }
 }

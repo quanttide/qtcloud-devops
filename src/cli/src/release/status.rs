@@ -1,6 +1,6 @@
 //! 发布状态查询
 //!
-//! 提供查看仓库当前发布状态的能力：按 scope（组件/子模块）列出最新标签、
+//! 提供查看仓库当前发布状态的能力：按 scope（组件）列出最新标签、
 //! 未发布提交数、CHANGELOG 版本一致性和发布生命周期阶段。
 //!
 //! 状态枚举 [`ReleaseStatus`] 和状态快照 [`ReleaseState`] 由
@@ -139,13 +139,8 @@ pub fn status_to(writer: &mut impl std::io::Write, repo_path: &Path) -> std::io:
 /// 统计 scope 目录中自指定标签以来的未发布提交数。
 ///
 /// 返回 `Some(n)` 表示成功，`None` 表示 git 命令失败。
-/// 如果 `scope_dir` 是独立的 git 子仓库（子模块），委托给
-/// [`count_unreleased_in_submodule`]；否则在 `repo_path` 主仓库中，
-/// 用 `git rev-list --count tag..HEAD -- scope_dir` 统计。
+/// 在 `repo_path` 主仓库中用 `git rev-list --count tag..HEAD -- scope_dir` 统计。
 fn count_unreleased_in_dir(repo_path: &Path, tag: &str, scope_dir: &Path) -> Option<usize> {
-    if crate::source::git::is_git_repo(scope_dir) {
-        return count_unreleased_in_submodule(scope_dir, tag);
-    }
     let rel = scope_dir.strip_prefix(repo_path).unwrap_or(scope_dir);
     let rel_str = rel.to_string_lossy().trim_start_matches('/').to_string();
     let path_filter = if rel_str.is_empty() || rel_str == "." {
@@ -154,14 +149,6 @@ fn count_unreleased_in_dir(repo_path: &Path, tag: &str, scope_dir: &Path) -> Opt
         Some(rel_str.as_str())
     };
     crate::source::git::rev_list_count(repo_path, tag, path_filter)
-}
-
-/// 统计子模块中自指定标签以来的未发布提交数。
-///
-/// 返回 `Some(n)` 表示成功，`None` 表示 git 命令失败。
-/// 直接在子模块目录中执行 `git rev-list --count tag..HEAD`。
-fn count_unreleased_in_submodule(submodule_path: &Path, tag: &str) -> Option<usize> {
-    crate::source::git::rev_list_count(submodule_path, tag, None)
 }
 
 #[cfg(test)]
@@ -351,14 +338,11 @@ mod tests {
     fn test_collect_all_multiple_scopes() {
         let d = tempfile::tempdir().unwrap();
         git_init_test(d.path());
-        // 创建第二个 scope 目录
+        // 创建第二个 scope 目录（按仓库结构自动推断 scope）
         std::fs::create_dir_all(d.path().join("packages/lib")).unwrap();
-        // 写 contract 配置两个 scope
-        let contract_dir = d.path().join(".quanttide/devops");
-        std::fs::create_dir_all(&contract_dir).unwrap();
         std::fs::write(
-            contract_dir.join("contract.yaml"),
-            "scopes:\n  cli:\n    dir: .\n    language: rust\n    build_tool: cargo\n    registry: crate\n    release: {}\n  lib:\n    dir: packages/lib\n    language: rust\n    build_tool: cargo\n    registry: crate\n    release: {}\n",
+            d.path().join("packages/lib/Cargo.toml"),
+            "[package]\nname = \"lib\"\nversion = \"0.1.0\"\n",
         )
         .unwrap();
 
@@ -451,12 +435,10 @@ mod tests {
         )
         .unwrap();
 
-        // 写 contract 定义 scope
-        let contract_dir = d.path().join(".quanttide/devops");
-        std::fs::create_dir_all(&contract_dir).unwrap();
+        // 按仓库结构自动推断 scope
         std::fs::write(
-            contract_dir.join("contract.yaml"),
-            "scopes:\n  core:\n    dir: apps/core\n    language: rust\n    build_tool: cargo\n    registry: crate\n    release: {}\n",
+            d.path().join("apps/core/Cargo.toml"),
+            "[package]\nname = \"core\"\nversion = \"1.0.0\"\n",
         )
         .unwrap();
 
@@ -484,68 +466,5 @@ mod tests {
         assert_eq!(states[0].version_consistent, None);
         // version_consistent 不确定时不降级为 Inconsistent，保持 Latest
         assert_eq!(states[0].status, ReleaseStatus::Latest);
-    }
-
-    // ── count_unreleased_in_dir 失败 → Unknown ───────────────────
-
-    #[test]
-    fn test_collect_all_unknown() {
-        let d = tempfile::tempdir().unwrap();
-        git_init_test(d.path());
-        std::process::Command::new("git")
-            .args(["tag", "v1.0.0"])
-            .current_dir(d.path())
-            .output()
-            .unwrap();
-        // 在 scope 子目录创建空 git 仓库（有提交但无 tag）
-        std::fs::create_dir_all(d.path().join("broken-mod")).unwrap();
-        let _sub_commit = std::process::Command::new("git")
-            .args(["init", "-b", "main"])
-            .current_dir(d.path().join("broken-mod"))
-            .output()
-            .unwrap();
-        // 在子仓库中创建一个提交
-        std::process::Command::new("git")
-            .args(["config", "user.email", "t@t"])
-            .current_dir(d.path().join("broken-mod"))
-            .output()
-            .unwrap();
-        std::process::Command::new("git")
-            .args(["config", "user.name", "t"])
-            .current_dir(d.path().join("broken-mod"))
-            .output()
-            .unwrap();
-        std::fs::write(d.path().join("broken-mod/f"), "").unwrap();
-        std::process::Command::new("git")
-            .args(["add", "."])
-            .current_dir(d.path().join("broken-mod"))
-            .output()
-            .unwrap();
-        std::process::Command::new("git")
-            .args(["commit", "-m", "init"])
-            .current_dir(d.path().join("broken-mod"))
-            .output()
-            .unwrap();
-        // 在主仓库打 scoped tag
-        std::process::Command::new("git")
-            .args(["tag", "broken/v1.0.0"])
-            .current_dir(d.path())
-            .output()
-            .unwrap();
-        // broken-mod 中有提交但没有 broken/v1.0.0 这个 tag
-        // count_unreleased_in_submodule 执行 git rev-list broken/v1.0.0..HEAD 会失败 → None → Unknown
-
-        // 写 contract 指向 broken-mod
-        let contract_dir = d.path().join(".quanttide/devops");
-        std::fs::create_dir_all(&contract_dir).unwrap();
-        std::fs::write(
-            contract_dir.join("contract.yaml"),
-            "scopes:\n  broken:\n    dir: broken-mod\n    language: rust\n    build_tool: cargo\n    registry: crate\n    release: {}\n",
-        )
-        .unwrap();
-
-        let states = collect_all(d.path());
-        let broken = states.iter().find(|s| s.scope == "broken").unwrap();
-        assert_eq!(broken.status, ReleaseStatus::Unknown);
     }
 }

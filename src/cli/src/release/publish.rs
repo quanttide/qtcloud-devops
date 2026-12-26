@@ -374,14 +374,6 @@ mod tests {
         git_init(d.path());
         git_commit(d.path(), "init");
 
-        let contract_dir = d.path().join(".quanttide/devops");
-        std::fs::create_dir_all(&contract_dir).unwrap();
-        std::fs::write(
-            contract_dir.join("contract.yaml"),
-            "scopes:\n  cli:\n    dir: packages/cli\n    language: rust\n",
-        )
-        .unwrap();
-
         let scope_dir = d.path().join("packages/cli");
         std::fs::create_dir_all(&scope_dir).unwrap();
         std::fs::write(

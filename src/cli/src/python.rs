@@ -1,84 +1,10 @@
-use crate::source::git::submodule::{scan_repo_state, RepoState};
-use pyo3::exceptions::{PyRuntimeError, PyValueError};
+//! Python 扩展模块入口（maturin 构建产物 `qtcloud_devops_cli._native`）。
+//!
+//! Git 子模块（`scan_repo`）能力已于 v0.12.0-alpha.5 下线，暂留空模块占位。
+
 use pyo3::prelude::*;
-use std::path::PathBuf;
-
-fn resolve_path(path: &str) -> PyResult<PathBuf> {
-    let root = PathBuf::from(path);
-    std::fs::canonicalize(&root)
-        .map_err(|e| PyValueError::new_err(format!("无法解析路径 '{}': {}", path, e)))
-}
-
-fn state_to_dict(state: &RepoState) -> PyResult<PyObject> {
-    let json_str = serde_json::to_string_pretty(state)
-        .map_err(|e| PyRuntimeError::new_err(format!("序列化失败: {}", e)))?;
-    Python::with_gil(|py| {
-        let json_mod = py.import("json")?;
-        let result: PyObject = json_mod.call_method1("loads", (json_str,))?.into();
-        Ok(result)
-    })
-}
-
-#[pyfunction]
-fn scan_repo(path: String) -> PyResult<PyObject> {
-    let canonical = resolve_path(&path)?;
-    let state = scan_repo_state(&canonical)
-        .map_err(|e| PyRuntimeError::new_err(format!("扫描仓库失败: {}", e)))?;
-    state_to_dict(&state)
-}
 
 #[pymodule]
-fn _native(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(scan_repo, m)?)?;
+fn _native(_py: Python<'_>, _m: &Bound<'_, PyModule>) -> PyResult<()> {
     Ok(())
-}
-
-#[cfg(test)]
-#[cfg(feature = "python")]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_py_resolve_path_valid() {
-        assert!(resolve_path(".").is_ok());
-    }
-    #[test]
-    fn test_py_resolve_path_invalid() {
-        assert!(resolve_path("/__kse_no_such_path__").is_err());
-    }
-    #[test]
-    fn test_state_to_dict_empty() {
-        let state = RepoState {
-            root_path: std::path::PathBuf::from("/tmp"),
-            submodules: vec![],
-            total: 0,
-            clean_count: 0,
-            needs_attention: vec![],
-        };
-        assert!(state_to_dict(&state).is_ok());
-    }
-    #[test]
-    fn test_state_to_dict_with_submodule() {
-        let sm = Submodule {
-            name: "libs/foo".into(),
-            path: std::path::PathBuf::from("libs/foo"),
-            url: "https://example.com/foo.git".into(),
-            tracked_branch: "main".into(),
-            parent_pointer: gix::ObjectId::null(),
-            local_head: gix::ObjectId::null(),
-            remote_head: gix::ObjectId::null(),
-            status: SubmoduleStatus::Clean,
-            ahead_count: 0,
-            behind_count: 0,
-            remote_unreachable: false,
-        };
-        let state = RepoState {
-            root_path: std::path::PathBuf::from("/tmp"),
-            submodules: vec![sm],
-            total: 1,
-            clean_count: 1,
-            needs_attention: vec![],
-        };
-        assert!(state_to_dict(&state).is_ok());
-    }
 }

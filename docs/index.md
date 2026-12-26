@@ -13,8 +13,11 @@ pip install qtcloud-devops-cli
 ## 快速开始
 
 ```bash
-# 查看子模块状态
-qtcloud-devops code status
+# 聚合状态
+qtcloud-devops status
+
+# 代码质量审计
+qtcloud-devops code audit
 
 # 预发布版本
 qtcloud-devops release stage -v cli/v0.4.1-rc.1
@@ -28,7 +31,7 @@ qtcloud-devops release publish -v cli/v0.4.1 -y
 - [用户指南](user-guide/index.md) — 完整 DevOps 八步流程
 - [CLI 参考](api-references/cli/index.md) — release / code / plan
 - [发布管理](api-references/cli/release.md) — release stage / publish / retire / status
-- [子模块管理](api-references/cli/code.md) — code status / sync / retire
+- [代码质量审计](api-references/cli/code.md) — code audit
 - [版本规划](api-references/cli/plan.md) — plan status / show / init / add / done / clean / delete
 - [安装指南](api-references/cli/install.md) — pip / cargo / GitHub Releases
 - [Provider API](api-references/provider/plan.md) — plan / revision / artifact / use-case

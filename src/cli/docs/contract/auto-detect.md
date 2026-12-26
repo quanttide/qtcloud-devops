@@ -1,22 +1,19 @@
 # 契约自动推断
 
-无 `.quanttide/devops/contract.yaml` 时，按仓库结构自动生成契约。
+本地 `.quanttide/devops/contract.yaml` 加载路径已下线（v0.12.0-alpha.5）；
+`contract::load` 按仓库结构自动生成契约（provider `GET /contract` 对接见规划中的 beta.1）。
 
 ## 加载流程
 
 ```
 load(repo_path)
   │
-  ├─ .quanttide/devops/contract.yaml 存在?
-  │   ├─ Y → serde 解析 → Contract
-  │   └─ N → auto_detect_contract(repo_path)
-  │           ├─ 扫描 src/*/ packages/*/ apps/*/ 下项目配置文件
-  │           │   有匹配 → 每个子目录生成一个 Scope
-  │           │   无匹配 → scope 为空
-  │           ├─ 根目录语言可识别? → 插入 root scope
-  │           └─ 返回 Contract（stages/platform/scopes 均默认值）
-  │
-  └─ 返回 Contract
+  └─ Contract::auto_detect(repo_path)
+       ├─ 扫描 src/*/ packages/*/ apps/*/ 下项目配置文件
+       │   有匹配 → 每个子目录生成一个 Scope
+       │   无匹配 → scope 为空
+       ├─ 根目录语言可识别? → 插入 root scope
+       └─ 返回 Contract（stages/platform/scopes 均默认值）
 ```
 
 ## Monorepo 布局约定
