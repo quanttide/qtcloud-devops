@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [0.1.0-alpha.7] - 2026-12-26
+
+### Fixed
+
+- registry `Scope.package` 唯一性按 `language` 收窄：同一 `language` 下 `package` 唯一（冲突 409），不同语言允许同名（如 `quanttide-core-toolkit` 的 npm / crates / PyPI 包都叫 `quanttide-core`）；新增 scope 与 `PATCH` 均按 scope 的 `language` 判重
+
 ## [0.1.0-alpha.6] - 2026-12-26
 
 ### Added
