@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [0.1.0-alpha.4] - 2026-12-26
+
+### Added
+
+- registry 支持更新 scope 元数据：`PATCH /repos/{repo}/scopes/{scope}`（`{dir?, language?}` 按需提供、空串清除；`name` / `repo` 等未知字段 400；200 返回更新后的 scope）——补正此前只能创建不能修正 `dir` / `language` 的缺口
+
 ## [0.1.0-alpha.3] - 2026-12-26
 
 ### Changed
