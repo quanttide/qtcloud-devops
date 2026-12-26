@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## [0.1.0-alpha.6] - 2026-12-26
+
+### Added
+
+- 跨仓库 scope 依赖登记（dependency）API：`/repos/{repo}/scopes/{scope}/dependencies`、`/repos/{repo}/scopes/{scope}/versions/{version}/dependencies`（`GET / PUT / DELETE`，`PUT` 幂等整份上报）与 `/repos/{repo}/scopes/{scope}/dependents`（反向查询）——版本锂定的依赖登记，`deps[]` 为 `{repo, scope, type, version?}`，`type` 必填（`code` 直接代码库引用 / `api` API 间接引用）；校验目标 scope / 版本已登记、去重、自依赖与 `code` 边成环（`api` 边允许成环）；来源字段沿用 `created_by` / `created_at` / `updated_by` / `updated_at`；设计文档 `docs/api-references/provider/dependency.md`
+- registry `Scope` 增加可选 `package` 字段（对外包标识：Go module path / npm 包名 / crate 名 / pub 包名 / PyPI 发行名）：`POST /repos/{repo}/scopes` 与 `PATCH /repos/{repo}/scopes/{scope}` 支持，全账本唯一（冲突 409），空串清除
+
+### Changed
+
+- 网关路由与 `manifests/terraform/outputs.tf` 审计清单补登记 5 条 dependency 路由（41 → 46）
+
 ## [0.1.0-alpha.5] - 2026-12-26
 
 ### Added
