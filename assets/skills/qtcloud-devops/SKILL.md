@@ -34,7 +34,6 @@ status（看数据）→ audit（对照标准做评价）→ 按生命周期执�
 | `qtcloud-devops deploy init --scope <scope> --domain <域名>` | 一键生成/升级部署能力（workflow + terraform） |
 | `qtcloud-devops deploy status [--scope <scope>]` | 部署就绪度六项检查 |
 | `qtcloud-devops deploy audit [--scope <scope>]` | 部署配置一致性/漂移审计 |
-| `qtcloud-devops code audit [--json]` | 代码审计（JSON 输出供 CI / agent 消费） |
 
 `status` / `audit` / `doctor status` / `contract status` / `deploy status` 为读操作；`clean` 与各 `publish` / `init` 为写入操作。
 

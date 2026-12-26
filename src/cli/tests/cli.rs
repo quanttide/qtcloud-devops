@@ -10,7 +10,7 @@ fn test_cli_help_succeeds() {
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("release"));
-    assert!(stdout.contains("code"));
+    assert!(stdout.contains("deploy"));
 }
 
 #[test]
@@ -28,12 +28,6 @@ fn test_cli_publish_help() {
     assert!(output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).contains("registry"));
     assert!(String::from_utf8_lossy(&output.stdout).contains("version"));
-}
-
-#[test]
-fn test_cli_code_help() {
-    let output = cli().arg("code").arg("--help").output().unwrap();
-    assert!(output.status.success());
 }
 
 #[test]
@@ -301,14 +295,6 @@ fn test_cli_test_status() {
 }
 
 #[test]
-fn test_cli_code_audit_help() {
-    let output = cli().args(["code", "--help"]).output().unwrap();
-    assert!(output.status.success());
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("audit"));
-}
-
-#[test]
 fn test_cli_doctor_help() {
     let output = cli().args(["doctor", "--help"]).output().unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -319,6 +305,8 @@ fn test_cli_doctor_help() {
 fn test_cli_removed_legacy_commands() {
     let output = cli().args(["plan", "--help"]).output().unwrap();
     assert!(!output.status.success(), "plan 命令已下线");
+    let output = cli().args(["code", "--help"]).output().unwrap();
+    assert!(!output.status.success(), "code 命令已下线");
     let d = tempfile::tempdir().unwrap();
     let output = cli()
         .args(["code", "status"])

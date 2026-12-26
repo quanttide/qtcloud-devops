@@ -17,11 +17,6 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// 代码质量命令集
-    Code {
-        #[command(subcommand)]
-        action: CodeAction,
-    },
     /// 构建状态管理
     Build {
         #[command(subcommand)]
@@ -166,22 +161,6 @@ enum DoctorAction {
     Status,
 }
 
-#[derive(Subcommand)]
-enum CodeAction {
-    /// 审计代码质量：scope 目录、TODO/FIXME 密度、语法检查
-    Audit {
-        #[arg(default_value = ".")]
-        path: PathBuf,
-        /// 以 JSON 格式输出（供 CI / agent 消费）
-        #[arg(long)]
-        json: bool,
-    },
-}
-
-fn resolve_path(path: &PathBuf) -> Result<PathBuf, String> {
-    std::fs::canonicalize(path).map_err(|e| format!("无法解析路径 '{}': {}", path.display(), e))
-}
-
 fn repo_path() -> PathBuf {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let output = std::process::Command::new("git")
@@ -206,7 +185,6 @@ fn main() {
 
 fn dispatch(cli: Cli) -> Result<(), String> {
     match cli.command {
-        Commands::Code { action } => run_code(action),
         Commands::Build { action } => run_build(action),
         Commands::Test { action } => run_test(action),
         Commands::Release { action } => run_release(action),
@@ -491,7 +469,6 @@ fn run_help() -> Result<(), String> {
     println!("  deploy init / status / audit");
     println!();
     println!("Cross-stage:");
-    println!("  code audit");
     println!("  contract status");
     println!("  doctor status");
     println!();
@@ -528,37 +505,4 @@ fn run_overall_audit() -> Result<(), String> {
     println!();
     let items = qtcloud_devops_cli::release::audit(&rp, None)?;
     print_audit_results(&items)
-}
-
-fn run_code(action: CodeAction) -> Result<(), String> {
-    match action {
-        CodeAction::Audit { path, json } => {
-            let root = resolve_path(&path)?;
-            if json {
-                let output = qtcloud_devops_cli::code::audit_json(&root);
-                println!("{}", output);
-            } else {
-                qtcloud_devops_cli::code::audit(&root);
-            }
-            Ok(())
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_resolve_path_valid() {
-        let p = resolve_path(&std::env::current_dir().unwrap().join("Cargo.toml"));
-        assert!(p.is_ok());
-        assert!(p.unwrap().is_absolute());
-    }
-
-    #[test]
-    fn test_resolve_path_invalid() {
-        let result = resolve_path(&PathBuf::from("/__nonexistent_path_12345__"));
-        assert!(result.is_err());
-    }
 }

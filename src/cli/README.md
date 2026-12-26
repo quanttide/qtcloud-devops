@@ -34,8 +34,6 @@ qtcloud-devops test status          # 查看测试状态（读缓存）
 qtcloud-devops test run              # 运行测试 + 覆盖率
 qtcloud-devops test clean            # 清理缓存的测试结果
 
-# 代码质量审计
-qtcloud-devops code audit [path] [--json]
 
 # 发布
 qtcloud-devops release publish                       # 自动检测版本 + 发布
@@ -53,7 +51,7 @@ qtcloud-devops doctor status          # 检查外部依赖
 
 ### 规则
 
-- `code audit`：路径默认为当前目录 `.`；`--json` 输出供 CI / agent 消费
+
 - 本地 ROADMAP/TODO 规划命令（`plan`）已下线；规划正本在 provider plan API
 - `release publish`：`-v` 省略时自动检测版本号
 - `release publish --dry-run`：仅预览不执行

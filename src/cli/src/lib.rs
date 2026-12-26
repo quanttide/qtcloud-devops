@@ -1,5 +1,4 @@
 pub mod build;
-pub mod code;
 pub mod contract;
 pub mod doctor;
 pub mod platform;

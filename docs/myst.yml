@@ -26,7 +26,6 @@ project:
           children:
             - file: api-references/cli/index.md
             - file: api-references/cli/release.md
-            - file: api-references/cli/code.md
             - file: api-references/cli/plan.md
             - file: api-references/cli/install.md
         - title: Provider

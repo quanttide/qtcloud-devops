@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Removed
+
+- 下线 `code audit` 与 `code` 命令 / 模块：移除 `code/audit.rs`（9 项文本级检查、`AuditPlan` JSON 输出）、`code` 子命令与 `--json` 输出，以及相关测试 / 文档 / 技能口径；代码质量门禁归 CI 与 `qtcloud-code` 等外部工具
+
 ## [0.12.0-alpha.5] - 2026-12-27
 
 ### Changed

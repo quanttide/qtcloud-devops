@@ -19,7 +19,6 @@
 | `tests/mock.rs` | `build` + `test` + `release` | mock 编排 | ~31 |
 | `tests/release.rs` | `release` | 集成 | ~15 |
 | `src/lib.rs` (内嵌) | 各模块纯函数 | 单元 | ~308 |
-| `src/main.rs` (内嵌) | CLI 参数解析 | 单元 | ~2 |
 
 ## tests/cli.rs — CLI 端到端测试
 
@@ -27,13 +26,13 @@
 
 **测试范围：**
 - `--help` / `--version` 输出
-- 各子命令 `--help`（code / release / contract / test / build）
+- 各子命令 `--help`（release / contract / test / build）
 - `release publish -v vX.Y.Z -y` 在临时 git 仓库中的完整流程
 - `release publish` 自动生成 CHANGELOG
 - `release publish` gh 未安装时的降级
 - `contract status` / `build status` / `release status` / `test status`
 - `test run` 在临时 Cargo 项目中
-- 已下线命令（`plan`、`code status`）返回非 0
+- 已下线命令（`plan`、`code`）返回非 0
 
 ## tests/mock.rs — mock 编排测试
 

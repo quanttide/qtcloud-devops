@@ -28,7 +28,6 @@ contract status  契约内容
 ```
 test audit      函数覆盖率/错误变体覆盖 vs 契约质量门禁
 release audit   版本/配置/CHANGELOG/工作区/标签/远程/GH Release 6+1 项
-code audit      文本级代码质量门禁（9 项检查）
 ```
 
 输出：✅/❌。门禁不达标退出码 1。
