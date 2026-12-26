@@ -28,7 +28,8 @@
 
 - 仓库名、scope 名：字母、数字、下划线、点、连字符、括号（`ValidName`）。
 - 仓库名全局唯一；scope 在同一 `repo` 下唯一；版本在同一 `(repo, scope)` 下唯一。
-- `package` 全账本唯一（已登记在别的 scope 上 → 409 `conflict`）；不做格式限制（仅 trim）。
+- `package` 在同一 `language` 下唯一（已登记在同一 `language` 的其它 scope 上 → 409 `conflict`）；
+  不同语言允许同名（如 npm / crates / PyPI 的 `quanttide-core`）；不做格式限制（仅 trim）。
 - 同一版本号可存在于不同 scope（如 `cli/v0.12.0` 与 `provider/v0.12.0`）。
 - 父资源不存在时（仓库/scope）返回 404，不创建子资源。
 - scope 的 `name` / `repo` 不可改；`dir` / `language` / `package` 可经 `PATCH` 按需更新（空串清除），

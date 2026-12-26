@@ -154,12 +154,13 @@ func (s *Service) handleCreateScope(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
+	lang := strings.TrimSpace(req.Language)
 	pkg := strings.TrimSpace(req.Package)
 	if pkg != "" {
-		occupied, err := s.findScopeByPackage(pkg, "")
+		occupied, err := s.findScopeByPackage(pkg, lang, "")
 		if err == nil {
 			writeError(w, http.StatusConflict, "conflict",
-				fmt.Sprintf("package %s 已登记在 scope %s/%s（id: %s）", pkg, occupied.Repo, occupied.Name, occupied.ID))
+				fmt.Sprintf("package %s（language=%s）已登记在 scope %s/%s（id: %s）", pkg, lang, occupied.Repo, occupied.Name, occupied.ID))
 			return
 		}
 		if !errors.Is(err, storage.ErrNotFound) {
@@ -172,7 +173,7 @@ func (s *Service) handleCreateScope(w http.ResponseWriter, r *http.Request) {
 		Repo:      repoRec.Name,
 		Name:      name,
 		Dir:       strings.TrimSpace(req.Dir),
-		Language:  strings.TrimSpace(req.Language),
+		Language:  lang,
 		Package:   pkg,
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -252,10 +253,10 @@ func (s *Service) handlePatchScope(w http.ResponseWriter, r *http.Request) {
 	if req.Package != nil {
 		pkg := strings.TrimSpace(*req.Package)
 		if pkg != "" {
-			occupied, err := s.findScopeByPackage(pkg, scopeRec.ID)
+			occupied, err := s.findScopeByPackage(pkg, scopeRec.Language, scopeRec.ID)
 			if err == nil {
 				writeError(w, http.StatusConflict, "conflict",
-					fmt.Sprintf("package %s 已登记在 scope %s/%s（id: %s）", pkg, occupied.Repo, occupied.Name, occupied.ID))
+					fmt.Sprintf("package %s（language=%s）已登记在 scope %s/%s（id: %s）", pkg, scopeRec.Language, occupied.Repo, occupied.Name, occupied.ID))
 				return
 			}
 			if !errors.Is(err, storage.ErrNotFound) {
@@ -410,14 +411,15 @@ func (s *Service) findScope(repoName, name string) (*Scope, error) {
 	return nil, storage.ErrNotFound
 }
 
-// findScopeByPackage 按对外包名查找占用该 package 的 scope（excludeID 非空时排除自身）。
-func (s *Service) findScopeByPackage(pkg, excludeID string) (*Scope, error) {
+// findScopeByPackage 按 (language, package) 查找占用该包名的 scope（excludeID 非空时排除自身）。
+// 唯一性按 language 收窄：不同语言允许同名（如 npm / crates / PyPI 的 quanttide-core）。
+func (s *Service) findScopeByPackage(pkg, language, excludeID string) (*Scope, error) {
 	items, err := s.scopes.List()
 	if err != nil {
 		return nil, err
 	}
 	for _, it := range items {
-		if it.Package == pkg && it.ID != excludeID {
+		if it.Package == pkg && it.Language == language && it.ID != excludeID {
 			return it, nil
 		}
 	}

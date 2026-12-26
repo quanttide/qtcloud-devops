@@ -204,8 +204,8 @@
   示例：`quanttide-core-toolkit/go` → `github.com/quanttide/quanttide-core-toolkit/packages/go`；
   `quanttide-auth-toolkit/typescript` → `quanttide-auth`；`quanttide-auth-toolkit/react` →
   `react-quanttide-auth`。
-- 校验：trim；不做枚举 / 格式限制；**全账本唯一**（已登记在别的 scope 上 → 409 `conflict`）；
-  `PATCH` 传空串清除。
+- 校验：trim；不做枚举 / 格式限制；**同一 `language` 下唯一**（已登记在同一 `language` 的其它 scope 上 →
+  409 `conflict`；不同语言允许同名，如 npm / crates / PyPI 的 `quanttide-core`）；`PATCH` 传空串清除。
 - 接口变化：
   - `POST /repos/{repo}/scopes`：`{name, dir?, language?, package?}`
   - `PATCH /repos/{repo}/scopes/{scope}`：`{dir?, language?, package?}`（按需提供，空串清除；其余按未知字段 400）

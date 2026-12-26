@@ -377,15 +377,26 @@ func TestScopePackage(t *testing.T) {
 		t.Errorf("package = %q, 期望 quanttide-auth（trim）", ts.Package)
 	}
 
-	// 全账本唯一：别的仓库 scope 不能占用同一个 package。
+	// 同一 language 下 package 唯一：别的仓库同语言 scope 不能占用同名包。
 	rec = doRequest(t, mux, http.MethodPost, "/repos/qtcloud-auth/scopes",
-		`{"name":"lite","package":"quanttide-auth"}`)
+		`{"name":"lite","language":"typescript","package":"quanttide-auth"}`)
 	if rec.Code != http.StatusConflict {
-		t.Fatalf("重复 package = %d, 期望 409（body: %s）", rec.Code, rec.Body.String())
+		t.Fatalf("同语言重复 package = %d, 期望 409（body: %s）", rec.Code, rec.Body.String())
 	}
 
-	// PATCH 设置 / 冲突 / 保留自身 / 清空。
-	createScope(t, mux, "quanttide-auth-toolkit", "react")
+	// 不同语言允许同名包（如 npm / crates / PyPI 的 quanttide-core）。
+	rec = doRequest(t, mux, http.MethodPost, "/repos/qtcloud-auth/scopes",
+		`{"name":"cli","language":"rust","package":"quanttide-auth"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("跨语言同名 package = %d, 期望 201（body: %s）", rec.Code, rec.Body.String())
+	}
+
+	// PATCH 设置 / 同语言冲突 / 自身保留 / 清空。
+	rec = doRequest(t, mux, http.MethodPost, "/repos/quanttide-auth-toolkit/scopes",
+		`{"name":"react","language":"typescript"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST react scope = %d（body: %s）", rec.Code, rec.Body.String())
+	}
 	rec = doRequest(t, mux, http.MethodPatch, "/repos/quanttide-auth-toolkit/scopes/react",
 		`{"package":"react-quanttide-auth"}`)
 	if rec.Code != http.StatusOK {
