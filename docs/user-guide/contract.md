@@ -1,0 +1,169 @@
+# 契约（contract）教程
+
+契约是量潮 DevOps 云的规则正本：规定仓库有哪些 scope、每个阶段跑什么命令与阈值、版本号从哪里读、载体平台与制品库是什么。provider 读取并下发契约，CLI / CI / studio 按契约对齐行为；契约本身不是版本登记（不带 `id`、`repo`、`version`）。
+
+## 四维结构
+
+| 维度 | 字段 | 说明 |
+|------|------|------|
+| 时序（stages） | `build` / `test` / `release` | 各阶段命令、覆盖率阈值、changelog 名、发布前动作 |
+| 载体（platform） | `source_control` / `pipeline` / `artifact_registry` | 源码托管 / CI / 制品库 |
+| 事实源（sources） | `version` | 版本号来源（`type` 与可选的 `path`） |
+| 上下文（scopes） | `scopes` | scope 边界：目录、语言、构建工具、发布目标、`ci_workflow` 等 |
+
+## 获取契约
+
+```bash
+# 本地（cd src/provider && go run ./cmd/server）
+curl localhost:8080/contract
+
+# 线上网关（/qtcloud-devops/* 转发到 provider 根路径）
+curl https://api.quanttide.com/qtcloud-devops/contract
+```
+
+- 正本在云端 OSS：桶 `qtcloud-devops-provider`，对象键 `contract.yaml`（由 `QDEV_OPS_CONTRACT_KEY` 指定）。
+  本地 / CI 用 `file` 驱动时读取 `<QDEV_OPS_STORAGE_PATH>/contract.yaml`（默认 `data/contract.yaml`）。
+- provider 每次请求都从 `quanttide-core` 的 `storage` 重读契约，所以改动契约不需要重启或发镜像版本。
+- YAML 的 `scopes` 是「名称 → 配置」映射；响应中转为有序数组（保留声明顺序），每项带 `name`；未声明 `scopes` 时返回 `[]`。
+
+## YAML 示例
+
+```yaml
+stages:
+  build:
+    command: cargo build --release
+  test:
+    command: cargo test
+    threshold: 80
+  release:
+    changelog: CHANGELOG.md
+    pre_publish:
+      - cargo publish
+
+platform:
+  source_control: github
+  pipeline: github_actions
+  artifact_registry: crates
+
+sources:
+  version:
+    type: cargo
+
+scopes:
+  cli:
+    dir: src/cli
+    language: rust
+    build_tool: cargo
+    registry: crates
+    test_threshold: 90
+    ci_workflow: release-cli
+```
+
+## 响应示例
+
+```json
+{
+  "stages": {
+    "build": {"command": "cargo build --release"},
+    "test": {"command": "cargo test", "threshold": 80},
+    "release": {"changelog": "CHANGELOG.md", "pre_publish": ["cargo publish"]}
+  },
+  "platform": {
+    "source_control": "github",
+    "pipeline": "github_actions",
+    "artifact_registry": "crates"
+  },
+  "sources": {
+    "version": {"type": "cargo"}
+  },
+  "scopes": [
+    {
+      "name": "cli",
+      "dir": "src/cli",
+      "language": "rust",
+      "build_tool": "cargo",
+      "registry": "crates",
+      "test_threshold": 90,
+      "ci_workflow": "release-cli"
+    }
+  ]
+}
+```
+
+## 字段说明
+
+### stages（全局阶段）
+
+| 字段 | 说明 |
+|------|------|
+| `build.command` | 构建命令（如 `cargo build --release`） |
+| `test.command` | 测试命令（如 `cargo test`） |
+| `test.threshold` | 覆盖率阈值（百分比）；scope 可用 `test_threshold` 覆盖 |
+| `release.changelog` | CHANGELOG 文件路径（默认 `CHANGELOG.md`） |
+| `release.pre_publish` | 发布前动作命令列表（如 `cargo publish`） |
+
+### platform（载体）
+
+| 字段 | 取值（消费方口径） |
+|------|--------------------|
+| `source_control` | `github` / `gitlab` / `gitee` |
+| `pipeline` | `github_actions` / `gitlab_ci` / `jenkins` |
+| `artifact_registry` | `crates` / `pypi` / `pubdev` / `npm` / `github_releases` / `docker` / `none` |
+
+### sources（事实源）
+
+| 字段 | 说明 |
+|------|------|
+| `version.type` | 版本号来源：`cargo` / `pyproject` / `tag_only` / `pubspec` / `package_json` / `auto`（默认） |
+| `version.path` | 可选；版本配置文件的相对路径 |
+
+### scopes（边界）
+
+YAML 中每个键名即为 `scopes[].name`（与 registry 的 scope 名一致，如 `cli`、`provider`、`root`）。
+
+| 字段 | 说明 |
+|------|------|
+| `name` | 只读；YAML 映射的键名，响应中标出 |
+| `dir` | 该 scope 的目录（目录匹配用，`root` 为 `.`） |
+| `language` | `rust` / `python` / `go` / `dart` / `typescript` |
+| `framework` | 可选；框架名（自由文本） |
+| `build_tool` | `cargo` / `uv` / `go` / `flutter` / `npm` |
+| `registry` | 发布目标注册源（取值同 `platform.artifact_registry`） |
+| `release` | 可选；覆盖全局 `stages.release`（`changelog` / `pre_publish`） |
+| `test_threshold` | 可选；覆盖全局 `stages.test.threshold` |
+| `ci_workflow` | 可选；该 scope 的 CI workflow 名（如 `release-cli`）；省略时按 `build-{scope}` 推导 |
+
+覆盖语义为**浅覆盖**：scope 有值用 scope 的，没有则用全局，不做深度合并（如只覆盖 `changelog` 时 `pre_publish` 仍走全局）。默认值由消费方（CLI）补齐：`stages.test.threshold` 默认 `70`，`stages.release.changelog` 默认 `CHANGELOG.md`；provider 只解析与下发，不补默认、不做字段校验。
+
+## 更新契约
+
+- 线上：上传替换 OSS 桶 `qtcloud-devops-provider` 的对象 `contract.yaml`（改契约 = 传对象，不发镜像版本）。
+- 本地 / CI：直接编辑 `<QDEV_OPS_STORAGE_PATH>/contract.yaml`（默认 `data/contract.yaml`），下一次 `GET /contract` 立即生效。
+
+```bash
+# 更新后回读确认
+curl localhost:8080/contract
+```
+
+## 错误与校验
+
+| HTTP | code | 场景 |
+|------|------|------|
+| 404 | `not_found` | 契约对象不存在 |
+| 502 | `contract_unavailable` | 存储读取失败或 YAML 解析失败（如 `scopes` 不是映射） |
+
+- 契约字段以 provider 的下发结构为准：未在下发结构中的 YAML 键会被忽略，不会出现在响应里。
+- 没有单独的写接口：写契约就是替换对象（OSS 上传 / 本地文件）。
+- 契约不校验业务一致性：scope 名是否已在 registry 登记、release 记录的版本是否存在，均由消费方各自前置校验。
+
+## 消费方（当前落地状态）
+
+- provider：只负责读取与下发 `GET /contract`，不消费契约内容、不调 CLI。
+- CLI：本地 `.quanttide/devops/contract.yaml` 加载路径已下线，目前 `contract::load` 按仓库结构自动推断（`qtcloud-devops contract status` 可查看），provider `GET /contract` 对接在规划中；`ci_workflow`、`test_threshold`、`release.*` 等字段已按上述口径被 CLI 使用。
+- CI：仓库 `.github/workflows` 目前尚未读取契约，触发条件仍是 tag（`cli/*`、`provider/**` 等）与路径过滤。
+
+## 相关
+
+- 契约接口设计：`src/provider/docs/contract.md`
+- 契约数据模型与默认值：`src/cli/docs/contract/config.md`
+- 阶段流程总览：[DevOps 流程](index.md)

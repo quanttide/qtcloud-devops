@@ -19,6 +19,7 @@ project:
         - file: user-guide/plan.md
         - file: user-guide/develop.md
         - file: user-guide/release.md
+        - file: user-guide/contract.md
     - title: API参考
       children:
         - title: CLI

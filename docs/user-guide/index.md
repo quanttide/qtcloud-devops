@@ -16,6 +16,7 @@
 | 发布 | release | 发布记录状态机 `staged → published → retired` |
 | 部署 | deployment | 部署目标、环境与生效状态（只读计算 `summary`） |
 | 跨仓库 | dependency | 版本依赖的跨仓库 scope（`code` 直接代码库引用 / `api` API 间接引用） |
+| 契约 | contract | 跨阶段规则正本：阶段命令与阈值、版本来源、scope 边界与 `ci_workflow`（见 [契约教程](contract.md)） |
 
 各记录的字段与校验见 [Provider API 参考](../api-references/provider/plan.md)：
 [plan](../api-references/provider/plan.md) / [revision](../api-references/provider/revision.md) /
@@ -175,6 +176,8 @@ curl 'localhost:8080/releases?scope=cli&status=published'
 curl localhost:8080/contract
 ```
 
+契约的字段与更新方式见 [契约教程](contract.md)。
+
 各版本记录的列表接口：`plans` / `revisions` / `artifacts` / `use-cases` / `deployments` / `dependencies`，
 均挂在 `/repos/{repo}/scopes/{scope}/` 下，按 `version` 升序返回；单版本资源是对应单数路径（`plan` / `revision` / `artifact` / `use-case` / `deployment`）或 `dependencies`。
 
@@ -185,4 +188,5 @@ curl localhost:8080/contract
 | [版本规划](plan.md) | 用 provider plan API 管理版本规划 |
 | [开发阶段](develop.md) | 用 provider revision API 登记 develop 阶段的修订 |
 | [发布教程](release.md) | CLI 侧 tag / GitHub Release / 注册源发布流程 |
+| [契约教程](contract.md) | 契约四维结构、获取与更新 |
 | [Provider API 参考](../api-references/provider/plan.md) | plan / revision / artifact / use-case / deployment / dependency |
