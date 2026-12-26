@@ -37,6 +37,7 @@ type Scope struct {
 	Name      string    `json:"name"`
 	Dir       string    `json:"dir,omitempty"`
 	Language  string    `json:"language,omitempty"`
+	Package   string    `json:"package,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }

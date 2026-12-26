@@ -161,6 +161,18 @@ func TestDeploymentsRouteWired(t *testing.T) {
 	}
 }
 
+func TestDependenciesRouteWired(t *testing.T) {
+	h := newTestApp(t)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/repos/missing/scopes/cli/dependencies", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET dependencies（仓库不存在）= %d, 期望 404", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"not_found"`) {
+		t.Errorf("应由 dependency 处理器返回 JSON 错误，body = %s", rec.Body.String())
+	}
+}
+
 func TestReleasesRouteWired(t *testing.T) {
 	h := newTestApp(t)
 	rec := httptest.NewRecorder()

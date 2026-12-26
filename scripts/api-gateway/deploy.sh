@@ -8,7 +8,8 @@
 #
 # 对外路径统一为 /qtcloud-devops/*，provider 后端为 /*（路由直挂，不带 /api 前缀）：
 # 契约 /contract、注册表 /repos/*、规划 /…/plan、修订 /…/revision、制品 /…/artifact、
-# 用例 /…/use-case、发布记录 /releases/* 与健康检查 /healthz。
+# 用例 /…/use-case、部署 /…/deployment、依赖 /…/dependencies 与 /…/dependents、
+# 发布记录 /releases/* 与健康检查 /healthz。
 #
 # 鉴权头必须显式透传：API 网关默认不透传 Authorization，需声明 RequestParameter
 # (Location=HEAD) 并用 ServiceParametersMap 映射到后端同名头，否则 provider 收不到凭据。
@@ -98,6 +99,12 @@ APIS=(
   "qtcloud-devops-repo-scope-version-deployment|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/deployment|/repos/{repo}/scopes/{scope}/versions/{version}/deployment|1"
   "qtcloud-devops-repo-scope-version-deployment-put|PUT|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/deployment|/repos/{repo}/scopes/{scope}/versions/{version}/deployment|1"
   "qtcloud-devops-repo-scope-version-deployment-delete|DELETE|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/deployment|/repos/{repo}/scopes/{scope}/versions/{version}/deployment|1"
+  # dependency：跨仓库 scope 依赖登记与反向查询
+  "qtcloud-devops-repo-scope-dependencies|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/dependencies|/repos/{repo}/scopes/{scope}/dependencies|1"
+  "qtcloud-devops-repo-scope-version-dependencies|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/dependencies|/repos/{repo}/scopes/{scope}/versions/{version}/dependencies|1"
+  "qtcloud-devops-repo-scope-version-dependencies-put|PUT|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/dependencies|/repos/{repo}/scopes/{scope}/versions/{version}/dependencies|1"
+  "qtcloud-devops-repo-scope-version-dependencies-delete|DELETE|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/dependencies|/repos/{repo}/scopes/{scope}/versions/{version}/dependencies|1"
+  "qtcloud-devops-repo-scope-dependents|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/dependents|/repos/{repo}/scopes/{scope}/dependents|1"
   # release：发布记录与状态机
   "qtcloud-devops-releases|GET|/qtcloud-devops/releases|/releases|1|scope,status"
   "qtcloud-devops-releases-post|POST|/qtcloud-devops/releases|/releases|1"

@@ -71,8 +71,9 @@ FC HTTP 触发器只是直连入口，不对外依赖）。
 | `POST /repos` | 创建仓库：`{name, description?, url?}` |
 | `GET /repos/{repo}` | 查看仓库 |
 | `GET /repos/{repo}/scopes` | 列出仓库的 scope（按名称排序） |
-| `POST /repos/{repo}/scopes` | 创建 scope：`{name, dir?, language?}` |
+| `POST /repos/{repo}/scopes` | 创建 scope：`{name, dir?, language?, package?}` |
 | `GET /repos/{repo}/scopes/{scope}` | 查看 scope |
+| `PATCH /repos/{repo}/scopes/{scope}` | 修改 scope 元数据：`{dir?, language?, package?}`（空串清除） |
 | `GET /repos/{repo}/scopes/{scope}/versions` | 列出 scope 的版本（按版本号排序） |
 | `POST /repos/{repo}/scopes/{scope}/versions` | 创建版本：`{version}`（如 `v0.12.0`） |
 | `GET /repos/{repo}/scopes/{scope}/versions/{version}` | 查看版本 |
@@ -96,6 +97,15 @@ FC HTTP 触发器只是直连入口，不对外依赖）。
 | `GET /repos/{repo}/scopes/{scope}/versions/{version}/use-case` | 读取版本 UseCase（含 `cases`、`summary`）；未登记 404 |
 | `PUT /repos/{repo}/scopes/{scope}/versions/{version}/use-case` | 上报/覆盖登记：`{cases?, reported_by?}`（幂等 upsert） |
 | `DELETE /repos/{repo}/scopes/{scope}/versions/{version}/use-case` | 删除版本 UseCase；204 |
+| `GET /repos/{repo}/scopes/{scope}/deployments` | 列出 scope 下所有版本的 Deployment（按版本号排序） |
+| `GET /repos/{repo}/scopes/{scope}/versions/{version}/deployment` | 读取版本 Deployment（含 `targets`、`summary`）；未登记 404 |
+| `PUT /repos/{repo}/scopes/{scope}/versions/{version}/deployment` | 上报/覆盖登记：`{targets?, updated_by?}`（幂等 upsert） |
+| `DELETE /repos/{repo}/scopes/{scope}/versions/{version}/deployment` | 删除版本 Deployment；204 |
+| `GET /repos/{repo}/scopes/{scope}/dependencies` | 列出 scope 下所有版本的 Dependency（按版本号排序） |
+| `GET /repos/{repo}/scopes/{scope}/versions/{version}/dependencies` | 读取版本依赖登记（含 `deps`）；未登记 404 |
+| `PUT /repos/{repo}/scopes/{scope}/versions/{version}/dependencies` | 上报/覆盖登记：`{deps?: [{repo, scope, type, version?}], updated_by?}`（幂等 upsert） |
+| `DELETE /repos/{repo}/scopes/{scope}/versions/{version}/dependencies` | 删除版本依赖登记；204 |
+| `GET /repos/{repo}/scopes/{scope}/dependents` | 反向查询：谁依赖本 scope（跨 repo 全量扫描） |
 | `GET /releases` | 列出发布记录；可选 `?scope=cli&status=published` 过滤 |
 | `POST /releases` | 记录一条发布：`{version, notes?, status?}`；`status` 省略为 `staged`，正式版可直发 `published` |
 | `GET /releases/{id}` | 单条发布记录 |
@@ -108,7 +118,9 @@ FC HTTP 触发器只是直连入口，不对外依赖）。
 [../../docs/api-references/provider/plan.md](../../docs/api-references/provider/plan.md)；代码修订（revision）设计见
 [../../docs/api-references/provider/revision.md](../../docs/api-references/provider/revision.md)；构建制品（artifact）设计见
 [../../docs/api-references/provider/artifact.md](../../docs/api-references/provider/artifact.md)；用例（use case）设计见
-[../../docs/api-references/provider/use-case.md](../../docs/api-references/provider/use-case.md)；契约来源与 JSON 形状见 [docs/contract.md](docs/contract.md)。
+[../../docs/api-references/provider/use-case.md](../../docs/api-references/provider/use-case.md)；部署（deployment）设计见
+[../../docs/api-references/provider/deployment.md](../../docs/api-references/provider/deployment.md)；依赖（dependency）设计见
+[../../docs/api-references/provider/dependency.md](../../docs/api-references/provider/dependency.md)；契约来源与 JSON 形状见 [docs/contract.md](docs/contract.md)。
 
 ## 目录
 
@@ -126,6 +138,8 @@ src/provider/
     ├── artifact/            构建制品登记（model / service / tests）
     ├── usecase/             用例登记（model / service / tests）
     ├── release/             发布记录（model / service / tests）
+    ├── deployment/          部署登记（model / service / tests）
+    ├── dependency/          跨仓库 scope 依赖登记（model / service / tests）
     └── contract/            契约下发（model / service / tests）
 ```
 

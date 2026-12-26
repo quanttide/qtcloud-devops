@@ -359,6 +359,61 @@ func TestCreateScopeValidation(t *testing.T) {
 	}
 }
 
+func TestScopePackage(t *testing.T) {
+	mux := newTestMux(t)
+	createRepo(t, mux, "quanttide-auth-toolkit")
+	createRepo(t, mux, "qtcloud-auth")
+
+	rec := doRequest(t, mux, http.MethodPost, "/repos/quanttide-auth-toolkit/scopes",
+		`{"name":"typescript","dir":"packages/typescript","language":"typescript","package":" quanttide-auth "}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST scope = %d, 期望 201（body: %s）", rec.Code, rec.Body.String())
+	}
+	var ts Scope
+	if err := json.Unmarshal(rec.Body.Bytes(), &ts); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	if ts.Package != "quanttide-auth" {
+		t.Errorf("package = %q, 期望 quanttide-auth（trim）", ts.Package)
+	}
+
+	// 全账本唯一：别的仓库 scope 不能占用同一个 package。
+	rec = doRequest(t, mux, http.MethodPost, "/repos/qtcloud-auth/scopes",
+		`{"name":"lite","package":"quanttide-auth"}`)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("重复 package = %d, 期望 409（body: %s）", rec.Code, rec.Body.String())
+	}
+
+	// PATCH 设置 / 冲突 / 保留自身 / 清空。
+	createScope(t, mux, "quanttide-auth-toolkit", "react")
+	rec = doRequest(t, mux, http.MethodPatch, "/repos/quanttide-auth-toolkit/scopes/react",
+		`{"package":"react-quanttide-auth"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH package = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	rec = doRequest(t, mux, http.MethodPatch, "/repos/quanttide-auth-toolkit/scopes/react",
+		`{"package":"quanttide-auth"}`)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("PATCH 冲突 package = %d, 期望 409", rec.Code)
+	}
+	rec = doRequest(t, mux, http.MethodPatch, "/repos/quanttide-auth-toolkit/scopes/react",
+		`{"package":"react-quanttide-auth"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH 自身 package = %d, 期望 200", rec.Code)
+	}
+	rec = doRequest(t, mux, http.MethodPatch, "/repos/quanttide-auth-toolkit/scopes/react", `{"package":""}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH 清空 package = %d, 期望 200", rec.Code)
+	}
+	var cleared Scope
+	if err := json.Unmarshal(rec.Body.Bytes(), &cleared); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	if cleared.Package != "" {
+		t.Errorf("清空后 package = %q, 期望空", cleared.Package)
+	}
+}
+
 func TestVersionLifecycle(t *testing.T) {
 	mux := newTestMux(t)
 	createRepo(t, mux, "qtcloud-devops")

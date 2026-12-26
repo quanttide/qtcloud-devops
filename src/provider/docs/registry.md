@@ -11,11 +11,13 @@
 | 记录 | 集合 | 字段 | 说明 |
 |------|------|------|------|
 | `Repo` | `repos` | `id` / `name` / `description?` / `url?` / `created_at` / `updated_at` | 仓库名唯一，如 `qtcloud-devops` |
-| `Scope` | `scopes` | `id` / `repo` / `name` / `dir?` / `language?` / `created_at` / `updated_at` | 同一仓库下 scope 名唯一，如 `repo=qtcloud-devops, name=cli` |
+| `Scope` | `scopes` | `id` / `repo` / `name` / `dir?` / `language?` / `package?` / `created_at` / `updated_at` | 同一仓库下 scope 名唯一，如 `repo=qtcloud-devops, name=cli` |
 | `Version` | `versions` | `id` / `repo` / `scope` / `version` / `prerelease` / `created_at` / `updated_at` | 同一 scope 下版本号唯一，如 `v0.12.0` |
 
 - `id` 为 UUID，由 `repo.Collection.Create` 分配；URL 用**名称**定位（`/repos/{repo}/scopes/{scope}/versions/{version}`）。
-- `Scope.Dir` / `Scope.Language` 可选（如 `src/cli` / `rust`）。
+- `Scope.Dir` / `Scope.Language` / `Scope.Package` 可选（如 `src/cli` / `rust` / `quanttide-auth`）：
+  `package` 是该 scope 对外发布的包标识（Go module path / npm 包名 / crate 名 / pub 包名 / PyPI 发行名），
+  供 CLI 把依赖清单里的包名反查成 `(repo, scope)`（见 `docs/api-references/provider/dependency.md`）；空则不对外发布。
 - 根 scope 名固定为 `root`，`dir` 为 `.`，是仓库默认 scope：仓库级文件（README / CHANGELOG / docs / assets / tests）
   与无 scope 前缀的版本（如 `v0.2.0`）归它；路径匹配时 `dir: .` 是最短前缀，作为核底。
 - `Version.Version` 为带 `v` 前缀的语义化版本（`vX.Y.Z`，可带预发布后缀），**不带 scope 前缀**
@@ -26,9 +28,10 @@
 
 - 仓库名、scope 名：字母、数字、下划线、点、连字符、括号（`ValidName`）。
 - 仓库名全局唯一；scope 在同一 `repo` 下唯一；版本在同一 `(repo, scope)` 下唯一。
+- `package` 全账本唯一（已登记在别的 scope 上 → 409 `conflict`）；不做格式限制（仅 trim）。
 - 同一版本号可存在于不同 scope（如 `cli/v0.12.0` 与 `provider/v0.12.0`）。
 - 父资源不存在时（仓库/scope）返回 404，不创建子资源。
-- scope 的 `name` / `repo` 不可改；`dir` / `language` 可经 `PATCH` 按需更新（空串清除），
+- scope 的 `name` / `repo` 不可改；`dir` / `language` / `package` 可经 `PATCH` 按需更新（空串清除），
   `name` / `repo` 等出现在 `PATCH` 请求体按未知字段 400。
 
 ## 3. HTTP 接口
@@ -39,9 +42,9 @@
 | `POST` | `/repos` | 创建仓库：`{name, description?, url?}` |
 | `GET` | `/repos/{repo}` | 查看仓库 |
 | `GET` | `/repos/{repo}/scopes` | 列出仓库的 scope（按名称排序） |
-| `POST` | `/repos/{repo}/scopes` | 创建 scope：`{name, dir?, language?}` |
+| `POST` | `/repos/{repo}/scopes` | 创建 scope：`{name, dir?, language?, package?}` |
 | `GET` | `/repos/{repo}/scopes/{scope}` | 查看 scope |
-| `PATCH` | `/repos/{repo}/scopes/{scope}` | 修改 scope 元数据：`{dir?, language?}`（按需提供，空串清除；200 返回更新后的 scope） |
+| `PATCH` | `/repos/{repo}/scopes/{scope}` | 修改 scope 元数据：`{dir?, language?, package?}`（按需提供，空串清除；200 返回更新后的 scope） |
 | `GET` | `/repos/{repo}/scopes/{scope}/versions` | 列出 scope 的版本（按版本号排序） |
 | `POST` | `/repos/{repo}/scopes/{scope}/versions` | 创建版本：`{version}`（如 `v0.12.0`） |
 | `GET` | `/repos/{repo}/scopes/{scope}/versions/{version}` | 查看版本 |
@@ -70,7 +73,7 @@ curl -X POST localhost:8080/repos \
 
 curl -X POST localhost:8080/repos/qtcloud-devops/scopes \
   -H 'Content-Type: application/json' \
-  -d '{"name":"cli","dir":"src/cli","language":"rust"}'
+  -d '{"name":"cli","dir":"src/cli","language":"rust","package":"quanttide-devops"}'
 
 curl -X PATCH localhost:8080/repos/qtcloud-devops/scopes/cli \
   -H 'Content-Type: application/json' \

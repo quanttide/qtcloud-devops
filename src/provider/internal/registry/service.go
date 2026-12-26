@@ -41,7 +41,7 @@ func NewService(st storage.Storage) *Service {
 //	GET  /repos/{repo}/scopes                              列出仓库的 scope
 //	POST /repos/{repo}/scopes                              在仓库下创建 scope
 //	GET  /repos/{repo}/scopes/{scope}                      查看 scope
-//	PATCH /repos/{repo}/scopes/{scope}                     修改 scope 元数据（dir / language）
+//	PATCH /repos/{repo}/scopes/{scope}                     修改 scope 元数据（dir / language / package）
 //	GET  /repos/{repo}/scopes/{scope}/versions             列出 scope 的版本
 //	POST /repos/{repo}/scopes/{scope}/versions             在 scope 下创建版本
 //	GET  /repos/{repo}/scopes/{scope}/versions/{version}   查看版本
@@ -126,6 +126,7 @@ type createScopeRequest struct {
 	Name     string `json:"name"`
 	Dir      string `json:"dir"`
 	Language string `json:"language"`
+	Package  string `json:"package"`
 }
 
 func (s *Service) handleCreateScope(w http.ResponseWriter, r *http.Request) {
@@ -153,12 +154,26 @@ func (s *Service) handleCreateScope(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
+	pkg := strings.TrimSpace(req.Package)
+	if pkg != "" {
+		occupied, err := s.findScopeByPackage(pkg, "")
+		if err == nil {
+			writeError(w, http.StatusConflict, "conflict",
+				fmt.Sprintf("package %s 已登记在 scope %s/%s（id: %s）", pkg, occupied.Repo, occupied.Name, occupied.ID))
+			return
+		}
+		if !errors.Is(err, storage.ErrNotFound) {
+			writeInternalError(w, err)
+			return
+		}
+	}
 	now := s.now()
 	rec := Scope{
 		Repo:      repoRec.Name,
 		Name:      name,
 		Dir:       strings.TrimSpace(req.Dir),
 		Language:  strings.TrimSpace(req.Language),
+		Package:   pkg,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -210,6 +225,7 @@ func (s *Service) handleGetScope(w http.ResponseWriter, r *http.Request) {
 type patchScopeRequest struct {
 	Dir      *string `json:"dir"`
 	Language *string `json:"language"`
+	Package  *string `json:"package"`
 }
 
 func (s *Service) handlePatchScope(w http.ResponseWriter, r *http.Request) {
@@ -232,6 +248,22 @@ func (s *Service) handlePatchScope(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Language != nil {
 		scopeRec.Language = strings.TrimSpace(*req.Language)
+	}
+	if req.Package != nil {
+		pkg := strings.TrimSpace(*req.Package)
+		if pkg != "" {
+			occupied, err := s.findScopeByPackage(pkg, scopeRec.ID)
+			if err == nil {
+				writeError(w, http.StatusConflict, "conflict",
+					fmt.Sprintf("package %s 已登记在 scope %s/%s（id: %s）", pkg, occupied.Repo, occupied.Name, occupied.ID))
+				return
+			}
+			if !errors.Is(err, storage.ErrNotFound) {
+				writeInternalError(w, err)
+				return
+			}
+		}
+		scopeRec.Package = pkg
 	}
 	scopeRec.UpdatedAt = s.now()
 	updated, err := s.scopes.Update(scopeRec.ID, scopeRec)
@@ -372,6 +404,20 @@ func (s *Service) findScope(repoName, name string) (*Scope, error) {
 	}
 	for _, it := range items {
 		if it.Repo == repoName && it.Name == name {
+			return it, nil
+		}
+	}
+	return nil, storage.ErrNotFound
+}
+
+// findScopeByPackage 按对外包名查找占用该 package 的 scope（excludeID 非空时排除自身）。
+func (s *Service) findScopeByPackage(pkg, excludeID string) (*Scope, error) {
+	items, err := s.scopes.List()
+	if err != nil {
+		return nil, err
+	}
+	for _, it := range items {
+		if it.Package == pkg && it.ID != excludeID {
 			return it, nil
 		}
 	}
