@@ -16,7 +16,8 @@ project:
     - title: 用户指南
       children:
         - file: user-guide/index.md
-        - file: user-guide/code.md
+        - file: user-guide/plan.md
+        - file: user-guide/develop.md
         - file: user-guide/release.md
     - title: API参考
       children:
