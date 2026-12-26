@@ -3,8 +3,7 @@
 > 跨仓库的 scope 依赖登记：一个 scope 的某个版本依赖哪些 scope（及对位版本），由 CLI / CI 上报。
 > 版本锚定，与 plan / revision / artifact / use-case / release / deployment 同构。
 > 只登记账本内（registry 已登记的 repo + scope）的量潮 scope 之间的依赖；三方依赖不入账本。
-> provider 自己读写（`quanttide-core` storage），不解析依赖清单、不调用 CLI；路由直挂，**不带 `/api` 前缀**。
-> 术语统一使用 scope，不使用 component。
+> 不解析依赖清单、不调用 CLI；路由直挂，**不带 `/api` 前缀**。
 
 ## 1. 建模
 
@@ -36,7 +35,7 @@
   `type=api` 的边允许成环（服务互调是合法形态），不参与环检测。
 - **来源字段沿用标准字段**：`created_by` / `created_at` / `updated_by` / `updated_at`（同 deployment），
   不用 `reported_by` / `reported_at`。
-- **与 registry `Scope.package` 配套**（见第 6 节）：把「包名 → `(repo, scope)`」放进 registry，
+- **与 registry `Scope.package` 配套**（见第 5 节）：把「包名 → `(repo, scope)`」放进 registry，
   CLI 才能把清单里的包名还原成 `code` 依赖目标。
 - 数据来源：CLI / CI 上报（`PUT` 整份登记）。
 
@@ -50,7 +49,7 @@
 | `repo` | string | 源仓库名（registry `repo.name`） |
 | `scope` | string | 源 scope 名（registry `scope.name`） |
 | `version` | string | registry 版本号，不带 scope 前缀：`vX.Y.Z` 或 `vX.Y.Z-<prerelease>` |
-| `prerelease` | bool | 只读；由 `version` 推导，口径同 `registry.IsPrerelease` |
+| `prerelease` | bool | 只读；由 `version` 推导（是否带预发布后缀） |
 | `deps` | DependencyRef[] | 依赖目标清单；响应恒为数组（无条目时 `[]`） |
 | `created_by` | string | 可选；首次上报来源（如 `ci` / `agent`，不做枚举限制）；首次创建时取自 `updated_by`，此后不可变 |
 | `created_at` | time | 标准字段；首次创建时间，不可变 |
@@ -156,14 +155,14 @@
 
 ## 4. 校验与约定
 
-- JSON 请求体上限 1 MiB，`DisallowUnknownFields`（未知字段 400）。请求体只接受 `deps`（条目的 `repo` /
+- JSON 请求体上限 1 MiB；未知字段按 400 拒绝。请求体只接受 `deps`（条目的 `repo` /
   `scope` / `version` / `type`）与 `updated_by`；`id`、`repo`、`scope`、`version`、`prerelease`、
   `created_by`、`created_at`、`updated_at` 均为服务端字段，出现在请求中按未知字段拒绝（旧字段名
   `reported_by` / `reported_at` 同样按未知字段 400）。
 - 字段 trim：`updated_by` / `deps[].repo` / `deps[].scope` / `deps[].version` / `deps[].type`；
   空字符串视为未提供。
-- `deps[].repo` / `deps[].scope` 复用 `registry.ValidName` 校验；`deps[].version` 复用
-  `registry.ValidateVersion`（不带 scope 前缀）。
+- `deps[].repo` / `deps[].scope` 按 registry 命名规范校验；`deps[].version` 按 registry 版本号
+  规范校验（不带 scope 前缀）。
 - **`type` 必填**，仅接受两个小写枚举值 `code` / `api`：缺失、空串或其它值一律 400 `invalid_request`
   （不做默认，避免漏报者静默错类）。
 - **目标必须已登记**：`deps[].repo` + `deps[].scope` 须在 registry 存在（否则 400 `invalid_request`，
@@ -179,22 +178,7 @@
 - `created_at` / `updated_at` 由服务端生成 UTC；`updated_by` 在首次上报时同时作为 `created_by`，
   之后 `created_by` 不可变。服务端不拉取 git、不调 CLI、不调云厂商 API、不做扫描。
 
-## 5. 持久化与装配
-
-- 走 `quanttide-core` 的 `storage`，集合名 `dependencies`，键为 `dependencies/<id>.json`。
-- 默认沿用 `QDEV_OPS_STORAGE_DRIVER` / `QDEV_OPS_STORAGE_PATH`，不新增配置项。
-- 泛型仓储用 `repo.Collection[Dependency]`：`List / Get / Create / Update / Delete`；`deps` 内嵌于
-  Dependency 一起持久化。
-- 每个 `(repo, scope, version)` 唯一：创建前扫描 `dependencies` 集合判重（与 plan / revision / release /
-  registry 的判重方式一致）。
-- `dependents` 反向视图与 `code` 成环检测均扫描 `dependencies` 集合（全量量小，不建二级索引）。
-- 对外路由装配走 `server.App.Mount`（`Register(*http.ServeMux)`），在 `handler.NewApp` 中挂载。
-- 术语：统一使用 scope，不使用 component。
-- 网关与审计清单同步：新增 5 条路由后，`scripts/api-gateway/deploy.sh` 与
-  `manifests/terraform/outputs.tf` 的 `/qtcloud-devops/*` 路由及 root CHANGELOG 计数一并更新
-  （41 → 46）。
-
-## 6. 配套：registry Scope 增加 `package` 元数据
+## 5. 配套：registry Scope 增加 `package` 元数据
 
 跨仓依赖的包名无法从 `(repo, scope)` 推导（如 `quanttide-auth-toolkit/typescript` 的 npm 包名是
 `quanttide-auth`、`react` 是 `react-quanttide-auth`），需在 registry 补一个可选字段作为正本映射：
@@ -209,23 +193,8 @@
 - 接口变化：
   - `POST /repos/{repo}/scopes`：`{name, dir?, language?, package?}`
   - `PATCH /repos/{repo}/scopes/{scope}`：`{dir?, language?, package?}`（按需提供，空串清除；其余按未知字段 400）
-- 文档同步：`src/provider/docs/registry.md` 的字段表与 `PATCH` 说明。
 
-## 7. 数据来源与消费方（非 provider 职责）
-
-- **CLI 上报（`code`）**：扫描各 scope 清单（`go.mod` / `package.json` / `Cargo.toml` /
-  `pubspec.yaml` / `pyproject.toml`）中的量潮依赖 → 以 registry `Scope.package` 反查 `(repo, scope)`
-  → `PUT` 本 scope 该版本的依赖登记（`type=code`）；解析不出已解析版本时省略 `version`；映射不到的
-  量潮包告警「先登记 repo / scope / package」；三方依赖直接跳过。
-- **API 依赖上报（`api`）**：不在任何清单里，由调用方（CLI / agent / CI）显式上报调用关系与对位版本
-  （如 `qtcloud-auth/studio` → `qtcloud-auth/provider` 的管理端点）。
-- **CI 回写**：发版构建后随 revision / artifact / use-case 一并上报当前版本的 dependencies。
-- **消费侧**：按 `type` 分图——`code` 用于升级漂移 / 构建拓扑（目标版本已发布 / 未退役）；`api` 用于
-  兼容矩阵 / 破坏性影响面 / 协调发版顺序（先客户端适配、服务端后收紧，目标版本已部署 / 契约兼容）；
-  均由消费方读 `dependencies` / `dependents` + registry 计算，provider 不提供就绪度判定。
-- **环检测**在 provider 写入侧且只针对 `code` 边（见第 4 节）。
-
-## 8. 示例
+## 6. 示例
 
 ```bash
 # 前置：registry 已登记源与目标（quanttide-auth-toolkit/typescript、react 的 v0.1.2 等）

@@ -1,9 +1,8 @@
 # 部署登记（deployment）API 设计
 
 > 版本在 deploy 阶段的部署登记，以版本为锚点，由 CI / agent 上报；deploy 只作阶段名，实体名用可数名词 Deployment，不设 Deploy 实体。
-> provider 自己读写（`quanttide-core` storage），不调用 CLI；与 Git / GitHub 解绑：不登记 commit，不记录 branch / ref 等版本控制概念。
+> 与 Git / GitHub 解绑：不登记 commit，不记录 branch / ref 等版本控制概念。
 > 路由直挂，不带 `/api` 前缀。
-> 术语统一使用 scope，不使用 component。
 
 ## 1. 建模
 
@@ -27,7 +26,7 @@
 | `repo` | string | 仓库名（registry `repo.name`） |
 | `scope` | string | scope 名（registry `scope.name`） |
 | `version` | string | registry 版本号，不带 scope 前缀：`vX.Y.Z` 或 `vX.Y.Z-<prerelease>` |
-| `prerelease` | bool | 只读；由 `version` 推导，口径同 `registry.IsPrerelease` |
+| `prerelease` | bool | 只读；由 `version` 推导（是否带预发布后缀） |
 | `targets` | DeploymentTarget[] | 部署目标清单；响应恒为数组（无条目时 `[]`） |
 | `summary` | object | 只读计算，见 2.3；仅响应返回，不持久化 |
 | `created_by` | string | 可选；首次上报来源（如 `ci` / `agent`，不做枚举限制）；首次创建时取自 `updated_by`，此后不可变 |
@@ -150,9 +149,9 @@
 
 ## 4. 校验与约定
 
-JSON 请求体上限 1 MiB，`DisallowUnknownFields`（未知字段 400）。请求体只接受 `targets` / `updated_by`，以及 `targets` 条目的 `name` / `environment` / `kind` / `status` / `endpoint` / `artifact` / `evidence` / `deployed_at`；`id`、`repo`、`scope`、`version`、`prerelease`、`summary`、`created_by`、`created_at`、`updated_at` 均为服务端字段，出现在请求中按未知字段拒绝（旧字段名 `reported_by` / `reported_at` 同样按未知字段 400）。
+JSON 请求体上限 1 MiB；未知字段按 400 拒绝。请求体只接受 `targets` / `updated_by`，以及 `targets` 条目的 `name` / `environment` / `kind` / `status` / `endpoint` / `artifact` / `evidence` / `deployed_at`；`id`、`repo`、`scope`、`version`、`prerelease`、`summary`、`created_by`、`created_at`、`updated_at` 均为服务端字段，出现在请求中按未知字段拒绝（旧字段名 `reported_by` / `reported_at` 同样按未知字段 400）。
 
-`version` 校验复用 registry 口径（`registry.ValidateVersion`，不带 scope 前缀），`prerelease` 复用 `registry.IsPrerelease`；路径中的 `version` 已由 registry 前置保证存在。
+`version` 为 registry 版本号（不带 scope 前缀）；路径中的 `version` 已由 registry 前置保证存在，`prerelease` 由服务端按版本号后缀推导。
 
 字段 trim：`updated_by` / `targets[].name` / `targets[].environment` / `targets[].kind` / `targets[].status` / `targets[].endpoint` / `targets[].artifact` / `targets[].evidence`；空字符串视为未提供；`name` trim 后为空返回 400。`targets[].name` 在同一 Deployment 内唯一（trim 后比较）。
 
@@ -162,18 +161,7 @@ JSON 请求体上限 1 MiB，`DisallowUnknownFields`（未知字段 400）。请
 
 `updated_by` / `created_by` 不做枚举限制；`created_at` / `updated_at` 由服务端生成 UTC。`updated_by` 在首次上报时同时作为 `created_by`，之后 `created_by` 不可变。服务端不拉取 git、不调 CLI、不调云厂商 API、不探测部署目标、不做扫描；不感知任何代码托管平台与部署执行器。
 
-## 5. 持久化与装配
-
-- 走 `quanttide-core` 的 `storage`，集合名 `deployments`，键为 `deployments/<id>.json`。
-- 默认沿用 `QDEV_OPS_STORAGE_DRIVER` / `QDEV_OPS_STORAGE_PATH`，不新增配置项。
-- 泛型仓储用 `repo.Collection[Deployment]`：`List / Get / Create / Update / Delete`；`targets` 内嵌于 Deployment 一起持久化。
-- `summary` 不持久化，响应由包装类型 `DeploymentResponse` 附加（与 UseCase 的 `UseCaseResponse` 一致）。
-- 每个 `(repo, scope, version)` 唯一：创建前扫描 `deployments` 集合判重（与 plan / revision / release / registry 的判重方式一致）。
-- 对外路由装配走 `server.App.Mount`（`Register(*http.ServeMux)`），在 `handler.NewApp` 中挂载。
-- 术语：统一使用 scope，不使用 component。
-- 跨版本聚合视图（如按 target / environment 看「线上各目标当前跑的版本」）不在本设计内，留给 `GET /deployments` 就绪度 / 漂移云视图消费这些记录。
-
-## 6. 示例
+## 5. 示例
 
 ```bash
 # 前置：registry 已登记 repo/scope/version（v0.1.0-alpha.4）

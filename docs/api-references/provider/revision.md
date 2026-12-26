@@ -1,9 +1,8 @@
 # 代码修订（revision）API 设计
 
 > 版本在 develop（编码）阶段的修订登记，以版本为锚点，由 CLI / CI / agent 上报。
-> provider 自己读写（`quanttide-core` storage），**不调用 CLI**；**与 Git / GitHub 解绑**：不登记 commit，不记录 branch / ref 等版本控制概念。
+> **与 Git / GitHub 解绑**：不登记 commit，不记录 branch / ref 等版本控制概念。
 > 路由直挂，**不带 `/api` 前缀**。
-> 术语统一使用 **scope**，不使用 component（仓库存量命名逐步移除）。
 
 ## 1. 建模
 
@@ -29,7 +28,7 @@
 | `repo` | string | 仓库名（registry `repo.name`） |
 | `scope` | string | scope 名（registry `scope.name`） |
 | `version` | string | registry 版本号，不带 scope 前缀：`vX.Y.Z` 或 `vX.Y.Z-<prerelease>` |
-| `prerelease` | bool | 只读；由 `version` 推导，口径同 `registry.IsPrerelease` |
+| `prerelease` | bool | 只读；由 `version` 推导（是否带预发布后缀） |
 | `notes` | string | 可选；本次修订说明（做什么、做到哪） |
 | `scopes` | RevisionScopeRef[] | 可选；响应恒为数组（无条目时 `[]`）；相关 scope 的版本对位 |
 | `reported_by` | string | 可选；上报来源（如 `cli` / `ci` / `agent`，不做枚举限制） |
@@ -41,8 +40,8 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |------|------|------|------|
-| `scope` | string | 是（提供条目时） | scope 名；trim 后非空且符合 `registry.ValidName`；同一 Revision 内唯一 |
-| `version` | string | 否 | 该 scope 的 registry 版本号（不带 scope 前缀）；提供时按 `registry.ValidateVersion` 校验 |
+| `scope` | string | 是（提供条目时） | scope 名；trim 后非空且符合 registry 命名规范；同一 Revision 内唯一 |
+| `version` | string | 否 | 该 scope 的 registry 版本号（不带 scope 前缀）；提供时按 registry 版本号规范校验 |
 
 ### 2.3 响应示例
 
@@ -111,26 +110,16 @@
 
 ## 4. 校验与约定
 
-- JSON 请求体上限 1 MiB，`DisallowUnknownFields`（未知字段 400）。
+- JSON 请求体上限 1 MiB；未知字段按 400 拒绝。
 - 请求体只接受 `notes` / `scopes` / `reported_by`，以及 `scopes` 条目的 `scope` / `version`；
   `id`、`repo`、`scope`、`version`、`prerelease`、`reported_at`、`created_at`、`updated_at` 均为服务端字段，出现在请求中按未知字段拒绝。
-- `version` 校验复用 registry 口径（`registry.ValidateVersion`，不带 scope 前缀），`prerelease` 复用 `registry.IsPrerelease`；
-  路径中的 `version` 已由 registry 前置保证存在。
+- `version` 为 registry 版本号（不带 scope 前缀）；路径中的 `version` 已由 registry 前置保证存在，`prerelease` 由服务端按版本号后缀推导。
 - 字段 trim：`notes` / `reported_by` / `scopes[].scope` / `scopes[].version`；空字符串视为未提供。
-- `scopes[].scope` trim 后非空且 `registry.ValidName`；`scopes[].version` 提供时须 `registry.ValidateVersion`。
+- `scopes[].scope` trim 后非空且符合 registry 命名规范；`scopes[].version` 提供时须符合 registry 版本号规范。
 - `reported_by` 不做枚举限制；`reported_at` 由服务端生成 UTC。
 - 服务端不拉取 git、不调 CLI、不存源码与 diff、不做扫描；不感知任何代码托管平台。
 
-## 5. 持久化与装配
-
-- 走 `quanttide-core` 的 `storage`，集合名 `revisions`，键为 `revisions/<id>.json`；默认沿用
-  `QDEV_OPS_STORAGE_DRIVER` / `QDEV_OPS_STORAGE_PATH`，不新增配置项。
-- 泛型仓储用 `repo.Collection[Revision]`：`List / Get / Create / Update / Delete`；`scopes` 内嵌于 Revision 一起持久化。
-- 每个 `(repo, scope, version)` 唯一：创建前扫描 `revisions` 集合判重（与 plan / release / registry 的判重方式一致）。
-- 对外路由装配走 `server.App.Mount`（`Register(*http.ServeMux)`），在 `handler.NewApp` 中挂载。
-- 术语：统一使用 scope，不使用 component；仓库存量 `ComponentStatus` / “组件”等命名在 `code` → `develop` 改名时逐步移除。
-
-## 6. 示例
+## 5. 示例
 
 ```bash
 # 前置：registry 已登记 repo/scope/version（v0.15.0）

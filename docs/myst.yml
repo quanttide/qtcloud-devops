@@ -37,7 +37,9 @@ project:
             - file: api-references/provider/dependency.md
     - title: 开发指南
       children:
-        - file: dev-guide/mock-tools-design.md
+        - file: dev-guide/provider-persistence.md
+        - file: dev-guide/dependency-data-flow.md
+        - file: dev-guide/plan-migration.md
 
 site:
   template: book-theme

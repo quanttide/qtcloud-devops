@@ -205,10 +205,3 @@ qtcloud-devops plan show -v v0.14.0-rc.1 --scope cli
 qtcloud-devops plan clean -v v0.14.0 --scope cli
 qtcloud-devops plan delete -v v0.14.0 --scope cli -y
 ```
-
-## 与旧命令的关系
-
-- 旧本地文件模式下的 `plan doctor` / `plan audit` / `plan todo-from-audit` / `plan roadmap-from-audit` 随本地规划文件废弃而下线：
-  云端为结构化数据，不需要格式修复；一致性审计不在本命令范围。
-- `plan status` / `plan clean` 保留名称，语义改为操作云端 plan；`plan clean` 不再自动 `git commit`。
-- 一次性迁移：把旧本地文件内容整理为 `plan init --file` 接受的 JSON 数组，按版本导入并保留 `done` 状态；之后本地文件不再作为正本。

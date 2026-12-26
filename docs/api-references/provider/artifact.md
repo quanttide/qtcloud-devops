@@ -1,7 +1,7 @@
 # 构建制品（artifact）API 设计
 
 > 版本在 build 阶段的制品登记，以版本为锚点，由 CI / agent 上报；build 只作阶段名，实体名用可数名词 Artifact。
-> provider 自己读写（`quanttide-core` storage），不调用 CLI；与 Git / GitHub 解绑：不登记 commit，不记录 branch / ref 等版本控制概念，只存制品元数据不存二进制。
+> 与 Git / GitHub 解绑：不登记 commit，不记录 branch / ref 等版本控制概念，只存制品元数据不存二进制。
 > 路由直挂，不带 `/api` 前缀。
 
 ## 1. 建模
@@ -23,7 +23,7 @@
 | `repo` | string | 仓库名（registry `repo.name`） |
 | `scope` | string | scope 名（registry `scope.name`） |
 | `version` | string | registry 版本号，不带 scope 前缀：`vX.Y.Z` 或 `vX.Y.Z-<prerelease>` |
-| `prerelease` | bool | 只读；由 `version` 推导，口径同 `registry.IsPrerelease` |
+| `prerelease` | bool | 只读；由 `version` 推导（是否带预发布后缀） |
 | `artifacts` | ArtifactItem[] | 制品清单；响应恒为数组（无条目时 `[]`） |
 | `reported_by` | string | 可选；上报来源（如 `ci` / `agent`，不做枚举限制） |
 | `reported_at` | time | 只读；最后一次上报时间（`PUT` 时由服务端写 UTC 时间） |
@@ -114,24 +114,15 @@
 
 ## 4. 校验与约定
 
-JSON 请求体上限 1 MiB，`DisallowUnknownFields`（未知字段 400）。请求体只接受 `artifacts` / `reported_by`，以及 `artifacts` 条目的 `name` / `kind` / `digest` / `location` / `size`；`id`、`repo`、`scope`、`version`、`prerelease`、`reported_at`、`created_at`、`updated_at` 均为服务端字段，出现在请求中按未知字段拒绝。
+JSON 请求体上限 1 MiB；未知字段按 400 拒绝。请求体只接受 `artifacts` / `reported_by`，以及 `artifacts` 条目的 `name` / `kind` / `digest` / `location` / `size`；`id`、`repo`、`scope`、`version`、`prerelease`、`reported_at`、`created_at`、`updated_at` 均为服务端字段，出现在请求中按未知字段拒绝。
 
-`version` 校验复用 registry 口径（`registry.ValidateVersion`，不带 scope 前缀），`prerelease` 复用 `registry.IsPrerelease`；路径中的 `version` 已由 registry 前置保证存在。
+`version` 为 registry 版本号（不带 scope 前缀）；路径中的 `version` 已由 registry 前置保证存在，`prerelease` 由服务端按版本号后缀推导。
 
 字段 trim：`reported_by` / `artifacts[].name` / `artifacts[].kind` / `artifacts[].digest` / `artifacts[].location`；空字符串视为未提供；`name` / `digest` trim 后为空返回 400。`artifacts[].name` 在同一 Artifact 内唯一（trim 后比较）；`kind` 不做枚举限制；`location` 不做 URL / 路径格式校验；`size` 提供时须 ≥ 0。
 
 `reported_by` 不做枚举限制；`reported_at` 由服务端生成 UTC。服务端不拉取 git、不调 CLI、不存源码与 diff、不存制品本体、不做扫描；不感知任何代码托管平台。
 
-## 5. 持久化与装配
-
-- 走 `quanttide-core` 的 `storage`，集合名 `artifacts`，键为 `artifacts/<id>.json`。
-- 默认沿用 `QDEV_OPS_STORAGE_DRIVER` / `QDEV_OPS_STORAGE_PATH`，不新增配置项。
-- 泛型仓储用 `repo.Collection[Artifact]`：`List / Get / Create / Update / Delete`；`artifacts` 内嵌于 Artifact 一起持久化。
-- 每个 `(repo, scope, version)` 唯一：创建前扫描 `artifacts` 集合判重（与 plan / revision / release / registry 的判重方式一致）。
-- 对外路由装配走 `server.App.Mount`（`Register(*http.ServeMux)`），在 `handler.NewApp` 中挂载。
-- 术语：统一使用 scope，不使用 component。
-
-## 6. 示例
+## 5. 示例
 
 ```bash
 # 前置：registry 已登记 repo/scope/version（v0.15.0）

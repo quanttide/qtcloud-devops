@@ -1,8 +1,7 @@
 # 版本规划（plan）API 设计
 
-> 本地 ROADMAP / TODO 方案废弃，规划迁到云端由 provider 统一持有。
 > plan 以版本为锚点，正式版本与预发布版本使用同一模型，不设 kind 等类型字段。
-> provider 自己读写（`quanttide-core` storage），**不调用 CLI**；路由直挂，**不带 `/api` 前缀**。
+> 路由直挂，**不带 `/api` 前缀**。
 
 ## 1. 建模
 
@@ -12,8 +11,6 @@
 - 预发布不是 plan 的类型：`v0.14.0` 与 `v0.14.0-rc.1` 都是版本，各自拥有 plan；
   `prerelease` 只作为版本属性在响应中只读返回。
 - 与 Release 独立：Plan 描述"做什么、做完没"，Release 记录"发没发、退没退"，两者不互相驱动状态。
-- 迁移语义：旧本地文件中的内容按所属版本一次性导入为对应版本的 plan（保留完成状态）；
-  模型不记录来源、不区分正式/预发布规划类型。
 
 ## 2. 数据结构
 
@@ -25,7 +22,7 @@
 | `repo` | string | 仓库名（registry `repo.name`） |
 | `scope` | string | scope 名（registry `scope.name`） |
 | `version` | string | registry 版本号，不带 scope 前缀：`vX.Y.Z` 或 `vX.Y.Z-<prerelease>` |
-| `prerelease` | bool | 只读；由 `version` 推导，口径同 `registry.IsPrerelease` |
+| `prerelease` | bool | 只读；由 `version` 推导（是否带预发布后缀） |
 | `items` | PlanItem[] | 规划条目；可为空数组 |
 | `progress` | object | 只读计算，见 2.3；仅响应返回，不持久化 |
 | `created_at` | time | 标准字段；创建时间，不可变 |
@@ -134,10 +131,10 @@
 
 ## 4. 校验与约定
 
-- JSON 请求体上限 1 MiB，`DisallowUnknownFields`（未知字段 400）。
+- JSON 请求体上限 1 MiB；未知字段按 400 拒绝。
 - 请求体只接受 `items` / `title` / `category` / `done`；`id`、`repo`、`scope`、`version`、`prerelease`、
   `progress`、时间戳均为服务端字段，出现在请求中按未知字段拒绝。
-- `version` 校验复用 registry 口径（`registry.ValidateVersion`，不带 scope 前缀），`prerelease` 复用 `registry.IsPrerelease`。
+- `version` 为 registry 版本号（`vX.Y.Z` 或 `vX.Y.Z-<prerelease>`，不带 scope 前缀），须已在 registry 登记；`prerelease` 由服务端按版本号后缀推导。
 - `title` 先去首尾空白再判空；`category` 仅接受下列小写枚举值：
 
   | 值 | 含义 |
@@ -151,15 +148,7 @@
 
 - 时间戳统一 UTC；任何条目增删改都会刷新对应条目的 `updated_at` 与所属 plan 的 `updated_at`。
 
-## 5. 持久化与装配
-
-- 走 `quanttide-core` 的 `storage`，集合名 `plans`，键为 `plans/<id>.json`；默认沿用 `QDEV_OPS_STORAGE_DRIVER` /
-  `QDEV_OPS_STORAGE_PATH`，不新增配置项。
-- 泛型仓储用 `repo.Collection[Plan]`：`List / Get / Create / Update`；`items` 内嵌于 Plan 一起持久化。
-- 每个 `(repo, scope, version)` 唯一：创建前扫描 `plans` 集合判重（与 release / registry 的判重方式一致）。
-- 对外路由装配走 `server.App.Mount`（`Register(*http.ServeMux)`），在 `handler.NewApp` 中挂载。
-
-## 6. 示例
+## 5. 示例
 
 ```bash
 # 前置：registry 已登记 repo/scope/version（v0.14.0）
