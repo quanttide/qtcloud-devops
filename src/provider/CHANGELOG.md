@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [0.1.0-alpha.5] - 2026-12-26
+
+### Added
+
+- 部署登记（deployment）API：`/repos/{repo}/scopes/{scope}/deployments`、`/repos/{repo}/scopes/{scope}/versions/{version}/deployment`（`GET / PUT / DELETE`，`PUT` 幂等整份上报）——版本锚定的 deploy 阶段登记：`targets[]` 多目标/环境（`name` / `environment` / `kind` / `status`（`pending` / `deployed` / `failed` / `retired`）/ `endpoint` / `artifact` / `evidence` / `deployed_at`），`summary` 只读计数；来源字段沿用 `created_by` / `created_at` / `updated_by` / `updated_at`，不另设 `reported_at`；设计文档 `docs/api-references/provider/deployment.md`
+
 ## [0.1.0-alpha.4] - 2026-12-26
 
 ### Added
