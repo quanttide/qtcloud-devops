@@ -93,6 +93,11 @@ APIS=(
   "qtcloud-devops-repo-scope-version-use-case|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/use-case|/repos/{repo}/scopes/{scope}/versions/{version}/use-case|1"
   "qtcloud-devops-repo-scope-version-use-case-put|PUT|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/use-case|/repos/{repo}/scopes/{scope}/versions/{version}/use-case|1"
   "qtcloud-devops-repo-scope-version-use-case-delete|DELETE|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/use-case|/repos/{repo}/scopes/{scope}/versions/{version}/use-case|1"
+  # deployment：部署登记
+  "qtcloud-devops-repo-scope-deployments|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/deployments|/repos/{repo}/scopes/{scope}/deployments|1"
+  "qtcloud-devops-repo-scope-version-deployment|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/deployment|/repos/{repo}/scopes/{scope}/versions/{version}/deployment|1"
+  "qtcloud-devops-repo-scope-version-deployment-put|PUT|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/deployment|/repos/{repo}/scopes/{scope}/versions/{version}/deployment|1"
+  "qtcloud-devops-repo-scope-version-deployment-delete|DELETE|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/deployment|/repos/{repo}/scopes/{scope}/versions/{version}/deployment|1"
   # release：发布记录与状态机
   "qtcloud-devops-releases|GET|/qtcloud-devops/releases|/releases|1|scope,status"
   "qtcloud-devops-releases-post|POST|/qtcloud-devops/releases|/releases|1"
