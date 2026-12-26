@@ -41,6 +41,7 @@ func NewService(st storage.Storage) *Service {
 //	GET  /repos/{repo}/scopes                              列出仓库的 scope
 //	POST /repos/{repo}/scopes                              在仓库下创建 scope
 //	GET  /repos/{repo}/scopes/{scope}                      查看 scope
+//	PATCH /repos/{repo}/scopes/{scope}                     修改 scope 元数据（dir / language）
 //	GET  /repos/{repo}/scopes/{scope}/versions             列出 scope 的版本
 //	POST /repos/{repo}/scopes/{scope}/versions             在 scope 下创建版本
 //	GET  /repos/{repo}/scopes/{scope}/versions/{version}   查看版本
@@ -51,6 +52,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /repos/{repo}/scopes", s.handleListScopes)
 	mux.HandleFunc("POST /repos/{repo}/scopes", s.handleCreateScope)
 	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}", s.handleGetScope)
+	mux.HandleFunc("PATCH /repos/{repo}/scopes/{scope}", s.handlePatchScope)
 	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/versions", s.handleListVersions)
 	mux.HandleFunc("POST /repos/{repo}/scopes/{scope}/versions", s.handleCreateVersion)
 	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/versions/{version}", s.handleGetVersion)
@@ -201,6 +203,43 @@ func (s *Service) handleGetScope(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, scopeRec)
+}
+
+// patchScopeRequest 是 PATCH /repos/{repo}/scopes/{scope} 的请求体；字段按需提供，
+// 未提供的字段保持原值，空字符串表示清空。name / repo 等不可改，出现在请求体按未知字段 400。
+type patchScopeRequest struct {
+	Dir      *string `json:"dir"`
+	Language *string `json:"language"`
+}
+
+func (s *Service) handlePatchScope(w http.ResponseWriter, r *http.Request) {
+	repoRec, err := s.findRepo(r.PathValue("repo"))
+	if err != nil {
+		writeStorageError(w, err, "仓库不存在")
+		return
+	}
+	scopeRec, err := s.findScope(repoRec.Name, r.PathValue("scope"))
+	if err != nil {
+		writeStorageError(w, err, "scope 不存在")
+		return
+	}
+	var req patchScopeRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.Dir != nil {
+		scopeRec.Dir = strings.TrimSpace(*req.Dir)
+	}
+	if req.Language != nil {
+		scopeRec.Language = strings.TrimSpace(*req.Language)
+	}
+	scopeRec.UpdatedAt = s.now()
+	updated, err := s.scopes.Update(scopeRec.ID, scopeRec)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, updated)
 }
 
 // createVersionRequest 是 POST /repos/{repo}/scopes/{scope}/versions 的请求体。

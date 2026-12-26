@@ -65,6 +65,7 @@ APIS=(
   "qtcloud-devops-repo-scopes|GET|/qtcloud-devops/repos/{repo}/scopes|/repos/{repo}/scopes|1"
   "qtcloud-devops-repo-scopes-post|POST|/qtcloud-devops/repos/{repo}/scopes|/repos/{repo}/scopes|1"
   "qtcloud-devops-repo-scope|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}|/repos/{repo}/scopes/{scope}|1"
+  "qtcloud-devops-repo-scope-patch|PATCH|/qtcloud-devops/repos/{repo}/scopes/{scope}|/repos/{repo}/scopes/{scope}|1"
   "qtcloud-devops-repo-scope-versions|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions|/repos/{repo}/scopes/{scope}/versions|1"
   "qtcloud-devops-repo-scope-versions-post|POST|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions|/repos/{repo}/scopes/{scope}/versions|1"
   "qtcloud-devops-repo-scope-version|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}|/repos/{repo}/scopes/{scope}/versions/{version}|1"

@@ -4,7 +4,7 @@
 
 ### Added
 
-- provider 接入系统级 API 网关：`api.quanttide.com/qtcloud-devops` 下登记 36 条 `/qtcloud-devops/*` 路由（新 `scripts/api-gateway/deploy.sh` 幂等脚本，透传 `Authorization` 与 `scope`/`status` 查询参数）；`manifests/terraform/outputs.tf` 记录 `apigateway_domain` 与 `apigateway_apis` 审计清单
+- provider 接入系统级 API 网关：`api.quanttide.com/qtcloud-devops` 下登记 37 条 `/qtcloud-devops/*` 路由（新 `scripts/api-gateway/deploy.sh` 幂等脚本，透传 `Authorization` 与 `scope`/`status` 查询参数）；`manifests/terraform/outputs.tf` 记录 `apigateway_domain` 与 `apigateway_apis` 审计清单
 - `assets/skills/qtcloud-devops-release/references/qtcloud.md`：qtcloud 仓的发布差异收进来——六个 scope 的 tag 触发表、Release 正文取哪份 CHANGELOG 的版本差异、只推 tag 不推分支、常见错误表、发布前检查清单；主 `SKILL.md` 加一行指引（不把 119 行塞进主文件，主文件已贴近 200 行体量线）
 
 ### Changed

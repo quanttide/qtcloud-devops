@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/storage"
 )
@@ -267,6 +268,83 @@ func TestScopeLifecycle(t *testing.T) {
 	}
 	if len(scopes) != 2 || scopes[0].Name != "cli" || scopes[1].Name != "provider" {
 		t.Errorf("scope 列表 = %+v，期望按名称排序", scopes)
+	}
+}
+
+func TestPatchScope(t *testing.T) {
+	st, err := storage.New(storage.Config{Driver: "file", Path: t.TempDir()})
+	if err != nil {
+		t.Fatalf("初始化存储失败: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	svc := NewService(st)
+	t0 := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+	svc.now = func() time.Time { return t0 }
+	mux := http.NewServeMux()
+	svc.Register(mux)
+	createRepo(t, mux, "qtcloud-infra")
+	created := createScope(t, mux, "qtcloud-infra", "cli")
+
+	// 仓库 / scope 不存在。
+	rec := doRequest(t, mux, http.MethodPatch, "/repos/missing/scopes/cli", `{"language":"rust"}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("PATCH missing repo = %d, 期望 404", rec.Code)
+	}
+	rec = doRequest(t, mux, http.MethodPatch, "/repos/qtcloud-infra/scopes/missing", `{"language":"rust"}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("PATCH missing scope = %d, 期望 404", rec.Code)
+	}
+
+	t1 := t0.Add(time.Minute)
+	svc.now = func() time.Time { return t1 }
+
+	// 按需更新：只给 language，dir 保持原值。
+	rec = doRequest(t, mux, http.MethodPatch, "/repos/qtcloud-infra/scopes/cli", `{"language":" rust "}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH scope = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	var updated Scope
+	if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	if updated.ID != created.ID || updated.Repo != "qtcloud-infra" || updated.Name != "cli" || updated.Language != "rust" {
+		t.Errorf("PATCH 后 scope = %+v", updated)
+	}
+	if !updated.CreatedAt.Equal(t0) || !updated.UpdatedAt.Equal(t1) {
+		t.Errorf("时间戳 = %v / %v, 期望 %v / %v", updated.CreatedAt, updated.UpdatedAt, t0, t1)
+	}
+
+	// 补 dir，language 保持。
+	rec = doRequest(t, mux, http.MethodPatch, "/repos/qtcloud-infra/scopes/cli", `{"dir":"src/cli"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH dir = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	if updated.Dir != "src/cli" || updated.Language != "rust" {
+		t.Errorf("PATCH dir 后 scope = %+v, 期望 dir=src/cli language=rust", updated)
+	}
+
+	// 空串清空。
+	rec = doRequest(t, mux, http.MethodPatch, "/repos/qtcloud-infra/scopes/cli", `{"language":""}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH clear = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	var cleared Scope
+	if err := json.Unmarshal(rec.Body.Bytes(), &cleared); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	if cleared.Language != "" || cleared.Dir != "src/cli" {
+		t.Errorf("清空 language 后 scope = %+v", cleared)
+	}
+
+	// 非法请求：未知字段 / 非法 JSON。
+	for _, body := range []string{`{"name":"new-name"}`, `{"repo":"x"}`, `not-json`} {
+		rec = doRequest(t, mux, http.MethodPatch, "/repos/qtcloud-infra/scopes/cli", body)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("PATCH scope %s = %d, 期望 400", body, rec.Code)
+		}
 	}
 }
 

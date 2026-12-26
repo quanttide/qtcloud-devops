@@ -28,6 +28,8 @@
 - 仓库名全局唯一；scope 在同一 `repo` 下唯一；版本在同一 `(repo, scope)` 下唯一。
 - 同一版本号可存在于不同 scope（如 `cli/v0.12.0` 与 `provider/v0.12.0`）。
 - 父资源不存在时（仓库/scope）返回 404，不创建子资源。
+- scope 的 `name` / `repo` 不可改；`dir` / `language` 可经 `PATCH` 按需更新（空串清除），
+  `name` / `repo` 等出现在 `PATCH` 请求体按未知字段 400。
 
 ## 3. HTTP 接口
 
@@ -39,6 +41,7 @@
 | `GET` | `/repos/{repo}/scopes` | 列出仓库的 scope（按名称排序） |
 | `POST` | `/repos/{repo}/scopes` | 创建 scope：`{name, dir?, language?}` |
 | `GET` | `/repos/{repo}/scopes/{scope}` | 查看 scope |
+| `PATCH` | `/repos/{repo}/scopes/{scope}` | 修改 scope 元数据：`{dir?, language?}`（按需提供，空串清除；200 返回更新后的 scope） |
 | `GET` | `/repos/{repo}/scopes/{scope}/versions` | 列出 scope 的版本（按版本号排序） |
 | `POST` | `/repos/{repo}/scopes/{scope}/versions` | 创建版本：`{version}`（如 `v0.12.0`） |
 | `GET` | `/repos/{repo}/scopes/{scope}/versions/{version}` | 查看版本 |
@@ -68,6 +71,10 @@ curl -X POST localhost:8080/repos \
 curl -X POST localhost:8080/repos/qtcloud-devops/scopes \
   -H 'Content-Type: application/json' \
   -d '{"name":"cli","dir":"src/cli","language":"rust"}'
+
+curl -X PATCH localhost:8080/repos/qtcloud-devops/scopes/cli \
+  -H 'Content-Type: application/json' \
+  -d '{"language":"rust"}'
 
 curl -X POST localhost:8080/repos/qtcloud-devops/scopes/cli/versions \
   -H 'Content-Type: application/json' \

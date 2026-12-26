@@ -29,6 +29,7 @@ output "apigateway_apis" {
     "GET /qtcloud-devops/repos/{repo}/scopes",
     "POST /qtcloud-devops/repos/{repo}/scopes",
     "GET /qtcloud-devops/repos/{repo}/scopes/{scope}",
+    "PATCH /qtcloud-devops/repos/{repo}/scopes/{scope}",
     "GET /qtcloud-devops/repos/{repo}/scopes/{scope}/versions",
     "POST /qtcloud-devops/repos/{repo}/scopes/{scope}/versions",
     "GET /qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}",
