@@ -1,5 +1,26 @@
 # CHANGELOG
 
+## [0.1.0-beta.3] - 2026-12-27
+
+### Added
+
+- 版本账本聚合视图 `GET /repos/{repo}/scopes/{scope}/versions/{version}/ledger`：一次返回 plan / revision / artifact / use-case / release 与只读 `readiness`；`readiness` 只看四件套（plan 完成 + revision / artifact / use-case 已登记），release 只作状态返回
+- contract ↔ registry 漂移检测 `GET /repos/{repo}/scopes/drift`：registry `Scope` 新增 `ci_workflow`（POST / PATCH / GET 全链路），只比对 `dir` / `language` / `ci_workflow`，返回 `missing` / `extra` / `mismatched`；`drift` 为保留 scope 名（创建 400）
+- 审计报告上报与聚合：`POST /audits` / `GET /audits`（`kind`：`test` / `build`；`passed` 省略按 items 聚合；集合 `audits`）；发布合规审计云视图 `GET /release-audits`（四件套 + audit_test + audit_build + release_status 七项检查）
+- 云视图：`GET /scopes`（scope 状态：版本 lifecycle 计数 / 最新版本 / 最新发布记录）、`GET /deployments`（部署就绪 `ready` + 漂移 `drift.expected_version`）
+- `Release` 增加 `reported_by`（发布者 / 最后写入身份，鉴权开启由令牌身份推导）；`POST /releases` 支持 `scope?`（无前缀版本补前缀，与版本号前缀冲突 400）；`GET /releases` 为发布记录正本
+- `versiontag` 新增 `Bare` / `ReleaseVersion` / `Compare`；plan / revision / artifact / usecase / deployment 导出查询方法供聚合视图复用
+
+### Changed
+
+- release 状态机终态由 `retired` 改为 `yanked`（`POST /releases/{id}/yank`）；`published` 需账本四件套齐全（创建直发与 `/publish` 两条入口校验，失败 409 列明缺项）；状态变更回写 registry `Version.lifecycle`（staged→planned、published→released、yanked→yanked）
+- 路由目录 47 → 54：新增 ledger / drift / audits / release-audits / scopes / deployments，`/releases/{id}/retire` 改名 `/releases/{id}/yank`；`manifests/terraform/outputs.tf` 同步
+- 文档：provider docs（`release.md` / `registry.md` / `routes.md` / 新增 `views.md` / `audit.md`）、provider README、持久化说明、用户指南与 CLI release 文档同步
+
+### Removed
+
+- `Release.Status` 的 `retired` 终态与 `POST /releases/{id}/retire`
+
 ## [0.1.0-beta.2] - 2026-12-27
 
 ### Added
