@@ -35,6 +35,9 @@ resource "alicloud_fcv3_function" "provider" {
     QDEV_OPS_ADDR                 = ":8080"
     QDEV_OPS_STORAGE_DRIVER       = "oss"
     QDEV_OPS_STORAGE_PATH         = var.provider_bucket_name
+    # 写端点鉴权：POST / PUT / PATCH / DELETE 须携带 qtcloud-auth 令牌；读端点公开
+    QDEV_OPS_AUTH_ENABLED         = "true"
+    QDEV_OPS_AUTH_ISSUER          = "https://api.quanttide.com/qtcloud-auth"
     QTCLOUD_OSS_ENDPOINT          = var.oss_endpoint
     QTCLOUD_OSS_ACCESS_KEY_ID     = var.oss_access_key_id
     QTCLOUD_OSS_ACCESS_KEY_SECRET = var.oss_access_key_secret

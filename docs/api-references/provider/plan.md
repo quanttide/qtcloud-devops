@@ -27,6 +27,7 @@
 | `progress` | object | 只读计算，见 2.3；仅响应返回，不持久化 |
 | `created_at` | time | 标准字段；创建时间，不可变 |
 | `updated_at` | time | 标准字段；任何条目变更都会刷新 |
+| `reported_by` | string | 可选；最后写入身份（provider 开启写鉴权时由登录令牌身份推导，忽略请求体自声明）。见 `src/provider/docs/auth.md` |
 
 ### 2.2 PlanItem
 

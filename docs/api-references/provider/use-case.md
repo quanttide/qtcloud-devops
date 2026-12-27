@@ -28,7 +28,7 @@
 | `prerelease` | bool | 只读；由 `version` 推导（是否带预发布后缀） |
 | `cases` | UseCaseItem[] | 用例清单；响应恒为数组（无条目时 `[]`） |
 | `summary` | object | 只读计算，见 2.3；仅响应返回，不持久化 |
-| `reported_by` | string | 可选；上报来源（如 `ci` / `agent`，不做枚举限制） |
+| `reported_by` | string | 可选；上报来源（如 `ci` / `agent`，不做枚举限制）；provider 开启写鉴权时由登录令牌身份推导，忽略自声明值 |
 | `reported_at` | time | 只读；最后一次上报时间（`PUT` 时由服务端写 UTC 时间） |
 | `created_at` | time | 标准字段；首次创建时间，不可变 |
 | `updated_at` | time | 标准字段；任何 `PUT` 都会刷新 |
@@ -134,7 +134,7 @@ JSON 请求体上限 1 MiB；未知字段按 400 拒绝。请求体只接受 `ca
 
 `cases[].status` 仅接受四个小写枚举值：`planned`（计划验证，尚未执行）、`passed`（通过）、`failed`（失败）、`skipped`（跳过）；省略或空字符串按 `planned` 处理，其它值 400。
 
-`cases[].evidence` 不做格式限制，也不由 provider 校验；`reported_by` 不做枚举限制；`reported_at` 由服务端生成 UTC。服务端不拉取 git、不调 CLI、不存源码与 diff、不存测试日志、不做扫描；不感知任何代码托管平台。
+`cases[].evidence` 不做格式限制，也不由 provider 校验；`reported_by` 不做枚举限制（开启写鉴权时由令牌身份推导，忽略请求体自声明值）；`reported_at` 由服务端生成 UTC。见 `src/provider/docs/auth.md`。服务端不拉取 git、不调 CLI、不存源码与 diff、不存测试日志、不做扫描；不感知任何代码托管平台。
 
 ## 5. 示例
 

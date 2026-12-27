@@ -10,6 +10,7 @@ import (
 
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/storage"
 
+	"github.com/quanttide/qtcloud-devops/provider/internal/auth"
 	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
 )
 
@@ -442,5 +443,23 @@ func TestTimestampsOnUpsert(t *testing.T) {
 	}
 	if !updated.UpdatedAt.Equal(t1) || !updated.ReportedAt.Equal(t1) {
 		t.Errorf("覆盖应刷新 updated_at / reported_at：%v / %v", updated.UpdatedAt, updated.ReportedAt)
+	}
+}
+
+func TestUpsertArtifactDerivesReportedByFromIdentity(t *testing.T) {
+	mux := newTestMux(t)
+	seedRepoScope(t, mux)
+	seedVersion(t, mux, "qtcloud-devops", "cli", "v0.15.0")
+	path := artifactPath("qtcloud-devops", "cli", "v0.15.0")
+
+	req := httptest.NewRequest(http.MethodPut, path, strings.NewReader(`{"artifacts":[{"name":"a","digest":"sha256:abc"}],"reported_by":"ci"}`))
+	req = req.WithContext(auth.WithIdentity(req.Context(), auth.Identity{Subject: "u1", PreferredUsername: "alice"}))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("PUT = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	if got := decodeArtifact(t, rec).ReportedBy; got != "alice" {
+		t.Errorf("reported_by = %q, 期望由令牌身份推导为 alice（忽略自声明 ci）", got)
 	}
 }

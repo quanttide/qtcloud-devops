@@ -31,7 +31,7 @@
 | `prerelease` | bool | 只读；由 `version` 推导（是否带预发布后缀） |
 | `notes` | string | 可选；本次修订说明（做什么、做到哪） |
 | `scopes` | RevisionScopeRef[] | 可选；响应恒为数组（无条目时 `[]`）；相关 scope 的版本对位 |
-| `reported_by` | string | 可选；上报来源（如 `cli` / `ci` / `agent`，不做枚举限制） |
+| `reported_by` | string | 可选；上报来源（如 `cli` / `ci` / `agent`，不做枚举限制）；provider 开启写鉴权时由登录令牌身份推导，忽略自声明值 |
 | `reported_at` | time | 只读；最后一次上报时间（`PUT` 时由服务端写 UTC 时间） |
 | `created_at` | time | 标准字段；首次创建时间，不可变 |
 | `updated_at` | time | 标准字段；任何 `PUT` 都会刷新 |
@@ -116,7 +116,7 @@
 - `version` 为 registry 版本号（不带 scope 前缀）；路径中的 `version` 已由 registry 前置保证存在，`prerelease` 由服务端按版本号后缀推导。
 - 字段 trim：`notes` / `reported_by` / `scopes[].scope` / `scopes[].version`；空字符串视为未提供。
 - `scopes[].scope` trim 后非空且符合 registry 命名规范；`scopes[].version` 提供时须符合 registry 版本号规范。
-- `reported_by` 不做枚举限制；`reported_at` 由服务端生成 UTC。
+- `reported_by` 不做枚举限制（开启写鉴权时由令牌身份推导，忽略请求体自声明值）；`reported_at` 由服务端生成 UTC。见 `src/provider/docs/auth.md`。
 - 服务端不拉取 git、不调 CLI、不存源码与 diff、不做扫描；不感知任何代码托管平台。
 
 ## 5. 示例

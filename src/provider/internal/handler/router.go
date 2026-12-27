@@ -8,6 +8,7 @@ import (
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/storage"
 
 	"github.com/quanttide/qtcloud-devops/provider/internal/artifact"
+	"github.com/quanttide/qtcloud-devops/provider/internal/auth"
 	"github.com/quanttide/qtcloud-devops/provider/internal/config"
 	"github.com/quanttide/qtcloud-devops/provider/internal/contract"
 	"github.com/quanttide/qtcloud-devops/provider/internal/dependency"
@@ -25,6 +26,10 @@ import (
 func NewApp(cfg *config.Config, st storage.Storage) *server.App {
 	app := server.New()
 	app.Use(httpx.CORS{AllowedOrigins: cfg.AllowedOrigins}.Middleware)
+	if cfg.AuthEnabled {
+		verifier := auth.NewUserInfoVerifier(cfg.AuthIssuer, cfg.AuthTimeout, cfg.AuthCacheTTL)
+		app.Use(auth.RequireWriteAuth(verifier))
+	}
 	app.Healthz(func() map[string]any {
 		return map[string]any{
 			"status":  "ok",

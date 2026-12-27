@@ -39,7 +39,7 @@ v0.12.0-rc.1 起，`build` / `test` 阶段复用 CLI 上报 provider：build 上
 当前版本（v0.12.0-beta.1）CLI 尚未提供 revision 子命令；过渡期用 provider API 上报 / 读取 / 删除，完整字段、校验与请求示例见 [代码修订 API 参考](../api-references/provider/revision.md)。
 
 - 前置：版本须已在 registry 登记（流程见 [版本规划教程](plan.md) 的「前置」一节），未登记返回 404。
-- 上报：`PUT /repos/{repo}/scopes/{scope}/versions/{version}/revision` 为幂等 upsert（不存在创建 201，存在整份替换 200）；请求体即整份登记 `{notes?, scopes?, reported_by?}`，未提供的可选字段按清空处理。
+- 上报：`PUT /repos/{repo}/scopes/{scope}/versions/{version}/revision` 为幂等 upsert（不存在创建 201，存在整份替换 200）；请求体即整份登记 `{notes?, scopes?, reported_by?}`，未提供的可选字段按清空处理。provider 开启写鉴权时 `reported_by` 由登录令牌身份推导，忽略请求体自声明值（见 [认证教程](auth.md)）。
 - 读取：`GET .../versions/{version}/revision`（单个版本，未登记 404）、`GET .../scopes/{scope}/revisions`（scope 下所有版本，按 `version` 升序）；删除为 `DELETE .../revision`（204）。
 - 一个版本只保留一个当前 Revision；`reported_at` / `updated_at` 由服务端每次 `PUT` 刷新。
 - `scopes` 为相关 scope 的版本对位（如 `[{"scope":"provider","version":"v0.1.0"}]`），同一 Revision 内 `scope` 唯一；与 Git / GitHub 解绑，不接受 commit / branch / ref 等字段。

@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## Unreleased
+
+### Added
+
+- 写端点鉴权：`QDEV_OPS_AUTH_ENABLED` / `QDEV_OPS_AUTH_ISSUER` / `QDEV_OPS_AUTH_TIMEOUT` / `QDEV_OPS_AUTH_CACHE_TTL`；`POST` / `PUT` / `PATCH` / `DELETE` 须携带 qtcloud-auth Bearer 令牌（过渡期经 `{issuer}/userinfo` 校验，成功身份按令牌哈希缓存），读端点与 `/healthz`、`/contract` 保持公开，鉴权未启用时启动告警
+- 鉴权错误体规范化：缺少令牌 401 `unauthorized`、无效/过期/已撤销令牌 401 `invalid_token`、无权限 403 `forbidden`、认证服务不可用 503 `auth_unavailable`（嵌套错误体与 `WWW-Authenticate`）
+- 写操作来源身份推导：写请求注入身份后 `reported_by` 由令牌身份（`preferred_username` → `username` → `name` → `sub`）推导；plan 自身记录最后写入者 `reported_by`（创建 / 条目变更 / clean 刷新），artifact / revision / use-case 的 `reported_by` 忽略请求体自声明值
+- 文档 `src/provider/docs/auth.md`；Terraform 生产环境开启写鉴权（`QDEV_OPS_AUTH_ENABLED=true`）
+
 ## [0.1.0-alpha.7] - 2026-12-26
 
 ### Fixed

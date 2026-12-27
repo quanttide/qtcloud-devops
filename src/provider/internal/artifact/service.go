@@ -14,6 +14,7 @@ import (
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/repo"
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/storage"
 
+	"github.com/quanttide/qtcloud-devops/provider/internal/auth"
 	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
 )
 
@@ -104,7 +105,7 @@ func (s *Service) handlePut(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	reportedBy := strings.TrimSpace(req.ReportedBy)
+	reportedBy := auth.ReportedByFromRequest(r, req.ReportedBy)
 	now := s.now()
 
 	existing, err := s.findArtifact(repoName, scopeName, version)

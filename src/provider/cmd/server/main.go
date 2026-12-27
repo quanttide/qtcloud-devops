@@ -36,6 +36,10 @@ func main() {
 	}
 	defer func() { _ = st.Close() }()
 
+	for _, warning := range cfg.Warnings() {
+		log.Printf("配置警告：%s", warning)
+	}
+
 	app := handler.NewApp(cfg, st)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

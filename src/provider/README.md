@@ -34,6 +34,10 @@ go run ./cmd/server
 #   QTCLOUD_OSS_ENDPOINT       OSS 接入点（默认 oss-cn-hangzhou.aliyuncs.com）
 #   QTCLOUD_OSS_ACCESS_KEY_ID / QTCLOUD_OSS_ACCESS_KEY_SECRET  OSS 凭证（oss 驱动必填）
 #   QDEV_OPS_ALLOWED_ORIGINS   浏览器跨源白名单（逗号分隔）；为空时放行任意来源
+#   QDEV_OPS_AUTH_ENABLED      写端点鉴权开关（默认 false；开启后 POST/PUT/PATCH/DELETE 须带 Bearer 令牌）
+#   QDEV_OPS_AUTH_ISSUER       身份云基址（默认 https://api.quanttide.com/qtcloud-auth；校验走 {issuer}/userinfo）
+#   QDEV_OPS_AUTH_TIMEOUT      令牌校验请求超时（默认 10s）
+#   QDEV_OPS_AUTH_CACHE_TTL    校验成功结果缓存时长（默认 5m；<=0 关闭）
 ```
 
 生产走 OSS 驱动：
@@ -54,7 +58,10 @@ go run ./cmd/server
 数据桶 `qtcloud-devops-provider` 只存运行时数据（契约 / 发布记录 / 注册表），代码走 ACR 不进桶。
 
 FC 环境变量：`QDEV_OPS_ADDR=:8080`、`QDEV_OPS_STORAGE_DRIVER=oss`、
-`QDEV_OPS_STORAGE_PATH=qtcloud-devops-provider`、`QTCLOUD_OSS_*`（凭证由 workflow secrets 经 `TF_VAR_*` 注入）。
+`QDEV_OPS_STORAGE_PATH=qtcloud-devops-provider`、`QDEV_OPS_AUTH_ENABLED=true`、
+`QDEV_OPS_AUTH_ISSUER=https://api.quanttide.com/qtcloud-auth`、`QTCLOUD_OSS_*`（凭证由 workflow secrets 经 `TF_VAR_*` 注入）。
+
+写端点鉴权（Bearer 令牌、错误体、身份推导）详见 `docs/auth.md`。
 
 ## API
 

@@ -14,6 +14,7 @@ import (
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/repo"
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/storage"
 
+	"github.com/quanttide/qtcloud-devops/provider/internal/auth"
 	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
 )
 
@@ -148,6 +149,7 @@ func (s *Service) handleCreatePlan(w http.ResponseWriter, r *http.Request) {
 		Version:    version,
 		Prerelease: registry.IsPrerelease(version),
 		Items:      items,
+		ReportedBy: reportedByFromRequest(r),
 		CreatedAt:  now,
 		UpdatedAt:  now,
 	}
@@ -204,6 +206,7 @@ func (s *Service) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Items = append(p.Items, item)
 	p.UpdatedAt = now
+	applyReportedBy(p, r)
 	updated, err := s.plans.Update(p.ID, p)
 	if err != nil {
 		writeStorageError(w, err, "plan 不存在")
@@ -264,6 +267,7 @@ func (s *Service) handlePatchItem(w http.ResponseWriter, r *http.Request) {
 	item.UpdatedAt = now
 	p.Items[idx] = item
 	p.UpdatedAt = now
+	applyReportedBy(p, r)
 	updated, err := s.plans.Update(p.ID, p)
 	if err != nil {
 		writeStorageError(w, err, "plan 不存在")
@@ -292,6 +296,7 @@ func (s *Service) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
 		p.Items = []PlanItem{}
 	}
 	p.UpdatedAt = s.now()
+	applyReportedBy(p, r)
 	updated, err := s.plans.Update(p.ID, p)
 	if err != nil {
 		writeStorageError(w, err, "plan 不存在")
@@ -322,6 +327,7 @@ func (s *Service) handleClean(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Items = kept
 	p.UpdatedAt = s.now()
+	applyReportedBy(p, r)
 	updated, err := s.plans.Update(p.ID, p)
 	if err != nil {
 		writeStorageError(w, err, "plan 不存在")
@@ -386,6 +392,21 @@ func (s *Service) requirePlan(w http.ResponseWriter, repoName, scopeName, versio
 		return nil, false
 	}
 	return p, true
+}
+
+// reportedByFromRequest 从鉴权身份推导写入者；未鉴权时返回空串。
+func reportedByFromRequest(r *http.Request) string {
+	if id, ok := auth.IdentityFrom(r); ok {
+		return id.ReportedBy()
+	}
+	return ""
+}
+
+// applyReportedBy 用当前登录身份刷新 plan 的最后写入者（无身份时保持原值）。
+func applyReportedBy(p *Plan, r *http.Request) {
+	if reportedBy := reportedByFromRequest(r); reportedBy != "" {
+		p.ReportedBy = reportedBy
+	}
 }
 
 // normalizeItem 校验并规范化条目输入：title 去空白后非空，category 为空或合法枚举值。

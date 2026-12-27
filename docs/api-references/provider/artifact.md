@@ -25,7 +25,7 @@
 | `version` | string | registry 版本号，不带 scope 前缀：`vX.Y.Z` 或 `vX.Y.Z-<prerelease>` |
 | `prerelease` | bool | 只读；由 `version` 推导（是否带预发布后缀） |
 | `artifacts` | ArtifactItem[] | 制品清单；响应恒为数组（无条目时 `[]`） |
-| `reported_by` | string | 可选；上报来源（如 `ci` / `agent`，不做枚举限制） |
+| `reported_by` | string | 可选；上报来源（如 `ci` / `agent`，不做枚举限制）；provider 开启写鉴权时由登录令牌身份推导，忽略自声明值 |
 | `reported_at` | time | 只读；最后一次上报时间（`PUT` 时由服务端写 UTC 时间） |
 | `created_at` | time | 标准字段；首次创建时间，不可变 |
 | `updated_at` | time | 标准字段；任何 `PUT` 都会刷新 |
@@ -120,7 +120,7 @@ JSON 请求体上限 1 MiB；未知字段按 400 拒绝。请求体只接受 `ar
 
 字段 trim：`reported_by` / `artifacts[].name` / `artifacts[].kind` / `artifacts[].digest` / `artifacts[].location`；空字符串视为未提供；`name` / `digest` trim 后为空返回 400。`artifacts[].name` 在同一 Artifact 内唯一（trim 后比较）；`kind` 不做枚举限制；`location` 不做 URL / 路径格式校验；`size` 提供时须 ≥ 0。
 
-`reported_by` 不做枚举限制；`reported_at` 由服务端生成 UTC。服务端不拉取 git、不调 CLI、不存源码与 diff、不存制品本体、不做扫描；不感知任何代码托管平台。
+`reported_by` 不做枚举限制（开启写鉴权时由令牌身份推导，忽略请求体自声明值）；`reported_at` 由服务端生成 UTC。见 `src/provider/docs/auth.md`。服务端不拉取 git、不调 CLI、不存源码与 diff、不存制品本体、不做扫描；不感知任何代码托管平台。
 
 ## 5. 示例
 

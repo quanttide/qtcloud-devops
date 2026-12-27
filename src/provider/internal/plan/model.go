@@ -12,14 +12,15 @@ const Collection = "plans"
 
 // Plan 是一个版本的规划（持久化实体）。唯一键 (repo, scope, version)。
 type Plan struct {
-	ID         string     `json:"id"`         // UUID，由 repo.Collection 分配
-	Repo       string     `json:"repo"`       // 仓库名（registry repo.name）
-	Scope      string     `json:"scope"`      // scope 名（registry scope.name）
-	Version    string     `json:"version"`    // registry 版本号，不带 scope 前缀（如 v0.14.0 / v0.14.0-rc.1）
-	Prerelease bool       `json:"prerelease"` // 只读；由 version 推导，口径同 registry.IsPrerelease
-	Items      []PlanItem `json:"items"`      // 规划条目；可为空数组
-	CreatedAt  time.Time  `json:"created_at"` // 创建时间，不可变
-	UpdatedAt  time.Time  `json:"updated_at"` // 任何条目变更都会刷新
+	ID         string     `json:"id"`                    // UUID，由 repo.Collection 分配
+	Repo       string     `json:"repo"`                  // 仓库名（registry repo.name）
+	Scope      string     `json:"scope"`                 // scope 名（registry scope.name）
+	Version    string     `json:"version"`               // registry 版本号，不带 scope 前缀（如 v0.14.0 / v0.14.0-rc.1）
+	Prerelease bool       `json:"prerelease"`            // 只读；由 version 推导，口径同 registry.IsPrerelease
+	Items      []PlanItem `json:"items"`                 // 规划条目；可为空数组
+	ReportedBy string     `json:"reported_by,omitempty"` // 最后写入身份（由鉴权令牌推导；未鉴权时为空）
+	CreatedAt  time.Time  `json:"created_at"`            // 创建时间，不可变
+	UpdatedAt  time.Time  `json:"updated_at"`            // 任何条目变更都会刷新
 }
 
 // PlanItem 是一个规划条目；ID 在同一 plan 内唯一。
@@ -47,6 +48,7 @@ type PlanResponse struct {
 	Prerelease bool       `json:"prerelease"`
 	Items      []PlanItem `json:"items"`
 	Progress   Progress   `json:"progress"`
+	ReportedBy string     `json:"reported_by,omitempty"`
 	CreatedAt  time.Time  `json:"created_at"`
 	UpdatedAt  time.Time  `json:"updated_at"`
 }
@@ -96,6 +98,7 @@ func (p *Plan) response() PlanResponse {
 		Prerelease: p.Prerelease,
 		Items:      items,
 		Progress:   computeProgress(items),
+		ReportedBy: p.ReportedBy,
 		CreatedAt:  p.CreatedAt,
 		UpdatedAt:  p.UpdatedAt,
 	}

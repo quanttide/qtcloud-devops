@@ -8,6 +8,7 @@ package config
 
 import (
 	"strings"
+	"time"
 
 	coreconfig "github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/config"
 )
@@ -31,6 +32,28 @@ type Config struct {
 
 	// AllowedOrigins 是 CORS 白名单（逗号分隔）；为空时由 core httpx.CORS 放行任意来源。
 	AllowedOrigins []string
+
+	// 写端点鉴权：QDEV_OPS_AUTH_ENABLED（默认 false）；开启后 POST / PUT / PATCH / DELETE
+	// 须携带 qtcloud-auth 令牌（Authorization: Bearer），读端点保持公开。
+	AuthEnabled bool
+	// 身份云地址（QDEV_OPS_AUTH_ISSUER，默认 https://api.quanttide.com/qtcloud-auth）；
+	// 过渡期令牌校验走 {issuer}/userinfo（introspect/JWKS 待 qtcloud-auth provider v0.2.0）。
+	AuthIssuer string
+	// 令牌校验请求超时（QDEV_OPS_AUTH_TIMEOUT，默认 10s）。
+	AuthTimeout time.Duration
+	// 令牌校验结果缓存时长（QDEV_OPS_AUTH_CACHE_TTL，默认 5m）；<=0 关闭缓存。
+	AuthCacheTTL time.Duration
+}
+
+// Warnings 返回启动期配置告警（如鉴权配置缺失），由 main 打印。
+func (c *Config) Warnings() []string {
+	if !c.AuthEnabled {
+		return []string{"写端点鉴权未启用（QDEV_OPS_AUTH_ENABLED 未开启）：匿名请求可写"}
+	}
+	if c.AuthIssuer == "" {
+		return []string{"写端点鉴权已启用但未配置身份云地址（QDEV_OPS_AUTH_ISSUER）：写端点将无法校验令牌"}
+	}
+	return nil
 }
 
 // Load 从环境变量加载配置，缺失时使用默认值。
@@ -45,6 +68,10 @@ func Load() *Config {
 		OSSAccessKeyID:     env.String("QTCLOUD_OSS_ACCESS_KEY_ID", ""),
 		OSSAccessKeySecret: env.String("QTCLOUD_OSS_ACCESS_KEY_SECRET", ""),
 		AllowedOrigins:     splitComma(env.String("QDEV_OPS_ALLOWED_ORIGINS", "")),
+		AuthEnabled:        env.Bool("QDEV_OPS_AUTH_ENABLED", false),
+		AuthIssuer:         env.BaseURL("QDEV_OPS_AUTH_ISSUER", "https://api.quanttide.com/qtcloud-auth"),
+		AuthTimeout:        env.Duration("QDEV_OPS_AUTH_TIMEOUT", 10*time.Second),
+		AuthCacheTTL:       env.Duration("QDEV_OPS_AUTH_CACHE_TTL", 5*time.Minute),
 	}
 }
 

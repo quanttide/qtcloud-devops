@@ -49,6 +49,8 @@ staged ──publish──▶ published ──retire──▶ retired（终态�
 | `POST` | `/releases/{id}/publish` | `staged → published` |
 | `POST` | `/releases/{id}/retire` | `published → retired` |
 
+启用写鉴权（`QDEV_OPS_AUTH_ENABLED=true`）后，上表写方法需携带 `Authorization: Bearer <PAT>`，读方法保持公开；错误体与鉴权细节见 `auth.md`。
+
 错误体统一为嵌套形状（`httpx.Nested`）：
 
 ```json
