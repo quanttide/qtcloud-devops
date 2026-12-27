@@ -34,6 +34,11 @@ enum Commands {
         #[command(subcommand)]
         action: DevelopAction,
     },
+    /// 身份认证（qtcloud-auth 设备码登录 / 状态 / 退出）
+    Auth {
+        #[command(subcommand)]
+        action: AuthAction,
+    },
     /// 版本规划管理（provider plan API）
     Plan {
         #[command(subcommand)]
@@ -98,6 +103,20 @@ enum TestAction {
 enum DevelopAction {
     /// 查看当前仓库的开发阶段状态（scope、配置版本、工作区）
     Status,
+}
+
+#[derive(Subcommand)]
+enum AuthAction {
+    /// 设备码登录（qtcloud-auth）：展示确认页与短码，换得令牌并缓存到本地
+    Login {
+        /// 令牌名（在身份云上辨认这台机器 / 用途）
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// 查看当前登录身份与令牌有效期（不打印令牌）
+    Status,
+    /// 退出：撤销本地令牌并清除本地凭证
+    Logout,
 }
 
 #[derive(Args)]
@@ -329,6 +348,7 @@ fn dispatch(cli: Cli) -> Result<(), String> {
         Commands::Build { action } => run_build(action),
         Commands::Test { action } => run_test(action),
         Commands::Develop { action } => run_develop(action),
+        Commands::Auth { action } => run_auth(action),
         Commands::Plan { action } => run_plan(action),
         Commands::Release { action } => run_release(action),
         Commands::Deploy { action } => run_deploy(action),
@@ -383,6 +403,20 @@ fn run_develop(action: DevelopAction) -> Result<(), String> {
             Ok(())
         }
     }
+}
+
+fn run_auth(action: AuthAction) -> Result<(), String> {
+    let client = qtcloud_devops_cli::auth::AuthClient::from_env();
+    let store = qtcloud_devops_cli::auth::Store::from_env();
+    let mut out = std::io::stdout();
+    match action {
+        AuthAction::Login { name } => {
+            qtcloud_devops_cli::auth::login(&client, name.as_deref(), 0, &store, &mut out)
+        }
+        AuthAction::Status => qtcloud_devops_cli::auth::status(&client, &store, &mut out),
+        AuthAction::Logout => qtcloud_devops_cli::auth::logout(&client, &store, &mut out),
+    }
+    .map_err(|e| e.to_string())
 }
 
 fn run_plan(action: PlanAction) -> Result<(), String> {
@@ -958,6 +992,7 @@ fn run_help() -> Result<(), String> {
     println!("  deploy init / status / audit");
     println!();
     println!("Cross-stage:");
+    println!("  auth  login / status / logout");
     println!("  contract status");
     println!("  doctor status");
     println!();

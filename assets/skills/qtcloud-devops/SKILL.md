@@ -1,12 +1,13 @@
 ---
 name: qtcloud-devops
-description: 量潮 DevOps 全生命周期入口（构建、测试、发布、部署、规划一体）。当用户说"devops"、"构建"、"build"、"编译"、"测试"、"跑测试"、"覆盖率"、"coverage"、"test"、"CI 失败"、"规划"、"进度"、"plan"、"ROADMAP"、"部署"、"上线"、"起站"、"新域名"、"CDN"、"OSS 桶"、"deploy"、"站体检"、"查看站点状况"、"发布"、"评审"、"CI/CD"、"流水线"时使用。
+description: 量潮 DevOps 全生命周期入口（认证、构建、测试、发布、部署、规划一体）。当用户说"devops"、"认证"、"登录"、"auth"、"身份"、"构建"、"build"、"编译"、"测试"、"跑测试"、"覆盖率"、"coverage"、"test"、"CI 失败"、"规划"、"进度"、"plan"、"ROADMAP"、"部署"、"上线"、"起站"、"新域名"、"CDN"、"OSS 桶"、"deploy"、"站体检"、"查看站点状况"、"发布"、"评审"、"CI/CD"、"流水线"时使用。
 ---
 
 # qtcloud-devops — 量潮 DevOps 全生命周期
 
 > DevOps 全生命周期入口：生命周期 **build → test → release → deploy**，外加 provider 版本规划（plan）与开发阶段状态（develop）。
 > 本技能以 `status`（看数据）和 `audit`（做评价）为主；`plan` 的写入子命令（init / add / update / done / reopen / remove / clean / delete）仅在用户明确要求修改规划时使用。
+> **写操作前先登录**：经 provider 的写操作（如 `plan` 写命令）需要 qtcloud-auth 令牌，先执行 `qtcloud-devops auth login`（或设置 `QTCLOUD_DEVOPS_TOKEN`）；读操作保持公开。
 
 ## 流程
 
@@ -23,7 +24,8 @@ status（看数据）→ audit（对照标准做评价）→ 按生命周期执�
 | `qtcloud-devops doctor status` | 环境诊断：检查 git/gh/cargo/python 等工具链 |
 | `qtcloud-devops contract status` | 查看契约配置与状态（配置 `QTCLOUD_DEVOPS_API_BASE_URL` 时走 provider `GET /contract`，未配置时按仓库结构自动推断） |
 | `qtcloud-devops develop status` | 查看开发阶段状态（scope、配置版本、工作区） |
-| `qtcloud-devops plan <status\|show\|init\|add\|update\|done\|reopen\|remove\|clean\|delete>` | 版本规划（provider plan API，默认线上网关，504 自动重试） |
+| `qtcloud-devops auth <login\|status\|logout>` | 身份认证：qtcloud-auth 设备码登录 / 查看身份与令牌有效期 / 退出（不打印令牌明文） |
+| `qtcloud-devops plan <status\|show\|init\|add\|update\|done\|reopen\|remove\|clean\|delete>` | 版本规划（provider plan API，默认线上网关；读公开，写需登录；504 自动重试） |
 | `qtcloud-devops build status` | 查看构建状态（编译、依赖、版本一致性） |
 | `qtcloud-devops build clean` | 清理构建产物（target/、dist/ 等） |
 | `qtcloud-devops build audit` | 构建审计：检查编译器配置、CI 工作流、依赖声明 |
@@ -83,6 +85,21 @@ status（看数据）→ audit（对照标准做评价）→ 按生命周期执�
 | P2 | 可发后修 | 代码风格、可维护性 |
 | P3 | 值得记录 | 常规建议，不阻塞 |
 
+## 认证 auth
+
+> 写操作前先登录；读操作公开。
+
+| 命令 | 用途 |
+|------|------|
+| `qtcloud-devops auth login [--name <name>]` | 设备码登录（qtcloud-auth）：展示确认页与短码，换得长期令牌并缓存到本地（0600） |
+| `qtcloud-devops auth status` | 查看当前身份、令牌来源、令牌前缀与有效期（不打印令牌） |
+| `qtcloud-devops auth logout` | 在身份云撤销本地令牌并清除本地凭据 |
+
+- 令牌解析优先级：`QTCLOUD_DEVOPS_TOKEN` 环境变量 → 本地凭据文件（默认 `~/.config/quanttide/credentials.json`，与 `qtcloud-auth` CLI 共用，`QTCLOUD_CREDENTIALS` 可覆盖）。
+- `QTCLOUD_DEVOPS_API_BASE_URL` 覆盖 provider 基址；`QTCLOUD_AUTH_BASE_URL` 覆盖身份云地址。
+- 经 provider 的写操作（如 `plan` 写命令）未登录或令牌无效时返回 401，CLI 提示先 `auth login` 且不自动重试写入；读命令公开。
+- 教程：`docs/user-guide/auth.md`；命令参考：`docs/api-references/cli/auth.md`。
+
 ## 规划（provider plan API）
 
 > 规划正本在 provider 的版本规划 API（plan），以版本为锚点（`(repo, scope, version)` 唯一键）。
@@ -90,6 +107,7 @@ status（看数据）→ audit（对照标准做评价）→ 按生命周期执�
 > `plan todo-from-audit` / `plan roadmap-from-audit` / `plan status` / `plan clean`）已随本地规划文件下线。
 
 - CLI 侧已提供 `qtcloud-devops plan`（v0.12.0-beta.1 起，`status / show / init / add / update / done / reopen / remove / clean / delete`）；默认基址为线上网关，`QTCLOUD_DEVOPS_API_BASE_URL` 可覆盖，网关 / FC 冷启动的 `504` 自动重试。
+- 写命令（`init / add / update / done / reopen / remove / clean / delete`）需要登录（`qtcloud-devops auth login` 或 `QTCLOUD_DEVOPS_TOKEN`）；`status` / `show` 为公开读。
 - 设计：`docs/api-references/provider/plan.md`（provider）、`docs/api-references/cli/plan.md`（CLI 对接设计）
 - 教程：`docs/user-guide/plan.md`
 

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- `auth` 命令组对接 qtcloud-auth 设备授权（RFC 8628）：`qtcloud-devops auth login` 展示确认页与短码、轮询换取登录态令牌并创建长期令牌（PAT），写入本地凭据文件（0600，与 `qtcloud-auth` CLI 共用 `~/.config/quanttide/credentials.json`）；`auth status` 展示身份与令牌有效期（不打印令牌明文）；`auth logout` 在身份云撤销令牌并清除本地凭据
+- `ProviderClient` 自动附带 `Authorization: Bearer <token>`：令牌解析优先级 `QTCLOUD_DEVOPS_TOKEN` 环境变量 → 本地凭据文件；401/403 文本模式追加 `auth login` 登录指引，`--json` 保留 provider 原始错误体；写请求不自动重试
+- 文档：新增用户指南《认证教程》与 `auth` CLI 参考；同步 `user-guide/index.md`、`plan` 文档与 `assets/skills/qtcloud-devops/SKILL.md`（写操作前先登录；`QTCLOUD_DEVOPS_TOKEN` / `QTCLOUD_DEVOPS_API_BASE_URL` 说明）
+
+### Changed
+
+- `auth` 登录对齐 qtcloud-auth 客户端：设备授权与令牌轮询携带 `client_id=qtcloud-devops-cli`；身份云地址 `QTCLOUD_AUTH_BASE_URL` 可覆盖（默认网关）
+
 ## [0.12.0-beta.1] - 2026-12-27
 
 ### Added

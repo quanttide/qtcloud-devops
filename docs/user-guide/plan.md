@@ -4,6 +4,7 @@
 
 > `qtcloud-devops plan` 是 provider plan API 的命令行封装（完整参数与输出见 [plan CLI 参考](../api-references/cli/plan.md)）。
 > 默认基址为线上网关 `https://api.quanttide.com/qtcloud-devops`（`/qtcloud-devops/*` 转发到 provider 根路径，不带 `/api` 前缀）；本地联调可设 `QTCLOUD_DEVOPS_API_BASE_URL=http://localhost:8080`（`cd src/provider && go run ./cmd/server`）。
+> `plan status` / `plan show` 是公开读；其余写命令（`init` / `add` / `update` / `done` / `reopen` / `remove` / `clean` / `delete`）需要先登录：`qtcloud-devops auth login`（见 [认证教程](auth.md)）。
 
 ## 前置：登记 repo / scope / version
 

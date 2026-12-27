@@ -2,6 +2,8 @@
 
 量潮 DevOps 云以 provider 为事实正本：每个版本的记录以 `(repo, scope, version)` 锚定。**统一通过 `qtcloud-devops` CLI 接入 provider**：CLI 读取契约、读写版本规划（plan）、把阶段产出上报 provider；CI 与 agent 使用同一套 CLI 命令。Git 仍作为代码产物仓库，版本生命周期的事实由 provider 持有。
 
+provider 的读端点公开；写端点（`POST` / `PUT` / `PATCH` / `DELETE`）需要 qtcloud-auth 登录令牌——先执行 `qtcloud-devops auth login`（或在 CI 设置 `QTCLOUD_DEVOPS_TOKEN`），CLI 会自动附带 `Authorization: Bearer` 令牌，详见 [认证教程](auth.md)。
+
 > provider 基址默认为线上网关 `https://api.quanttide.com/qtcloud-devops`（`/qtcloud-devops/*` 转发到 provider 根路径，不带 `/api` 前缀），可用 `QTCLOUD_DEVOPS_API_BASE_URL` 覆盖；本地联调设为 `http://localhost:8080`（`cd src/provider && go run ./cmd/server`）。
 
 ## 接入方式
@@ -11,18 +13,24 @@
 export QTCLOUD_DEVOPS_API_BASE_URL=https://api.quanttide.com/qtcloud-devops   # 可选，默认即线上网关
 qtcloud-devops contract status
 
+# 登录（写操作需要；读操作公开）
+qtcloud-devops auth login
+qtcloud-devops auth status
+
 # 查看版本规划
 qtcloud-devops plan status --scope cli
 ```
 
 - `qtcloud-devops` CLI 是接入 provider 的统一入口：CLI 内部调用 provider HTTP API（`GET /contract`、`/repos/...`、`/releases...`），用户与 CI 直接使用 CLI 命令即可。
 - `QTCLOUD_DEVOPS_API_BASE_URL` 指向线上网关或本地 provider；`GET` 遇 502 / 503 / 504 与网络错误自动重试，写请求不自动重试（网关 504 超时后 FC 可能已处理完成，重试会重复写入）。
+- 写操作需要登录：令牌解析优先级 `QTCLOUD_DEVOPS_TOKEN` 环境变量 → 本地凭据文件（0600，与 `qtcloud-auth` CLI 共用）；未登录时写请求被 provider 拒绝（401），CLI 提示先 `auth login`；读请求保持公开。详见 [认证教程](auth.md)。
 - provider HTTP 接口的模型与校验见 [Provider API 参考](../api-references/provider/plan.md) 及 `src/provider/docs/`（`registry.md` / `release.md` / `contract.md`），用于接口设计与排查。
 
 ## 阶段与 provider 实体
 
 | 阶段 | 实体 | 说明 | CLI 接入 |
 |------|------|------|----------|
+| 认证 | auth | qtcloud-auth 设备授权登录；写端点需 Bearer 令牌，读端点公开 | `qtcloud-devops auth`（login / status / logout；v0.12.0-beta.2 起） |
 | 前置 | registry | 登记仓库 → scope → 版本；后续记录都以已登记版本为前提 | 暂无 CLI 命令（过渡期用 provider API） |
 | 规划 | plan | 该版本要交付什么、每条做完没有（只读计算 `progress`） | `qtcloud-devops plan`（status / show / init / add / update / done / reopen / remove / clean / delete；v0.12.0-beta.1 起） |
 | 开发 | revision | develop 阶段的修订登记与相关 scope 的版本对位 | `qtcloud-devops develop status` 查看开发状态（v0.12.0-beta.1）；revision 上报由 `build` / `test` 阶段自动完成（v0.12.0-rc.1） |
@@ -41,6 +49,25 @@ registry / release / contract 的接口说明见 `src/provider/docs/`（`registr
 
 ## 阶段流程
 
+### Step 0：登录（auth）
+
+写操作（plan 写命令、发布记录等）需要 qtcloud-auth 令牌；读操作公开。
+
+```bash
+# 设备码登录：展示确认页与短码，浏览器确认后自动换得长期令牌并缓存（0600）
+qtcloud-devops auth login
+
+# 查看当前身份与令牌有效期（不打印令牌）
+qtcloud-devops auth status
+
+# 退出：在身份云撤销令牌并清除本地凭据
+qtcloud-devops auth logout
+```
+
+- 令牌解析优先级：`QTCLOUD_DEVOPS_TOKEN` 环境变量 → 本地凭据文件（`~/.config/quanttide/credentials.json`，`QTCLOUD_CREDENTIALS` 可覆盖；与 `qtcloud-auth` CLI 共用）。
+- 身份云地址由 `QTCLOUD_AUTH_BASE_URL` 指定（默认线上网关）；`QTCLOUD_DEVOPS_TOKEN` 适合 CI 非交互场景。
+- 详见 [认证教程](auth.md) 与 [auth CLI 参考](../api-references/cli/auth.md)。
+
 ### Step 1：登记版本（registry）
 
 所有阶段都以已登记版本为前提：先登记 仓库 → scope → 版本。
@@ -52,7 +79,7 @@ registry / release / contract 的接口说明见 `src/provider/docs/`（`registr
 
 ### Step 2：规划（plan）
 
-用 `qtcloud-devops plan` 写清该版本要交付的条目（`category` 对齐 CHANGELOG 分类）；完成后用 `plan done` 把条目置为完成，进度由服务端计算。
+用 `qtcloud-devops plan` 写清该版本要交付的条目（`category` 对齐 CHANGELOG 分类）；完成后用 `plan done` 把条目置为完成，进度由服务端计算。`plan status` / `plan show` 是公开读；`init` / `add` / `update` / `done` / `reopen` / `remove` / `clean` / `delete` 为写操作，需要先登录（见 Step 0）。
 
 ```bash
 # 为版本创建 plan 并导入初始条目（items.json 为 [{title, category?, done?}] 数组）
@@ -130,10 +157,12 @@ qtcloud-devops contract status
 
 | 文档 | 说明 |
 |------|------|
+| [认证教程](auth.md) | 用 `qtcloud-devops auth` 登录、查看身份与退出；provider 鉴权语义 |
 | [版本规划](plan.md) | 用 `qtcloud-devops plan` 管理版本规划 |
 | [开发阶段](develop.md) | 用 `qtcloud-devops develop status` 查看开发状态；revision 登记 |
 | [发布教程](release.md) | CLI 侧 tag / GitHub Release / 注册源发布流程 |
 | [契约教程](contract.md) | 契约四维结构、获取与更新 |
+| [auth CLI 参考](../api-references/cli/auth.md) | auth 命令详解 |
 | [plan CLI 参考](../api-references/cli/plan.md) | plan 命令详解 |
 | [develop CLI 参考](../api-references/cli/develop.md) | develop status 命令详解 |
 | [Provider API 参考](../api-references/provider/plan.md) | provider HTTP 接口模型（plan / revision / artifact / use-case / deployment / dependency） |

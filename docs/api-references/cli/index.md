@@ -6,6 +6,7 @@
 
 | 组 | 说明 |
 |------|------|
+| `auth` | 身份认证（login / status / logout，对接 qtcloud-auth 设备授权） |
 | `build` | 构建状态（status / clean / audit） |
 | `test` | 测试状态（status / clean / audit） |
 | `develop` | 开发阶段状态（status） |
@@ -20,6 +21,10 @@
 # 安装
 pip install qtcloud-devops-cli
 # 或 cargo install qtcloud-devops-cli
+
+# 登录（写操作需要；读操作公开）
+qtcloud-devops auth login
+qtcloud-devops auth status
 
 # 查看帮助
 qtcloud-devops --help
@@ -43,6 +48,7 @@ qtcloud-devops develop status
 
 | 文档 | 说明 |
 |------|------|
+| [auth](auth.md) | 认证（登录 / 状态 / 退出）命令详解 |
 | [release](release.md) | 发布管理命令详解 |
 | [plan](plan.md) | 版本规划（云端 plan）命令详解 |
 | [develop](develop.md) | 开发阶段（develop status）命令详解 |

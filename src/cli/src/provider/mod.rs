@@ -35,6 +35,8 @@ pub struct HttpRequest {
     pub url: String,
     pub body: Option<String>,
     pub timeout: Duration,
+    /// 附加请求头（如 `Authorization` / `Content-Type`）。
+    pub headers: Vec<(String, String)>,
 }
 
 /// 一次 HTTP 响应（任意状态码）。
@@ -56,7 +58,14 @@ impl Transport for UreqTransport {
     fn send(&self, req: &HttpRequest) -> Result<HttpResponse, String> {
         let agent = ureq::AgentBuilder::new().timeout(req.timeout).build();
         let mut call = agent.request(req.method, &req.url);
-        if req.body.is_some() {
+        let mut has_content_type = false;
+        for (name, value) in &req.headers {
+            if name.eq_ignore_ascii_case("content-type") {
+                has_content_type = true;
+            }
+            call = call.set(name, value);
+        }
+        if req.body.is_some() && !has_content_type {
             call = call.set("Content-Type", "application/json");
         }
         let result = match &req.body {
@@ -147,19 +156,30 @@ impl fmt::Display for ProviderError {
             Self::Unreachable { base_url, message } => {
                 write!(f, "{} 无法连接（{}）", base_url, message)
             }
-            Self::Http { status, body } => match self.nested_error() {
-                Some((code, message)) => {
-                    write!(f, "provider 返回 {}（{}）：{}", status, code, message)
-                }
-                None => {
-                    let detail = body.trim();
-                    if detail.is_empty() {
-                        write!(f, "provider 返回 {}", status)
-                    } else {
-                        write!(f, "provider 返回 {}：{}", status, detail)
+            Self::Http { status, body } => {
+                let detail = match self.nested_error() {
+                    Some((code, message)) => {
+                        format!("provider 返回 {}（{}）：{}", status, code, message)
                     }
+                    None => {
+                        let detail = body.trim();
+                        if detail.is_empty() {
+                            format!("provider 返回 {}", status)
+                        } else {
+                            format!("provider 返回 {}：{}", status, detail)
+                        }
+                    }
+                };
+                write!(f, "{}", detail)?;
+                // 401/403 在文本模式提示先登录；`--json` 由调用方原样输出 provider 错误体。
+                if matches!(*status, 401 | 403) {
+                    write!(
+                        f,
+                        "；请先执行 `qtcloud-devops auth login`（或设置 QTCLOUD_DEVOPS_TOKEN）"
+                    )?;
                 }
-            },
+                Ok(())
+            }
             Self::Decode(message) => write!(f, "provider 响应解析失败：{}", message),
             Self::Encode(message) => write!(f, "请求编码失败：{}", message),
         }
@@ -175,6 +195,8 @@ pub struct ProviderClient {
     transport: Arc<dyn Transport>,
     retry: RetryPolicy,
     timeout: Duration,
+    /// 访问令牌；由 `from_env` 按 `QTCLOUD_DEVOPS_TOKEN` → 本地凭据自动解析。
+    token: Option<String>,
 }
 
 impl ProviderClient {
@@ -188,17 +210,19 @@ impl ProviderClient {
         )
     }
 
-    /// 读取 `QTCLOUD_DEVOPS_API_BASE_URL`，未配置时回退为线上网关。
+    /// 读取 `QTCLOUD_DEVOPS_API_BASE_URL`，未配置时回退为线上网关；
+    /// 同时按 `QTCLOUD_DEVOPS_TOKEN` → 本地凭据解析访问令牌。
     pub fn from_env() -> Self {
         let base = env_base_url().unwrap_or_else(|| DEFAULT_BASE_URL.to_string());
-        Self::new(base)
+        Self::new(base).with_optional_token(crate::auth::resolve_token_silent())
     }
 
     /// 仅在显式配置了 `QTCLOUD_DEVOPS_API_BASE_URL` 时返回客户端。
     ///
     /// 用于「未配置 provider 时不发起网络请求」的离线场景（如 `contract::load` 的本地降级）。
     pub fn from_env_if_configured() -> Option<Self> {
-        env_base_url().map(Self::new)
+        env_base_url()
+            .map(|base| Self::new(base).with_optional_token(crate::auth::resolve_token_silent()))
     }
 
     /// 注入传输层与重试策略（测试用）。
@@ -213,7 +237,20 @@ impl ProviderClient {
             transport,
             retry,
             timeout,
+            token: None,
         }
+    }
+
+    /// 显式注入访问令牌（测试或自定义凭证）。
+    pub fn with_token(mut self, token: impl Into<String>) -> Self {
+        self.token = Some(token.into());
+        self
+    }
+
+    /// 注入可选访问令牌。
+    pub fn with_optional_token(mut self, token: Option<String>) -> Self {
+        self.token = token;
+        self
     }
 
     pub fn base_url(&self) -> &str {
@@ -235,11 +272,16 @@ impl ProviderClient {
         body: Option<&str>,
     ) -> Result<String, ProviderError> {
         let url = self.endpoint(path);
+        let mut headers = Vec::new();
+        if let Some(token) = self.token.as_deref() {
+            headers.push(("Authorization".to_string(), format!("Bearer {}", token)));
+        }
         let req = HttpRequest {
             method,
             url,
             body: body.map(str::to_string),
             timeout: self.timeout,
+            headers,
         };
         let attempts = self.retry.max_attempts.max(1);
         // 只有幂等读（GET）才自动重试：网关 504 超时后 FC 仍可能继续处理并写入，
@@ -573,5 +615,66 @@ mod tests {
         assert_eq!(parsed[0]["version"], "v0.1.0");
         let err = c.get_json::<serde_json::Value>("/plan").unwrap_err();
         assert!(matches!(err, ProviderError::Decode(_)));
+    }
+
+    #[test]
+    fn test_request_includes_bearer_token_when_set() {
+        let t = ScriptedTransport::new(vec![ok("{}")]);
+        let c = client(t.clone()).with_token("qtpat_test");
+        c.get("/contract").unwrap();
+        let req = t.last_request();
+        assert!(req
+            .headers
+            .iter()
+            .any(|(k, v)| k == "Authorization" && v == "Bearer qtpat_test"));
+    }
+
+    #[test]
+    fn test_request_has_no_auth_header_without_token() {
+        let t = ScriptedTransport::new(vec![ok("{}")]);
+        let c = client(t.clone());
+        c.get("/contract").unwrap();
+        let req = t.last_request();
+        assert!(req.headers.iter().all(|(k, _)| k != "Authorization"));
+    }
+
+    #[test]
+    fn test_401_and_403_display_login_hint() {
+        for status in [401, 403] {
+            let err = ProviderError::Http {
+                status,
+                body: "{\"error\":{\"code\":\"invalid_token\",\"message\":\"令牌已过期\"}}".into(),
+            };
+            let message = err.to_string();
+            assert!(message.contains("令牌已过期"), "{message}");
+            assert!(message.contains("auth login"), "{message}");
+        }
+        let other = ProviderError::Http {
+            status: 404,
+            body: "{\"error\":{\"code\":\"not_found\",\"message\":\"x\"}}".into(),
+        };
+        assert!(!other.to_string().contains("auth login"));
+    }
+
+    #[test]
+    fn test_post_401_is_not_retried_and_keeps_json_body() {
+        let t = ScriptedTransport::new(vec![
+            status(
+                401,
+                "{\"error\":{\"code\":\"invalid_token\",\"message\":\"令牌已过期\"}}",
+            ),
+            ok("second"),
+        ]);
+        let c = client(t.clone());
+        let err = c
+            .post(
+                "/repos/r/scopes/s/versions/v1/plan/items",
+                &serde_json::json!({"title": "x"}),
+            )
+            .unwrap_err();
+        assert_eq!(err.status(), Some(401));
+        assert_eq!(t.call_count(), 1);
+        assert!(err.error_body_json().unwrap().contains("invalid_token"));
+        assert!(err.to_string().contains("auth login"));
     }
 }

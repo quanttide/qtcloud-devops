@@ -16,6 +16,7 @@ project:
     - title: 用户指南
       children:
         - file: user-guide/index.md
+        - file: user-guide/auth.md
         - file: user-guide/plan.md
         - file: user-guide/develop.md
         - file: user-guide/release.md
@@ -25,6 +26,7 @@ project:
         - title: CLI
           children:
             - file: api-references/cli/index.md
+            - file: api-references/cli/auth.md
             - file: api-references/cli/release.md
             - file: api-references/cli/plan.md
             - file: api-references/cli/develop.md

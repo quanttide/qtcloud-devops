@@ -487,3 +487,375 @@ fn test_cli_build_audit() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("编译器"), "应显示编译器检查: {}", stdout);
 }
+
+// ── auth / 鉴权 e2e ────────────────────────────────────────────
+
+#[derive(Debug, Clone)]
+struct MockRequest {
+    method: String,
+    path: String,
+    headers: Vec<(String, String)>,
+    body: String,
+}
+
+impl MockRequest {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+fn read_http_request(stream: &mut std::net::TcpStream) -> Vec<u8> {
+    use std::io::Read;
+    let mut raw = Vec::new();
+    let mut buf = [0u8; 4096];
+    loop {
+        match stream.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                raw.extend_from_slice(&buf[..n]);
+                if let Some(split) = find_bytes(&raw, b"\r\n\r\n") {
+                    let head = String::from_utf8_lossy(&raw[..split]).to_lowercase();
+                    let content_length = head
+                        .lines()
+                        .find_map(|line| {
+                            line.strip_prefix("content-length:")
+                                .and_then(|v| v.trim().parse::<usize>().ok())
+                        })
+                        .unwrap_or(0);
+                    if raw.len() >= split + 4 + content_length {
+                        break;
+                    }
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    raw
+}
+
+fn parse_http_request(raw: &[u8]) -> MockRequest {
+    let split = find_bytes(raw, b"\r\n\r\n").unwrap_or(raw.len());
+    let head = String::from_utf8_lossy(&raw[..split]).to_string();
+    let body = if split + 4 <= raw.len() {
+        String::from_utf8_lossy(&raw[split + 4..]).to_string()
+    } else {
+        String::new()
+    };
+    let mut lines = head.split("\r\n");
+    let request_line = lines.next().unwrap_or("");
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("").to_string();
+    let path = parts.next().unwrap_or("").to_string();
+    let headers = lines
+        .filter_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            Some((key.trim().to_string(), value.trim().to_string()))
+        })
+        .collect();
+    MockRequest {
+        method,
+        path,
+        headers,
+        body,
+    }
+}
+
+/// 启动本地 mock HTTP 服务，按 handler 响应指定次数的请求，结束后返回捕获的请求列表。
+fn spawn_mock_http<F>(
+    requests: usize,
+    handler: F,
+) -> (String, std::thread::JoinHandle<Vec<MockRequest>>)
+where
+    F: Fn(&MockRequest) -> (u16, String) + Send + 'static,
+{
+    use std::io::Write;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let mut served = 0;
+        let mut captured = Vec::new();
+        while served < requests && std::time::Instant::now() < deadline {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_nonblocking(false);
+                    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+                    let raw = read_http_request(&mut stream);
+                    let req = parse_http_request(&raw);
+                    let (status, body) = handler(&req);
+                    let reason = match status {
+                        200 => "OK",
+                        201 => "Created",
+                        204 => "No Content",
+                        400 => "Bad Request",
+                        401 => "Unauthorized",
+                        403 => "Forbidden",
+                        404 => "Not Found",
+                        409 => "Conflict",
+                        500 => "Internal Server Error",
+                        503 => "Service Unavailable",
+                        _ => "Status",
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.write_all(resp.as_bytes());
+                    let _ = stream.flush();
+                    captured.push(req);
+                    served += 1;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(_) => break,
+            }
+        }
+        captured
+    });
+    (format!("http://{addr}"), handle)
+}
+
+#[test]
+fn test_cli_auth_help() {
+    let output = cli().args(["auth", "--help"]).output().unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for sub in ["login", "status", "logout"] {
+        assert!(stdout.contains(sub), "auth --help 应包含 {sub}: {stdout}");
+    }
+}
+
+#[test]
+fn test_cli_auth_login_status_logout_against_mock_auth() {
+    let (base, handle) = spawn_mock_http(8, |req| {
+        match (req.method.as_str(), req.path.as_str()) {
+        ("POST", "/oauth/device_authorization") => (
+            200,
+            r#"{"device_code":"dc","user_code":"BCDF-GHJK","verification_uri":"https://auth.example/activate","verification_uri_complete":"https://auth.example/activate?user_code=BCDFGHJK","expires_in":600,"interval":1}"#.to_string(),
+        ),
+        ("POST", "/oauth/token") => (200, r#"{"access_token":"login-jwt"}"#.to_string()),
+        ("POST", "/tokens") => (
+            200,
+            r#"{"id":"t1","name":"dev","prefix":"qtpat_12345678","token":"qtpat_12345678secret","expires_at":null}"#.to_string(),
+        ),
+        ("GET", "/userinfo") => (
+            200,
+            r#"{"sub":"u1","preferred_username":"alice","name":"Alice","email":"alice@example.com","role":"admin"}"#.to_string(),
+        ),
+        ("GET", "/tokens") => (
+            200,
+            r#"{"tokens":[{"id":"t1","prefix":"qtpat_12345678","expires_at":null,"revoked_at":null}]}"#.to_string(),
+        ),
+        ("DELETE", "/tokens/t1") => (200, String::new()),
+        _ => (404, r#"{"error":"not_found"}"#.to_string()),
+    }
+    });
+    let d = tempfile::tempdir().unwrap();
+    let cred = d.path().join("credentials.json");
+    let run = |args: &[&str]| {
+        cli()
+            .args(args)
+            .env("QTCLOUD_CREDENTIALS", &cred)
+            .env("QTCLOUD_AUTH_BASE_URL", &base)
+            .env_remove("QTCLOUD_DEVOPS_TOKEN")
+            .output()
+            .unwrap()
+    };
+
+    let output = run(&["auth", "login", "--name", "dev"]);
+    assert!(
+        output.status.success(),
+        "login stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("BCDF-GHJK"), "{stdout}");
+    assert!(stdout.contains("已登录"), "{stdout}");
+    assert!(!stdout.contains("qtpat_12345678secret"));
+
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&cred).unwrap()).unwrap();
+    assert_eq!(saved[base.as_str()]["token"], "qtpat_12345678secret");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&cred).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "凭据文件权限应为 0600");
+    }
+
+    let output = run(&["auth", "status"]);
+    assert!(
+        output.status.success(),
+        "status stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("alice（Alice）"), "{stdout}");
+    assert!(stdout.contains("永不过期"), "{stdout}");
+    assert!(stdout.contains("本地凭据"), "{stdout}");
+    assert!(!stdout.contains("qtpat_12345678secret"));
+
+    let output = run(&["auth", "logout"]);
+    assert!(
+        output.status.success(),
+        "logout stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("已退出"));
+    let after: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&cred).unwrap()).unwrap();
+    assert!(after.get(base.as_str()).is_none(), "logout 应清除本地凭据");
+
+    let output = run(&["auth", "status"]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("auth login"));
+
+    let requests = handle.join().unwrap();
+    assert_eq!(requests.len(), 8);
+    assert_eq!(requests[0].path, "/oauth/device_authorization");
+    assert!(requests[0].body.contains("client_id=qtcloud-devops-cli"));
+    assert_eq!(requests[2].path, "/tokens");
+    assert_eq!(
+        requests[2].header("authorization"),
+        Some("Bearer login-jwt")
+    );
+    assert_eq!(requests[3].path, "/userinfo");
+    assert_eq!(
+        requests[3].header("authorization"),
+        Some("Bearer qtpat_12345678secret")
+    );
+    assert_eq!(requests[7].method, "DELETE");
+    assert_eq!(requests[7].path, "/tokens/t1");
+}
+
+#[test]
+fn test_cli_auth_status_not_logged_in() {
+    let d = tempfile::tempdir().unwrap();
+    let cred = d.path().join("missing.json");
+    let output = cli()
+        .args(["auth", "status"])
+        .env("QTCLOUD_CREDENTIALS", &cred)
+        .env_remove("QTCLOUD_DEVOPS_TOKEN")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("auth login"), "{stderr}");
+}
+
+#[test]
+fn test_cli_plan_write_without_token_reports_login_hint() {
+    let (base, handle) = spawn_mock_http(2, |req| {
+        // 无论请求内容是什么都回 401，并记录是否带过 Authorization。
+        let _ = req;
+        (
+            401,
+            r#"{"error":{"code":"invalid_token","message":"令牌无效或已过期"}}"#.to_string(),
+        )
+    });
+    let d = tempfile::tempdir().unwrap();
+    let cred = d.path().join("missing.json");
+    let run = |args: &[&str]| {
+        cli()
+            .args(args)
+            .env("QTCLOUD_DEVOPS_API_BASE_URL", &base)
+            .env("QTCLOUD_CREDENTIALS", &cred)
+            .env_remove("QTCLOUD_DEVOPS_TOKEN")
+            .output()
+            .unwrap()
+    };
+
+    let output = run(&[
+        "plan", "add", "-v", "v0.1.0", "--repo", "r", "--scope", "cli", "--title", "x",
+    ]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("401"), "{stderr}");
+    assert!(stderr.contains("auth login"), "{stderr}");
+
+    let output = run(&[
+        "plan", "add", "-v", "v0.1.0", "--repo", "r", "--scope", "cli", "--title", "x", "--json",
+    ]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("invalid_token"), "{stderr}");
+    assert!(
+        stderr.contains("{\"error\":"),
+        "--json 应保留 provider 错误体: {stderr}"
+    );
+
+    let requests = handle.join().unwrap();
+    assert_eq!(requests.len(), 2, "写请求遇到 401 不应自动重试");
+    assert!(requests.iter().all(|r| r.header("authorization").is_none()));
+}
+
+#[test]
+fn test_cli_plan_write_sends_token_from_env_then_file() {
+    let plan_body = r#"{"id":"p1","repo":"r","scope":"cli","version":"v0.1.0","prerelease":false,"items":[{"id":"i1","title":"x","category":"","done":false,"created_at":"","updated_at":""}],"progress":{"done":0,"total":1}}"#;
+    let (base, handle) = spawn_mock_http(2, move |req| match req.header("authorization") {
+        Some("Bearer qtpat_env") | Some("Bearer qtpat_file") => (201, plan_body.to_string()),
+        _ => (
+            401,
+            r#"{"error":{"code":"unauthorized","message":"缺少访问令牌"}}"#.to_string(),
+        ),
+    });
+    let d = tempfile::tempdir().unwrap();
+    let cred = d.path().join("credentials.json");
+    std::fs::write(
+        &cred,
+        r#"{"http://auth.test":{"token":"qtpat_file","name":"t","created_at":"1"}}"#,
+    )
+    .unwrap();
+    let args = [
+        "plan", "add", "-v", "v0.1.0", "--repo", "r", "--scope", "cli", "--title", "x",
+    ];
+
+    let output = cli()
+        .args(args)
+        .env("QTCLOUD_DEVOPS_API_BASE_URL", &base)
+        .env("QTCLOUD_CREDENTIALS", &cred)
+        .env("QTCLOUD_AUTH_BASE_URL", "http://auth.test")
+        .env("QTCLOUD_DEVOPS_TOKEN", "qtpat_env")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "env token 写入失败: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("已添加"));
+
+    let output = cli()
+        .args(args)
+        .env("QTCLOUD_DEVOPS_API_BASE_URL", &base)
+        .env("QTCLOUD_CREDENTIALS", &cred)
+        .env("QTCLOUD_AUTH_BASE_URL", "http://auth.test")
+        .env_remove("QTCLOUD_DEVOPS_TOKEN")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "file token 写入失败: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let requests = handle.join().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        requests[0].header("authorization"),
+        Some("Bearer qtpat_env")
+    );
+    assert_eq!(
+        requests[1].header("authorization"),
+        Some("Bearer qtpat_file")
+    );
+}
