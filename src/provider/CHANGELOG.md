@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## [0.1.0-beta.2] - 2026-12-27
+
+### Added
+
+- registry 版本增加 `lifecycle`（`planned` / `released` / `yanked`，缺省 `planned`，存量按 `planned` 读取）；`POST .../versions` 支持 `lifecycle?`，`GET .../versions?lifecycle=` 过滤（未知取值 400）
+- `Repo` 增加 `default_scope`（本仓为 `root`，缺省与存量按 `root` 读取）：`POST /repos` 支持 `default_scope?`；无 scope 前缀版本在 release 记录中的 `scope` 取自仓库 `default_scope`，取消 `root` 硬编码
+- `Release` 增加 `repo` 字段（多仓支持，默认 `qtcloud-devops`，存量记录按 `qtcloud-devops` 读取）；`POST /releases` 支持 `repo?`（仓库须已登记，否则 404）、`GET /releases?repo=` 过滤，同版本号按 `(repo, version)` 判重
+- 契约扩展：`Contract.Sources` 增加 `release.type`（`tag` / `release`）、`StageRelease` 增加 `trigger.status`（`staged` / `published`），scope 级 `release` 沿用浅覆盖
+- 契约解析校验与 warnings：`sources.release.type` / `release.trigger.status` 枚举非法返回 502 `contract_unavailable`；YAML 未知键以点分路径经 `GET /contract` 的 `warnings` 返回，不再静默丢弃
+- 路由目录单一来源：各服务 `Routes()` 声明路由表并由 `internal/routes` 统一挂载 / 聚合，新增 `GET /routes` 导出（含网关路径与查询参数）；`scripts/api-gateway/deploy.sh` 从 `GET /routes` 生成网关登记项，`manifests/terraform/outputs.tf` 审计清单由测试校验（网关路由 46 → 47）
+
+### Changed
+
+- 版本标签校验与 scope 推导抽到 `internal/versiontag`（release / registry 共用；`ScopeOf` 按仓库 `default_scope` 推导）
+- 文档：`src/provider/docs/{registry,release,contract,routes,auth}.md`、provider README、用户指南（契约 / 流程）、网关与 Terraform 说明同步
+
 ## [0.1.0-beta.1] - 2026-12-27
 
 ### Added
