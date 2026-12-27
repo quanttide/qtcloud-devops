@@ -16,6 +16,7 @@ import (
 
 	"github.com/quanttide/qtcloud-devops/provider/internal/auth"
 	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
+	"github.com/quanttide/qtcloud-devops/provider/internal/routes"
 )
 
 // Service 是版本规划的读写服务。
@@ -34,25 +35,32 @@ func NewService(st storage.Storage) *Service {
 	}
 }
 
-// Register 在 mux 上挂载版本规划路由（路径直挂，不带 /api 前缀）：
+// Routes 返回版本规划路由表（ApiName / 方法 / 路径 / 查询参数 / 处理函数，与 GET /routes 同源）：
 //
 //	GET    /repos/{repo}/scopes/{scope}/plans                                   列出 scope 下所有版本的 plan
 //	GET    /repos/{repo}/scopes/{scope}/versions/{version}/plan                 读取版本 plan
-//	POST   /repos/{repo}/scopes/{scope}/versions/{version}/plan                  创建版本 plan
+//	POST   /repos/{repo}/scopes/{scope}/versions/{version}/plan                 创建版本 plan
 //	DELETE /repos/{repo}/scopes/{scope}/versions/{version}/plan                 删除版本 plan
 //	POST   /repos/{repo}/scopes/{scope}/versions/{version}/plan/items           新增条目
 //	PATCH  /repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id} 修改条目
 //	DELETE /repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id} 删除条目
 //	POST   /repos/{repo}/scopes/{scope}/versions/{version}/plan/clean           清理已完成条目
+func (s *Service) Routes() []routes.Route {
+	return []routes.Route{
+		{Name: "qtcloud-devops-repo-scope-plans", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/plans", Handler: s.handleListPlans},
+		{Name: "qtcloud-devops-repo-scope-version-plan", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/plan", Handler: s.handleGetPlan},
+		{Name: "qtcloud-devops-repo-scope-version-plan-post", Method: "POST", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/plan", Handler: s.handleCreatePlan},
+		{Name: "qtcloud-devops-repo-scope-version-plan-delete", Method: "DELETE", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/plan", Handler: s.handleDeletePlan},
+		{Name: "qtcloud-devops-repo-scope-version-plan-items-post", Method: "POST", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/plan/items", Handler: s.handleCreateItem},
+		{Name: "qtcloud-devops-repo-scope-version-plan-item-patch", Method: "PATCH", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}", Handler: s.handlePatchItem},
+		{Name: "qtcloud-devops-repo-scope-version-plan-item-delete", Method: "DELETE", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}", Handler: s.handleDeleteItem},
+		{Name: "qtcloud-devops-repo-scope-version-plan-clean", Method: "POST", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/plan/clean", Handler: s.handleClean},
+	}
+}
+
+// Register 在 mux 上挂载版本规划路由（路径直挂，不带 /api 前缀）。
 func (s *Service) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/plans", s.handleListPlans)
-	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/versions/{version}/plan", s.handleGetPlan)
-	mux.HandleFunc("POST /repos/{repo}/scopes/{scope}/versions/{version}/plan", s.handleCreatePlan)
-	mux.HandleFunc("DELETE /repos/{repo}/scopes/{scope}/versions/{version}/plan", s.handleDeletePlan)
-	mux.HandleFunc("POST /repos/{repo}/scopes/{scope}/versions/{version}/plan/items", s.handleCreateItem)
-	mux.HandleFunc("PATCH /repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}", s.handlePatchItem)
-	mux.HandleFunc("DELETE /repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}", s.handleDeleteItem)
-	mux.HandleFunc("POST /repos/{repo}/scopes/{scope}/versions/{version}/plan/clean", s.handleClean)
+	routes.Register(mux, s.Routes())
 }
 
 // createPlanRequest 是 POST .../plan 的请求体。

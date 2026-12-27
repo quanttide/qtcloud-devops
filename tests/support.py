@@ -106,7 +106,9 @@ def create_scope(client: ApiClient, name: str = SCOPE, repo: str = REPO, **field
     return resp.json()
 
 
-def create_version(client: ApiClient, version: str, scope: str = SCOPE, repo: str = REPO) -> dict:
-    resp = client.post(f"/repos/{repo}/scopes/{scope}/versions", {"version": version})
+def create_version(
+    client: ApiClient, version: str, scope: str = SCOPE, repo: str = REPO, **fields: Any
+) -> dict:
+    resp = client.post(f"/repos/{repo}/scopes/{scope}/versions", {"version": version, **fields})
     assert resp.status == 201, resp.text
     return resp.json()

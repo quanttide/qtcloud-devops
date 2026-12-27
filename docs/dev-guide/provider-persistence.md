@@ -22,16 +22,23 @@
 
 ## 2. 路由装配与网关
 
-- 对外路由装配走 `server.App.Mount`（`Register(*http.ServeMux)`），在 `handler.NewApp` 中挂载。
-- 新增路由后需同步网关与审计清单：`scripts/api-gateway/deploy.sh` 与 `manifests/terraform/outputs.tf` 的 `/qtcloud-devops/*` 路由及 root CHANGELOG 的 API 计数（依赖关系新增 5 条路由后由 41 变为 46）。
+- 每个服务用 `Routes() []routes.Route` 声明路由表（ApiName / 方法 / 路径 / 查询参数 / Handler），
+  `Register(*http.ServeMux)` 由同一路由表驱动（`internal/routes.Register`）；`handler.NewApp` 用
+  `server.App.Mount` 挂载各服务并聚合路由表，同时注册 `GET /routes` 导出目录（单一来源，见 `src/provider/docs/routes.md`）。
+- `scripts/api-gateway/deploy.sh` 运行时从 provider `GET /routes` 读取路由目录生成网关登记项，
+  不再手工维护路由清单；`manifests/terraform/outputs.tf` 的 `apigateway_apis` 审计清单由
+  `go test ./internal/handler`（`TestRouteCatalogMatchesTerraformOutputs`）校验，不一致会列出差异。
+- 新增路由：在对应服务 `Routes()` 加一项 → 更新 `manifests/terraform/outputs.tf` → `go test ./...` →
+  部署 provider → 运行 `scripts/api-gateway/deploy.sh`（当前共 47 条网关路由）。
 
 ## 3. 校验实现口径
 
 - JSON 请求体上限 1 MiB，解码用 `DisallowUnknownFields`（未知字段 400）。
-- 名称校验复用 `registry.ValidName`；版本号校验复用 `registry.ValidateVersion`（不带 scope 前缀）；`prerelease` 由 `registry.IsPrerelease` 推导。
+- 名称校验复用 `registry.ValidName`；版本标签校验与预发布 / scope 推导复用 `versiontag`
+  （`Validate` / `IsPrerelease` / `ScopeOf`，release 与 registry 共用；registry 的版本号不带 scope 前缀）。
 - provider 自己读写 `quanttide-core` storage，不调用 CLI；不拉取 git、不调云厂商 API、不做扫描（各实体差异见对应 API 文档）。
 
 ## 4. 术语与文档同步
 
 - 术语统一使用 scope，不使用 component；仓库存量命名（`ComponentStatus` / “组件”等，含 `code` → `develop` 改名）逐步移除。
-- 字段表变更同步源内文档，如 registry 增加 `Scope.package` 时更新 `src/provider/docs/registry.md` 的字段表与 `PATCH` 说明。
+- 字段表变更同步源内文档，如 registry 增加 `Scope.package` 时更新 `src/provider/docs/registry.md` 的字段表与 `PATCH` 说明；契约字段与校验更新 `src/provider/docs/contract.md`；路由表变更更新 `manifests/terraform/outputs.tf` 与 `src/provider/docs/routes.md`。

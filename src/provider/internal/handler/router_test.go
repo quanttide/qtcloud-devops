@@ -317,7 +317,11 @@ func TestAuthWriteRequiresTokenAndReadsPublic(t *testing.T) {
 		t.Errorf("过期令牌错误体 = %s / %s", code, message)
 	}
 
-	// 有效令牌通过。
+	// 有效令牌通过（发布记录需要仓库已登记）。
+	rec = doAuthRequest(h, http.MethodPost, "/repos", `{"name":"qtcloud-devops"}`, "good-token")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("有效令牌 POST /repos = %d, 期望 201（body: %s）", rec.Code, rec.Body.String())
+	}
 	rec = doAuthRequest(h, http.MethodPost, "/releases", `{"version":"cli/v0.1.0"}`, "good-token")
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("有效令牌 POST /releases = %d, 期望 201（body: %s）", rec.Code, rec.Body.String())

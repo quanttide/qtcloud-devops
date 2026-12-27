@@ -42,10 +42,13 @@ bash scripts/api-gateway/deploy.sh
 # 可选：QTCLOUD_DEVOPS_FC=<当前 FC HTTP 触发器地址>（默认同 terraform output provider_http_url）
 ```
 
-- 脚本建缺失 / 全量改漂移 / 发布到 `RELEASE`，透传 `Authorization` 头与 `scope` / `status` 查询参数。
-- 网关配置不在 terraform state 里，`terraform apply` 不会带上路由；路由清单在 `outputs.tf`
-  （`apigateway_domain` / `apigateway_apis`）留审计记录。
-- provider 新增或删除路由时同步改脚本，再跑一次即可。
+- 路由清单单一来源是 provider 的 `GET /routes`：脚本运行时读取该目录生成每条网关 API
+  （ApiName / 方法 / 网关路径 / 后端路径 / 查询参数，含 `Authorization` 头与
+  `repo` / `scope` / `status` / `lifecycle` 透传），不再在脚本里手工列路由；脚本建缺失 / 全量改漂移 / 发布到 `RELEASE`。
+- 网关配置不在 terraform state 里，`terraform apply` 不会带上路由；`outputs.tf` 的
+  `apigateway_domain` / `apigateway_apis` 留审计记录，其中 `apigateway_apis` 由
+  `cd src/provider && go test ./internal/handler -run TestRouteCatalogMatchesTerraformOutputs` 校验。
+- 新增路由：在服务 `Routes()` 加一项 → 更新 `outputs.tf` → 测试通过 → 部署 provider → 重跑本脚本。
 
 ## 远程状态
 

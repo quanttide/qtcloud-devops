@@ -246,3 +246,148 @@ func TestContractMethodNotAllowed(t *testing.T) {
 		t.Errorf("POST /contract = %d, 期望 405", rec.Code)
 	}
 }
+
+// ── 契约扩展：sources.release / stages.release.trigger / 校验 ─────────────
+
+func TestParseReleaseSourceAndTrigger(t *testing.T) {
+	y := `stages:
+  release:
+    changelog: CHANGELOG.md
+    trigger:
+      status: staged
+sources:
+  version:
+    type: cargo
+  release:
+    type: release
+scopes:
+  cli:
+    dir: src/cli
+    release:
+      changelog: src/cli/CHANGELOG.md
+      trigger:
+        status: published
+`
+	c, err := Parse([]byte(y))
+	if err != nil {
+		t.Fatalf("Parse 出错: %v", err)
+	}
+	if c.Sources.Release == nil || c.Sources.Release.Type != ReleaseSourceRelease {
+		t.Errorf("sources.release = %+v", c.Sources.Release)
+	}
+	if c.Stages.Release.Trigger == nil || c.Stages.Release.Trigger.Status != TriggerStatusStaged {
+		t.Errorf("stages.release.trigger = %+v", c.Stages.Release.Trigger)
+	}
+	if len(c.Scopes) != 1 || c.Scopes[0].Release == nil || c.Scopes[0].Release.Trigger == nil ||
+		c.Scopes[0].Release.Trigger.Status != TriggerStatusPublished {
+		t.Errorf("scope release override = %+v", c.Scopes)
+	}
+	if len(c.Warnings) != 0 {
+		t.Errorf("合法契约不应有 warnings: %v", c.Warnings)
+	}
+}
+
+func TestParseUnknownKeysWarnings(t *testing.T) {
+	y := `stages:
+  test:
+    command: cargo test
+    threshhold: 80
+sources:
+  version:
+    type: cargo
+  release:
+    type: release
+    extra: x
+scopes:
+  cli:
+    dir: src/cli
+    relase:
+      changelog: x
+    release:
+      trigger:
+        stauts: staged
+`
+	c, err := Parse([]byte(y))
+	if err != nil {
+		t.Fatalf("Parse 出错: %v", err)
+	}
+	want := []string{
+		"stages.test.threshhold",
+		"sources.release.extra",
+		"scopes.cli.relase",
+		"scopes.cli.release.trigger.stauts",
+	}
+	if len(c.Warnings) != len(want) {
+		t.Fatalf("warnings = %v, 期望 %v", c.Warnings, want)
+	}
+	for i := range want {
+		if c.Warnings[i] != want[i] {
+			t.Errorf("warnings[%d] = %q, 期望 %q", i, c.Warnings[i], want[i])
+		}
+	}
+}
+
+func TestParseInvalidEnums(t *testing.T) {
+	cases := []struct {
+		name, yaml, wantPath string
+	}{
+		{
+			name:     "sources.release.type 非法",
+			yaml:     "sources:\n  release:\n    type: git\n",
+			wantPath: "sources.release.type",
+		},
+		{
+			name:     "stages.release.trigger.status 非法",
+			yaml:     "stages:\n  release:\n    trigger:\n      status: draft\n",
+			wantPath: "stages.release.trigger.status",
+		},
+		{
+			name:     "scope release.trigger.status 非法",
+			yaml:     "scopes:\n  cli:\n    release:\n      trigger:\n        status: draft\n",
+			wantPath: "scopes.cli.release.trigger.status",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse([]byte(tc.yaml))
+			if err == nil {
+				t.Fatal("非法枚举应报错")
+			}
+			if !strings.Contains(err.Error(), tc.wantPath) {
+				t.Errorf("错误 = %v, 应包含路径 %q", err, tc.wantPath)
+			}
+		})
+	}
+}
+
+func TestGetContractReturnsWarnings(t *testing.T) {
+	s, cleanup := newTestService(t, "stages:\n  test:\n    threshhold: 80\nscopes:\n  cli:\n    dir: src/cli\n    relase: x\n")
+	defer cleanup()
+
+	rec := doContractRequest(t, s, http.MethodGet, "/contract")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /contract = %d, 期望 200（body: %s）", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Warnings []string `json:"warnings"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	if len(body.Warnings) != 2 || body.Warnings[0] != "stages.test.threshhold" || body.Warnings[1] != "scopes.cli.relase" {
+		t.Errorf("warnings = %v", body.Warnings)
+	}
+}
+
+func TestGetContractInvalidEnumReturns502(t *testing.T) {
+	s, cleanup := newTestService(t, "sources:\n  release:\n    type: git\n")
+	defer cleanup()
+
+	rec := doContractRequest(t, s, http.MethodGet, "/contract")
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("GET /contract = %d, 期望 502（body: %s）", rec.Code, rec.Body.String())
+	}
+	if body := rec.Body.String(); !strings.Contains(body, `"code":"contract_unavailable"`) || !strings.Contains(body, "sources.release.type") {
+		t.Errorf("502 响应 = %q", body)
+	}
+}

@@ -59,3 +59,73 @@ def test_contract_invalid_yaml_returns_502(provider) -> None:
     resp = provider.client.get("/contract")
     assert resp.status == 502
     assert resp.error_code() == "contract_unavailable"
+
+
+def test_contract_release_fields(provider) -> None:
+    contract = """\
+stages:
+  release:
+    changelog: CHANGELOG.md
+    trigger:
+      status: staged
+sources:
+  version:
+    type: cargo
+  release:
+    type: release
+scopes:
+  cli:
+    dir: src/cli
+    release:
+      trigger:
+        status: published
+"""
+    (provider.storage_dir / "contract.yaml").write_text(contract, encoding="utf-8")
+    resp = provider.client.get("/contract")
+    assert resp.status == 200
+    body = resp.json()
+    assert body["sources"]["release"]["type"] == "release"
+    assert body["stages"]["release"]["trigger"]["status"] == "staged"
+    assert body["scopes"][0]["release"]["trigger"]["status"] == "published"
+    assert "warnings" not in body
+
+
+def test_contract_unknown_keys_warnings(provider) -> None:
+    contract = """\
+stages:
+  test:
+    threshhold: 80
+sources:
+  release:
+    type: release
+    extra: x
+scopes:
+  cli:
+    dir: src/cli
+    release:
+      trigger:
+        stauts: staged
+"""
+    (provider.storage_dir / "contract.yaml").write_text(contract, encoding="utf-8")
+    resp = provider.client.get("/contract")
+    assert resp.status == 200
+    body = resp.json()
+    assert body["warnings"] == [
+        "stages.test.threshhold",
+        "sources.release.extra",
+        "scopes.cli.release.trigger.stauts",
+    ]
+
+
+def test_contract_invalid_enum_returns_502(provider) -> None:
+    path = provider.storage_dir / "contract.yaml"
+    invalid = [
+        "sources:\n  release:\n    type: git\n",
+        "stages:\n  release:\n    trigger:\n      status: draft\n",
+        "scopes:\n  cli:\n    release:\n      trigger:\n        status: draft\n",
+    ]
+    for yaml in invalid:
+        path.write_text(yaml, encoding="utf-8")
+        resp = provider.client.get("/contract")
+        assert resp.status == 502, yaml
+        assert resp.error_code() == "contract_unavailable"

@@ -3,6 +3,8 @@
 package handler
 
 import (
+	"net/http"
+
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/httpx"
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/server"
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/storage"
@@ -17,12 +19,20 @@ import (
 	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
 	"github.com/quanttide/qtcloud-devops/provider/internal/release"
 	"github.com/quanttide/qtcloud-devops/provider/internal/revision"
+	"github.com/quanttide/qtcloud-devops/provider/internal/routes"
 	"github.com/quanttide/qtcloud-devops/provider/internal/usecase"
 	"github.com/quanttide/qtcloud-devops/provider/internal/version"
 )
 
+// routeService 是能挂载自身路由并导出路由表的服务。
+type routeService interface {
+	server.Registrar
+	Routes() []routes.Route
+}
+
 // NewApp 按 quanttide-core 的 provider 规范骨架装配应用：
-// server.App + CORS 中间件 + GET /healthz + registry / release / plan / revision / artifact / usecase / deployment / dependency / contract 路由。
+// server.App + CORS 中间件 + GET /healthz + registry / release / plan / revision / artifact / usecase / deployment / dependency / contract 路由
+// + GET /routes（聚合各服务路由表后的路由目录，供网关脚本与 Terraform 审计清单生成/校验）。
 func NewApp(cfg *config.Config, st storage.Storage) *server.App {
 	app := server.New()
 	app.Use(httpx.CORS{AllowedOrigins: cfg.AllowedOrigins}.Middleware)
@@ -36,14 +46,33 @@ func NewApp(cfg *config.Config, st storage.Storage) *server.App {
 			"version": version.Version,
 		}
 	})
-	registry.NewService(st).Register(app.Mux)
-	release.NewService(st).Register(app.Mux)
-	plan.NewService(st).Register(app.Mux)
-	revision.NewService(st).Register(app.Mux)
-	artifact.NewService(st).Register(app.Mux)
-	usecase.NewService(st).Register(app.Mux)
-	deployment.NewService(st).Register(app.Mux)
-	dependency.NewService(st).Register(app.Mux)
-	contract.NewService(st, cfg.ContractKey).Register(app.Mux)
+
+	// 路由表顺序即 GET /routes 与网关审计清单的顺序。
+	services := []routeService{
+		contract.NewService(st, cfg.ContractKey),
+		registry.NewService(st),
+		plan.NewService(st),
+		revision.NewService(st),
+		artifact.NewService(st),
+		usecase.NewService(st),
+		deployment.NewService(st),
+		dependency.NewService(st),
+		release.NewService(st),
+	}
+	catalog := []routes.Route{
+		{Name: "qtcloud-devops-healthz", Method: "GET", Path: "/healthz"}, // 处理函数由 app.Healthz 挂载
+	}
+	for _, svc := range services {
+		app.Mount(svc)
+		catalog = append(catalog, svc.Routes()...)
+	}
+
+	// /routes：导出聚合后的路由目录（自身也登记进目录）。
+	routesHandler := func(w http.ResponseWriter, _ *http.Request) {
+		httpx.WriteJSON(w, http.StatusOK, routes.Descriptors(catalog))
+	}
+	routesRoute := routes.Route{Name: "qtcloud-devops-routes", Method: "GET", Path: "/routes", Handler: routesHandler}
+	catalog = append(catalog, routesRoute)
+	routes.Register(app.Mux, []routes.Route{routesRoute})
 	return app
 }

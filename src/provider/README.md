@@ -1,7 +1,7 @@
 # provider
 
 qtcloud-devops 的服务端（provider）：按 `quanttide-core-toolkit` 的 provider 规范骨架，
-用 HTTP 暴露并持久化**仓库/scope/版本注册表（registry）**、**版本规划（plan）**、**代码修订（revision）**、**构建制品（artifact）**、**用例（use case）**、**发布记录（release）**、下发**契约（contract）**。
+用 HTTP 暴露并持久化**仓库/scope/版本注册表（registry）**、**版本规划（plan）**、**代码修订（revision）**、**构建制品（artifact）**、**用例（use case）**、**发布记录（release）**、下发**契约（contract）**与**路由目录（routes）**。
 
 ## 定位
 
@@ -66,23 +66,24 @@ FC 环境变量：`QDEV_OPS_ADDR=:8080`、`QDEV_OPS_STORAGE_DRIVER=oss`、
 ## API
 
 线上统一入口是系统级 API 网关 `https://api.quanttide.com/qtcloud-devops`
-（`/qtcloud-devops/*` 转发到 provider 根路径；路由登记在 `scripts/api-gateway/deploy.sh` 并发布到 `RELEASE`；
-FC HTTP 触发器只是直连入口，不对外依赖）。
+（`/qtcloud-devops/*` 转发到 provider 根路径；路由目录来自 provider `GET /routes`（单一来源），
+`scripts/api-gateway/deploy.sh` 动态读取后登记并发布到 `RELEASE`；FC HTTP 触发器只是直连入口，不对外依赖）。
 
 路径直挂，**不带 `/api` 前缀**（生态约定，对齐各 provider）。
 
 | 端点 | 说明 |
 |------|------|
 | `GET /healthz` | 健康检查（`{"status":"ok","version":"..."}`） |
+| `GET /routes` | 导出路由目录（`name` / `method` / `path` / `gateway_path` / `query?`）；聚合各服务路由表，是网关与审计清单的单一来源 |
 | `GET /repos` | 列出仓库（按名称排序） |
-| `POST /repos` | 创建仓库：`{name, description?, url?}` |
+| `POST /repos` | 创建仓库：`{name, default_scope?, description?, url?}`（`default_scope` 缺省 `root`） |
 | `GET /repos/{repo}` | 查看仓库 |
 | `GET /repos/{repo}/scopes` | 列出仓库的 scope（按名称排序） |
 | `POST /repos/{repo}/scopes` | 创建 scope：`{name, dir?, language?, package?}` |
 | `GET /repos/{repo}/scopes/{scope}` | 查看 scope |
 | `PATCH /repos/{repo}/scopes/{scope}` | 修改 scope 元数据：`{dir?, language?, package?}`（空串清除） |
-| `GET /repos/{repo}/scopes/{scope}/versions` | 列出 scope 的版本（按版本号排序） |
-| `POST /repos/{repo}/scopes/{scope}/versions` | 创建版本：`{version}`（如 `v0.12.0`） |
+| `GET /repos/{repo}/scopes/{scope}/versions` | 列出 scope 的版本（按版本号排序）；支持 `?lifecycle=planned|released|yanked` 过滤 |
+| `POST /repos/{repo}/scopes/{scope}/versions` | 创建版本：`{version, lifecycle?}`（如 `v0.12.0`；`lifecycle` 缺省 `planned`） |
 | `GET /repos/{repo}/scopes/{scope}/versions/{version}` | 查看版本 |
 | `GET /repos/{repo}/scopes/{scope}/plans` | 列出 scope 下所有版本的规划（按版本号排序） |
 | `GET /repos/{repo}/scopes/{scope}/versions/{version}/plan` | 读取版本规划（含 `items`、`progress`）；未创建 404 |
@@ -113,12 +114,12 @@ FC HTTP 触发器只是直连入口，不对外依赖）。
 | `PUT /repos/{repo}/scopes/{scope}/versions/{version}/dependencies` | 上报/覆盖登记：`{deps?: [{repo, scope, type, version?}], updated_by?}`（幂等 upsert） |
 | `DELETE /repos/{repo}/scopes/{scope}/versions/{version}/dependencies` | 删除版本依赖登记；204 |
 | `GET /repos/{repo}/scopes/{scope}/dependents` | 反向查询：谁依赖本 scope（跨 repo 全量扫描） |
-| `GET /releases` | 列出发布记录；可选 `?scope=cli&status=published` 过滤 |
-| `POST /releases` | 记录一条发布：`{version, notes?, status?}`；`status` 省略为 `staged`，正式版可直发 `published` |
+| `GET /releases` | 列出发布记录；可选 `?repo=qtcloud-devops&scope=cli&status=published` 过滤 |
+| `POST /releases` | 记录一条发布：`{repo?, version, notes?, status?}`；`repo` 缺省 `qtcloud-devops`（须已登记）；`status` 省略为 `staged`，正式版可直发 `published` |
 | `GET /releases/{id}` | 单条发布记录 |
 | `POST /releases/{id}/publish` | 流转 `staged → published` |
 | `POST /releases/{id}/retire` | 流转 `published → retired` |
-| `GET /contract` | 下发契约 JSON（YAML 的 `scopes` 映射转为带 `name` 的有序数组）；不存在 404，读取/解析失败 502 |
+| `GET /contract` | 下发契约 JSON（YAML 的 `scopes` 映射转为带 `name` 的有序数组；未知 YAML 键以 `warnings` 返回）；不存在 404，读取/解析失败或枚举非法 502 |
 
 注册表结构与校验见 [docs/registry.md](docs/registry.md)；发布记录结构与状态机见
 [docs/release.md](docs/release.md)；版本规划数据模型与接口见
@@ -127,7 +128,7 @@ FC HTTP 触发器只是直连入口，不对外依赖）。
 [../../docs/api-references/provider/artifact.md](../../docs/api-references/provider/artifact.md)；用例（use case）设计见
 [../../docs/api-references/provider/use-case.md](../../docs/api-references/provider/use-case.md)；部署（deployment）设计见
 [../../docs/api-references/provider/deployment.md](../../docs/api-references/provider/deployment.md)；依赖（dependency）设计见
-[../../docs/api-references/provider/dependency.md](../../docs/api-references/provider/dependency.md)；契约来源与 JSON 形状见 [docs/contract.md](docs/contract.md)。
+[../../docs/api-references/provider/dependency.md](../../docs/api-references/provider/dependency.md)；契约来源、扩展字段与校验见 [docs/contract.md](docs/contract.md)；路由目录单一来源与网关生成见 [docs/routes.md](docs/routes.md)。
 
 ## 目录
 
@@ -147,7 +148,9 @@ src/provider/
     ├── release/             发布记录（model / service / tests）
     ├── deployment/          部署登记（model / service / tests）
     ├── dependency/          跨仓库 scope 依赖登记（model / service / tests）
-    └── contract/            契约下发（model / service / tests）
+    ├── contract/            契约下发（model / service / tests）
+    ├── routes/              路由目录单一来源（Routes() 声明（同源挂载）与 GET /routes 导出）
+    └── versiontag/          版本标签校验与 scope 推导（release / registry 共用）
 ```
 
 ## 测试

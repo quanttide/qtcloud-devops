@@ -16,6 +16,7 @@ import (
 
 	"github.com/quanttide/qtcloud-devops/provider/internal/auth"
 	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
+	"github.com/quanttide/qtcloud-devops/provider/internal/routes"
 )
 
 // Service 是版本修订登记的读写服务。
@@ -34,17 +35,24 @@ func NewService(st storage.Storage) *Service {
 	}
 }
 
-// Register 在 mux 上挂载修订登记路由（路径直挂，不带 /api 前缀）：
+// Routes 返回修订登记路由表（ApiName / 方法 / 路径 / 查询参数 / 处理函数，与 GET /routes 同源）：
 //
 //	GET    /repos/{repo}/scopes/{scope}/revisions                  列出 scope 下所有版本的 revision
 //	GET    /repos/{repo}/scopes/{scope}/versions/{version}/revision 读取版本 revision
 //	PUT    /repos/{repo}/scopes/{scope}/versions/{version}/revision 上报 / 覆盖登记（幂等 upsert）
 //	DELETE /repos/{repo}/scopes/{scope}/versions/{version}/revision 删除版本 revision
+func (s *Service) Routes() []routes.Route {
+	return []routes.Route{
+		{Name: "qtcloud-devops-repo-scope-revisions", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/revisions", Handler: s.handleList},
+		{Name: "qtcloud-devops-repo-scope-version-revision", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/revision", Handler: s.handleGet},
+		{Name: "qtcloud-devops-repo-scope-version-revision-put", Method: "PUT", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/revision", Handler: s.handlePut},
+		{Name: "qtcloud-devops-repo-scope-version-revision-delete", Method: "DELETE", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/revision", Handler: s.handleDelete},
+	}
+}
+
+// Register 在 mux 上挂载修订登记路由（路径直挂，不带 /api 前缀）。
 func (s *Service) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/revisions", s.handleList)
-	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/versions/{version}/revision", s.handleGet)
-	mux.HandleFunc("PUT /repos/{repo}/scopes/{scope}/versions/{version}/revision", s.handlePut)
-	mux.HandleFunc("DELETE /repos/{repo}/scopes/{scope}/versions/{version}/revision", s.handleDelete)
+	routes.Register(mux, s.Routes())
 }
 
 // putRequest 是 PUT .../revision 的请求体（整份登记）。

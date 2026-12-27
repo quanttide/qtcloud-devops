@@ -6,10 +6,10 @@
 
 | 维度 | 字段 | 说明 |
 |------|------|------|
-| 时序（stages） | `build` / `test` / `release` | 各阶段命令、覆盖率阈值、changelog 名、发布前动作 |
+| 时序（stages） | `build` / `test` / `release` | 各阶段命令、覆盖率阈值、changelog 名、发布前动作、发布触发条件（`release.trigger`） |
 | 载体（platform） | `source_control` / `pipeline` / `artifact_registry` | 源码托管 / CI / 制品库 |
-| 事实源（sources） | `version` | 版本号来源（`type` 与可选的 `path`） |
-| 上下文（scopes） | `scopes` | scope 边界：目录、语言、构建工具、发布目标、`ci_workflow` 等 |
+| 事实源（sources） | `version` / `release` | 版本号来源（`type` 与可选的 `path`）；发布事实源（`release.type`: `tag` / `release`） |
+| 上下文（scopes） | `scopes` | scope 边界：目录、语言、构建工具、发布覆盖（含 `trigger`）、`ci_workflow` 等 |
 
 ## 获取契约
 
@@ -43,6 +43,8 @@ stages:
     changelog: CHANGELOG.md
     pre_publish:
       - cargo publish
+    trigger:
+      status: staged
 
 platform:
   source_control: github
@@ -52,6 +54,8 @@ platform:
 sources:
   version:
     type: cargo
+  release:
+    type: release
 
 scopes:
   cli:
@@ -70,7 +74,7 @@ scopes:
   "stages": {
     "build": {"command": "cargo build --release"},
     "test": {"command": "cargo test", "threshold": 80},
-    "release": {"changelog": "CHANGELOG.md", "pre_publish": ["cargo publish"]}
+    "release": {"changelog": "CHANGELOG.md", "pre_publish": ["cargo publish"], "trigger": {"status": "staged"}}
   },
   "platform": {
     "source_control": "github",
@@ -78,7 +82,8 @@ scopes:
     "artifact_registry": "crates"
   },
   "sources": {
-    "version": {"type": "cargo"}
+    "version": {"type": "cargo"},
+    "release": {"type": "release"}
   },
   "scopes": [
     {
@@ -105,6 +110,7 @@ scopes:
 | `test.threshold` | 覆盖率阈值（百分比）；scope 可用 `test_threshold` 覆盖 |
 | `release.changelog` | CHANGELOG 文件路径（默认 `CHANGELOG.md`） |
 | `release.pre_publish` | 发布前动作命令列表（如 `cargo publish`） |
+| `release.trigger.status` | 发布记录处于指定状态时触发 CI（`staged` / `published`；缺省由消费方解释） |
 
 ### platform（载体）
 
@@ -120,6 +126,7 @@ scopes:
 |------|------|
 | `version.type` | 版本号来源：`cargo` / `pyproject` / `tag_only` / `pubspec` / `package_json` / `auto`（默认） |
 | `version.path` | 可选；版本配置文件的相对路径 |
+| `release.type` | 发布事实源：`tag`（Git tag，默认）/ `release`（provider 发布记录） |
 
 ### scopes（边界）
 
@@ -133,11 +140,11 @@ YAML 中每个键名即为 `scopes[].name`（与 registry 的 scope 名一致，
 | `framework` | 可选；框架名（自由文本） |
 | `build_tool` | `cargo` / `uv` / `go` / `flutter` / `npm` |
 | `registry` | 发布目标注册源（取值同 `platform.artifact_registry`） |
-| `release` | 可选；覆盖全局 `stages.release`（`changelog` / `pre_publish`） |
+| `release` | 可选；覆盖全局 `stages.release`（`changelog` / `pre_publish` / `trigger`） |
 | `test_threshold` | 可选；覆盖全局 `stages.test.threshold` |
 | `ci_workflow` | 可选；该 scope 的 CI workflow 名（如 `release-cli`）；省略时按 `build-{scope}` 推导 |
 
-覆盖语义为**浅覆盖**：scope 有值用 scope 的，没有则用全局，不做深度合并（如只覆盖 `changelog` 时 `pre_publish` 仍走全局）。默认值由消费方（CLI）补齐：`stages.test.threshold` 默认 `70`，`stages.release.changelog` 默认 `CHANGELOG.md`；provider 只解析与下发，不补默认、不做字段校验。
+覆盖语义为**浅覆盖**：scope 有值用 scope 的，没有则用全局，不做深度合并（如只覆盖 `changelog` 时 `pre_publish` 仍走全局）。默认值由消费方（CLI）补齐：`stages.test.threshold` 默认 `70`，`stages.release.changelog` 默认 `CHANGELOG.md`，`sources.release.type` 默认 `tag`；provider 不补默认值，但会校验枚举值（`sources.release.type` / `release.trigger.status`，非法返回 502）并把未知 YAML 键收进 `warnings`。
 
 ## 更新契约
 
@@ -158,10 +165,11 @@ provider `GET /contract` 的错误：
 | HTTP | code | 场景 |
 |------|------|------|
 | 404 | `not_found` | 契约对象不存在 |
-| 502 | `contract_unavailable` | 存储读取失败或 YAML 解析失败（如 `scopes` 不是映射） |
+| 502 | `contract_unavailable` | 存储读取失败、YAML 解析失败（如 `scopes` 不是映射）或枚举值非法 |
 
 - CLI 侧：在线读取失败（含上述错误与网络错误、`GET` 重试耗尽）回退本地缓存，再失败按仓库结构自动推断；`contract status` 的「来源」行标明实际来源。
-- 契约字段以 provider 的下发结构为准：未在下发结构中的 YAML 键会被忽略，不会出现在响应里。
+- 契约字段以 provider 的下发结构为准：未在下发结构中的 YAML 键会被收集到响应 `warnings`（点分路径，如 `stages.test.threshhold`），不会生效；出现未知键时响应附带 `warnings` 数组，如 `{"warnings":["scopes.cli.relase"]}`。
+- `sources.release.type` 与 `release.trigger.status`（含 scope 级）只接受枚举值或空值，非法返回 502 `contract_unavailable`。
 - 契约不校验业务一致性：scope 名是否已在 registry 登记、release 记录的版本是否存在，均由消费方各自前置校验。
 
 ## 消费方（当前落地状态）

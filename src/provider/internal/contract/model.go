@@ -18,7 +18,21 @@ type Contract struct {
 	Platform Platform `json:"platform" yaml:"platform"`
 	Sources  Sources  `json:"sources" yaml:"sources"`
 	Scopes   []Scope  `json:"scopes"`
+	// Warnings 是解析时收集到的未知 YAML 键路径（如 stages.test.threshhold）；
+	// 只经 GET /contract 返回，不对应 YAML 字段。
+	Warnings []string `json:"warnings,omitempty" yaml:"-"`
 }
+
+// 契约枚举值（sources.release.type / stages.release.trigger.status）。
+const (
+	ReleaseSourceTag     = "tag"
+	ReleaseSourceRelease = "release"
+)
+
+const (
+	TriggerStatusStaged    = "staged"
+	TriggerStatusPublished = "published"
+)
 
 // Stages 是生命周期阶段配置。
 type Stages struct {
@@ -40,8 +54,15 @@ type StageTest struct {
 
 // StageRelease 是发布阶段配置。
 type StageRelease struct {
-	Changelog  string   `json:"changelog,omitempty" yaml:"changelog"`
-	PrePublish []string `json:"pre_publish,omitempty" yaml:"pre_publish"`
+	Changelog  string          `json:"changelog,omitempty" yaml:"changelog"`
+	PrePublish []string        `json:"pre_publish,omitempty" yaml:"pre_publish"`
+	Trigger    *ReleaseTrigger `json:"trigger,omitempty" yaml:"trigger"`
+}
+
+// ReleaseTrigger 是发布阶段触发条件配置：发布记录处于指定状态时触发 CI
+// （status: staged | published；缺省值由消费方解释）。
+type ReleaseTrigger struct {
+	Status string `json:"status,omitempty" yaml:"status"`
 }
 
 // Platform 是外部治理载体配置。
@@ -53,13 +74,20 @@ type Platform struct {
 
 // Sources 是事实源配置。
 type Sources struct {
-	Version VersionSource `json:"version" yaml:"version"`
+	Version VersionSource  `json:"version" yaml:"version"`
+	Release *ReleaseSource `json:"release,omitempty" yaml:"release"`
 }
 
 // VersionSource 是版本号来源配置（YAML 键为 type）。
 type VersionSource struct {
 	Type string `json:"type,omitempty" yaml:"type"`
 	Path string `json:"path,omitempty" yaml:"path"`
+}
+
+// ReleaseSource 是发布记录事实源配置：type 为 tag（以 Git tag 为准，默认）或
+// release（以 provider 发布记录为准）。
+type ReleaseSource struct {
+	Type string `json:"type,omitempty" yaml:"type"`
 }
 
 // Scope 是一个作用域配置（YAML 中为 scopes.<name>）。

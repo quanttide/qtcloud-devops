@@ -13,6 +13,8 @@ import (
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/httpx"
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/repo"
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/storage"
+
+	"github.com/quanttide/qtcloud-devops/provider/internal/routes"
 )
 
 // Service 是仓库 / scope / 版本注册表的读写服务。
@@ -33,7 +35,7 @@ func NewService(st storage.Storage) *Service {
 	}
 }
 
-// Register 在 mux 上挂载注册表路由（路径直挂，不带 /api 前缀）：
+// Routes 返回注册表路由表（ApiName / 方法 / 路径 / 查询参数 / 处理函数，与 GET /routes 同源）：
 //
 //	GET  /repos                                            列出仓库
 //	POST /repos                                            创建仓库
@@ -42,27 +44,35 @@ func NewService(st storage.Storage) *Service {
 //	POST /repos/{repo}/scopes                              在仓库下创建 scope
 //	GET  /repos/{repo}/scopes/{scope}                      查看 scope
 //	PATCH /repos/{repo}/scopes/{scope}                     修改 scope 元数据（dir / language / package）
-//	GET  /repos/{repo}/scopes/{scope}/versions             列出 scope 的版本
+//	GET  /repos/{repo}/scopes/{scope}/versions             列出 scope 的版本（?lifecycle= 过滤）
 //	POST /repos/{repo}/scopes/{scope}/versions             在 scope 下创建版本
 //	GET  /repos/{repo}/scopes/{scope}/versions/{version}   查看版本
+func (s *Service) Routes() []routes.Route {
+	return []routes.Route{
+		{Name: "qtcloud-devops-repos", Method: "GET", Path: "/repos", Handler: s.handleListRepos},
+		{Name: "qtcloud-devops-repos-post", Method: "POST", Path: "/repos", Handler: s.handleCreateRepo},
+		{Name: "qtcloud-devops-repo", Method: "GET", Path: "/repos/{repo}", Handler: s.handleGetRepo},
+		{Name: "qtcloud-devops-repo-scopes", Method: "GET", Path: "/repos/{repo}/scopes", Handler: s.handleListScopes},
+		{Name: "qtcloud-devops-repo-scopes-post", Method: "POST", Path: "/repos/{repo}/scopes", Handler: s.handleCreateScope},
+		{Name: "qtcloud-devops-repo-scope", Method: "GET", Path: "/repos/{repo}/scopes/{scope}", Handler: s.handleGetScope},
+		{Name: "qtcloud-devops-repo-scope-patch", Method: "PATCH", Path: "/repos/{repo}/scopes/{scope}", Handler: s.handlePatchScope},
+		{Name: "qtcloud-devops-repo-scope-versions", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/versions", Query: []string{"lifecycle"}, Handler: s.handleListVersions},
+		{Name: "qtcloud-devops-repo-scope-versions-post", Method: "POST", Path: "/repos/{repo}/scopes/{scope}/versions", Handler: s.handleCreateVersion},
+		{Name: "qtcloud-devops-repo-scope-version", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/versions/{version}", Handler: s.handleGetVersion},
+	}
+}
+
+// Register 在 mux 上挂载注册表路由（路径直挂，不带 /api 前缀）。
 func (s *Service) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /repos", s.handleListRepos)
-	mux.HandleFunc("POST /repos", s.handleCreateRepo)
-	mux.HandleFunc("GET /repos/{repo}", s.handleGetRepo)
-	mux.HandleFunc("GET /repos/{repo}/scopes", s.handleListScopes)
-	mux.HandleFunc("POST /repos/{repo}/scopes", s.handleCreateScope)
-	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}", s.handleGetScope)
-	mux.HandleFunc("PATCH /repos/{repo}/scopes/{scope}", s.handlePatchScope)
-	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/versions", s.handleListVersions)
-	mux.HandleFunc("POST /repos/{repo}/scopes/{scope}/versions", s.handleCreateVersion)
-	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/versions/{version}", s.handleGetVersion)
+	routes.Register(mux, s.Routes())
 }
 
 // createRepoRequest 是 POST /repos 的请求体。
 type createRepoRequest struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	URL         string `json:"url"`
+	Name         string `json:"name"`
+	DefaultScope string `json:"default_scope"`
+	Description  string `json:"description"`
+	URL          string `json:"url"`
 }
 
 func (s *Service) handleCreateRepo(w http.ResponseWriter, r *http.Request) {
@@ -73,6 +83,14 @@ func (s *Service) handleCreateRepo(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(req.Name)
 	if !ValidName(name) {
 		writeError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("仓库名格式错误: %s", req.Name))
+		return
+	}
+	defaultScope := strings.TrimSpace(req.DefaultScope)
+	if defaultScope == "" {
+		defaultScope = DefaultScopeName
+	}
+	if !ValidName(defaultScope) {
+		writeError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("default_scope 格式错误: %s", req.DefaultScope))
 		return
 	}
 	items, err := s.repos.List()
@@ -88,11 +106,12 @@ func (s *Service) handleCreateRepo(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.now()
 	rec := Repo{
-		Name:        name,
-		Description: strings.TrimSpace(req.Description),
-		URL:         strings.TrimSpace(req.URL),
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		Name:         name,
+		DefaultScope: defaultScope,
+		Description:  strings.TrimSpace(req.Description),
+		URL:          strings.TrimSpace(req.URL),
+		CreatedAt:    now,
+		UpdatedAt:    now,
 	}
 	created, err := s.repos.Create(&rec)
 	if err != nil {
@@ -107,6 +126,9 @@ func (s *Service) handleListRepos(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeInternalError(w, err)
 		return
+	}
+	for _, it := range items {
+		normalizeRepo(it)
 	}
 	slices.SortFunc(items, func(a, b *Repo) int { return strings.Compare(a.Name, b.Name) })
 	httpx.WriteJSON(w, http.StatusOK, items)
@@ -277,7 +299,8 @@ func (s *Service) handlePatchScope(w http.ResponseWriter, r *http.Request) {
 
 // createVersionRequest 是 POST /repos/{repo}/scopes/{scope}/versions 的请求体。
 type createVersionRequest struct {
-	Version string `json:"version"`
+	Version   string    `json:"version"`
+	Lifecycle Lifecycle `json:"lifecycle"`
 }
 
 func (s *Service) handleCreateVersion(w http.ResponseWriter, r *http.Request) {
@@ -293,6 +316,15 @@ func (s *Service) handleCreateVersion(w http.ResponseWriter, r *http.Request) {
 	if !ValidateVersion(version) {
 		writeError(w, http.StatusBadRequest, "invalid_request",
 			fmt.Sprintf("版本号格式错误: %s（应为 vX.Y.Z，如 v0.12.0）", req.Version))
+		return
+	}
+	lifecycle := Lifecycle(strings.TrimSpace(string(req.Lifecycle)))
+	if lifecycle == "" {
+		lifecycle = LifecyclePlanned
+	}
+	if !lifecycle.Valid() {
+		writeError(w, http.StatusBadRequest, "invalid_request",
+			fmt.Sprintf("lifecycle 非法: %s（允许 planned / released / yanked）", req.Lifecycle))
 		return
 	}
 	existing, err := s.findVersion(repoRec.Name, scopeRec.Name, version)
@@ -311,6 +343,7 @@ func (s *Service) handleCreateVersion(w http.ResponseWriter, r *http.Request) {
 		Scope:      scopeRec.Name,
 		Version:    version,
 		Prerelease: IsPrerelease(version),
+		Lifecycle:  lifecycle,
 		CreatedAt:  now,
 		UpdatedAt:  now,
 	}
@@ -327,6 +360,16 @@ func (s *Service) handleListVersions(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	lifecycleParam := strings.TrimSpace(r.URL.Query().Get("lifecycle"))
+	var lifecycleFilter Lifecycle
+	if lifecycleParam != "" {
+		lifecycleFilter = Lifecycle(lifecycleParam)
+		if !lifecycleFilter.Valid() {
+			writeError(w, http.StatusBadRequest, "invalid_request",
+				fmt.Sprintf("未知 lifecycle: %s（允许 planned / released / yanked）", lifecycleParam))
+			return
+		}
+	}
 	items, err := s.versions.List()
 	if err != nil {
 		writeInternalError(w, err)
@@ -334,9 +377,14 @@ func (s *Service) handleListVersions(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]*Version, 0)
 	for _, it := range items {
-		if it.Repo == repoRec.Name && it.Scope == scopeRec.Name {
-			out = append(out, it)
+		if it.Repo != repoRec.Name || it.Scope != scopeRec.Name {
+			continue
 		}
+		it.Lifecycle = normalizeLifecycle(it.Lifecycle)
+		if lifecycleFilter != "" && it.Lifecycle != lifecycleFilter {
+			continue
+		}
+		out = append(out, it)
 	}
 	slices.SortFunc(out, func(a, b *Version) int { return strings.Compare(a.Version, b.Version) })
 	httpx.WriteJSON(w, http.StatusOK, out)
@@ -352,6 +400,7 @@ func (s *Service) handleGetVersion(w http.ResponseWriter, r *http.Request) {
 		writeStorageError(w, err, "版本不存在")
 		return
 	}
+	ver.Lifecycle = normalizeLifecycle(ver.Lifecycle)
 	httpx.WriteJSON(w, http.StatusOK, ver)
 }
 
@@ -392,6 +441,7 @@ func (s *Service) findRepo(name string) (*Repo, error) {
 	}
 	for _, it := range items {
 		if it.Name == name {
+			normalizeRepo(it)
 			return it, nil
 		}
 	}

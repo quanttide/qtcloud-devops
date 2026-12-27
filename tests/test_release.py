@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+import json
+
+from support import REPO, create_repo
+
+
+def _seed_repo(provider, name: str = REPO, **fields) -> dict:
+    return create_repo(provider.client, name, **fields)
+
 
 def test_create_release_defaults_to_staged(provider) -> None:
+    _seed_repo(provider)
     resp = provider.client.post("/releases", {"version": "cli/v0.14.0"})
     assert resp.status == 201
     rel = resp.json()
     assert rel["id"]
+    assert rel["repo"] == REPO
     assert rel["scope"] == "cli"
     assert rel["version"] == "cli/v0.14.0"
     assert rel["prerelease"] is False
@@ -21,15 +31,50 @@ def test_create_release_defaults_to_staged(provider) -> None:
 
 
 def test_create_release_root_scope_and_prerelease(provider) -> None:
+    _seed_repo(provider)
     root = provider.client.post("/releases", {"version": "v1.0.0"}).json()
-    assert root["scope"] == "(root)"
+    assert root["scope"] == "root"
 
     pre = provider.client.post("/releases", {"version": "cli/v0.15.0-rc.1"}).json()
     assert pre["scope"] == "cli"
     assert pre["prerelease"] is True
 
 
+def test_create_release_requires_registered_repo(provider) -> None:
+    resp = provider.client.post("/releases", {"version": "v1.0.0"})
+    assert resp.status == 404
+    assert resp.error_code() == "not_found"
+
+    resp = provider.client.post("/releases", {"repo": "missing", "version": "v1.0.0"})
+    assert resp.status == 404
+    assert resp.error_code() == "not_found"
+
+
+def test_create_release_uses_repo_default_scope(provider) -> None:
+    # 无 scope 前缀版本归属仓库 default_scope，不再硬编码 root。
+    _seed_repo(provider, default_scope="trunk")
+    root = provider.client.post("/releases", {"version": "v1.0.0"}).json()
+    assert root["repo"] == REPO
+    assert root["scope"] == "trunk"
+
+    prefixed = provider.client.post("/releases", {"version": "cli/v1.0.0"}).json()
+    assert prefixed["scope"] == "cli"
+
+
+def test_create_release_multi_repo(provider) -> None:
+    _seed_repo(provider)
+    _seed_repo(provider, "other-repo")
+    a = provider.client.post("/releases", {"version": "v1.0.0"}).json()
+    b = provider.client.post("/releases", {"repo": "other-repo", "version": "v1.0.0"}).json()
+    assert a["repo"] == REPO and b["repo"] == "other-repo"
+    assert a["id"] != b["id"]
+
+    listed = provider.client.get("/releases?repo=other-repo").json()
+    assert [r["id"] for r in listed] == [b["id"]]
+
+
 def test_create_release_validation_and_conflict(provider) -> None:
+    _seed_repo(provider)
     client = provider.client
     for version in ["", "0.14.0", "cli/0.14.0", "cli/v0.14"]:
         resp = client.post("/releases", {"version": version})
@@ -39,6 +84,7 @@ def test_create_release_validation_and_conflict(provider) -> None:
     for body in [
         {"version": "cli/v0.14.0", "status": "retired"},
         {"version": "cli/v0.14.0", "commit": "abc"},
+        {"repo": "bad name", "version": "cli/v0.14.0"},
     ]:
         resp = client.post("/releases", body)
         assert resp.status == 400, f"body={body!r}"
@@ -61,6 +107,7 @@ def test_create_release_validation_and_conflict(provider) -> None:
 
 
 def test_release_lifecycle_state_machine(provider) -> None:
+    _seed_repo(provider)
     client = provider.client
     rid = client.post("/releases", {"version": "cli/v0.14.0"}).json()["id"]
 
@@ -96,6 +143,7 @@ def test_release_lifecycle_state_machine(provider) -> None:
 
 
 def test_list_releases_filters(provider) -> None:
+    _seed_repo(provider)
     client = provider.client
     a = client.post("/releases", {"version": "cli/v0.14.0"}).json()
     b = client.post("/releases", {"version": "cli/v0.15.0", "status": "published"}).json()
@@ -113,6 +161,9 @@ def test_list_releases_filters(provider) -> None:
     combo = client.get("/releases?scope=cli&status=published").json()
     assert [r["id"] for r in combo] == [b["id"]]
 
+    assert len(client.get(f"/releases?repo={REPO}").json()) == 3
+    assert client.get("/releases?repo=missing").json() == []
+
     bad = client.get("/releases?status=bogus")
     assert bad.status == 400
     assert bad.error_code() == "invalid_request"
@@ -120,3 +171,27 @@ def test_list_releases_filters(provider) -> None:
     missing = client.get("/releases/missing")
     assert missing.status == 404
     assert missing.error_code() == "not_found"
+
+
+def test_legacy_release_without_repo_reads_default(provider) -> None:
+    # 存量记录缺少 repo 字段：读取时按 qtcloud-devops 归属。
+    releases_dir = provider.storage_dir / "releases"
+    releases_dir.mkdir(parents=True, exist_ok=True)
+    legacy = {
+        "id": "legacy-release",
+        "scope": "root",
+        "version": "v0.0.1",
+        "prerelease": False,
+        "status": "published",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z",
+    }
+    (releases_dir / "legacy-release.json").write_text(json.dumps(legacy), encoding="utf-8")
+
+    got = provider.client.get("/releases/legacy-release")
+    assert got.status == 200
+    assert got.json()["repo"] == REPO
+
+    listed = provider.client.get("/releases").json()
+    assert len(listed) == 1
+    assert listed[0]["repo"] == REPO

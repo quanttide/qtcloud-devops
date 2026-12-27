@@ -76,6 +76,7 @@ qtcloud-devops auth logout
 
 - 版本号不带 scope 前缀：`vX.Y.Z` 或 `vX.Y.Z-<prerelease>`；`prerelease` 由版本号自动推导。
 - 预发布版本（如 `v0.14.0-rc.1`）同样先登记，与正式版走同一套后续命令。
+- 版本可带生命周期 `lifecycle`（`planned` / `released` / `yanked`，缺省 `planned`；`GET .../versions?lifecycle=` 过滤）；仓库用 `default_scope` 声明默认 scope（本仓 `root`）。
 
 ### Step 2：规划（plan）
 
@@ -120,7 +121,7 @@ revision 登记（`notes` 说明做到哪，`scopes` 记录相关 scope 的版�
 
 ### Step 6：发布（release）
 
-发布记录状态机 `staged → published → retired`；`version` 带 scope 前缀（如 `cli/v0.14.0`），无前缀的 `v1.0.0` 归默认 scope `root`。
+发布记录状态机 `staged → published → retired`；`version` 带 scope 前缀（如 `cli/v0.14.0`），无前缀的 `v1.0.0` 归仓库 `default_scope`（本仓 `root`）；记录属于仓库 `repo`（缺省 `qtcloud-devops`）。
 
 - CLI 侧：`qtcloud-devops release publish` / `release status` / `release audit`（当前以 tag / GitHub Release 为主，见 [发布教程](release.md)）。
 - v0.12.0-rc.1 起 `release publish` 按契约 `sources.release.type` 分流：`release` 时先向 provider 登记 `staged`（`POST /releases`），再由 CI 回写 `published`；`release status` / `release audit` 支持 `--remote` 读 provider 账本。
@@ -147,7 +148,7 @@ qtcloud-devops contract status
 以下查询/操作 CLI 尚未提供，过渡期用 provider API：
 
 - 依赖：查谁依赖本 scope（`GET /repos/{repo}/scopes/{scope}/dependents`），见 [依赖关系 API 参考](../api-references/provider/dependency.md)；`qtcloud-devops deps status/check` 规划于 v0.12.3。
-- 发布：按 scope / status 过滤查询发布记录（`GET /releases?scope=cli&status=published`），见 `src/provider/docs/release.md`。
+- 发布：按 repo / scope / status 过滤查询发布记录（`GET /releases?repo=qtcloud-devops&scope=cli&status=published`），见 `src/provider/docs/release.md`。
 - 契约：底层接口 `GET /contract`（CLI 内部即调用该接口；正本在云端 OSS，字段与更新方式见 [契约教程](contract.md)）。
 
 各版本记录的列表接口：`plans` / `revisions` / `artifacts` / `use-cases` / `deployments` / `dependencies`，

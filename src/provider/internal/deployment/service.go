@@ -15,6 +15,7 @@ import (
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/storage"
 
 	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
+	"github.com/quanttide/qtcloud-devops/provider/internal/routes"
 )
 
 // Service 是部署登记的读写服务。
@@ -33,17 +34,24 @@ func NewService(st storage.Storage) *Service {
 	}
 }
 
-// Register 在 mux 上挂载部署登记路由（路径直挂，不带 /api 前缀）：
+// Routes 返回部署登记路由表（ApiName / 方法 / 路径 / 查询参数 / 处理函数，与 GET /routes 同源）：
 //
 //	GET    /repos/{repo}/scopes/{scope}/deployments                    列出 scope 下所有版本的 deployment
 //	GET    /repos/{repo}/scopes/{scope}/versions/{version}/deployment   读取版本 deployment
 //	PUT    /repos/{repo}/scopes/{scope}/versions/{version}/deployment   上报 / 覆盖登记（幂等 upsert）
 //	DELETE /repos/{repo}/scopes/{scope}/versions/{version}/deployment   删除版本 deployment
+func (s *Service) Routes() []routes.Route {
+	return []routes.Route{
+		{Name: "qtcloud-devops-repo-scope-deployments", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/deployments", Handler: s.handleList},
+		{Name: "qtcloud-devops-repo-scope-version-deployment", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/deployment", Handler: s.handleGet},
+		{Name: "qtcloud-devops-repo-scope-version-deployment-put", Method: "PUT", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/deployment", Handler: s.handlePut},
+		{Name: "qtcloud-devops-repo-scope-version-deployment-delete", Method: "DELETE", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/deployment", Handler: s.handleDelete},
+	}
+}
+
+// Register 在 mux 上挂载部署登记路由（路径直挂，不带 /api 前缀）。
 func (s *Service) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/deployments", s.handleList)
-	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/versions/{version}/deployment", s.handleGet)
-	mux.HandleFunc("PUT /repos/{repo}/scopes/{scope}/versions/{version}/deployment", s.handlePut)
-	mux.HandleFunc("DELETE /repos/{repo}/scopes/{scope}/versions/{version}/deployment", s.handleDelete)
+	routes.Register(mux, s.Routes())
 }
 
 // putRequest 是 PUT .../deployment 的请求体（整份登记）。

@@ -9,62 +9,13 @@ import (
 	"time"
 
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/storage"
+
+	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
 )
 
 // ═══════════════════════════════════════════════════════════════════════
-// 纯函数：版本标签与状态（对齐 CLI 规则）
-// ═══════════════════════════════════════════════════════════════════════════
-
-func TestValidateVersion(t *testing.T) {
-	cases := map[string]bool{
-		"v1.0.0":               true,
-		"cli/v0.12.0-alpha.4":  true,
-		"provider/v0.1.0-rc.1": true,
-		"v10.20.30":            true,
-		"":                     false,
-		"1.0.0":                false, // 缺 v 前缀
-		"v1.0":                 false, // 非三段
-		"v1.0.0-":              false, // 预发布为空
-		"v1.0.0-.1":            false, // 预发布点开头
-		"v1.x.0":               false, // 非数字
-		"cli/sub/v1.0.0":       false, // scope 不含 /
-		"/v1.0.0":              false, // scope 为空
-		"bad scope/v1.0.0":     false, // scope 含空格
-	}
-	for v, want := range cases {
-		if got := ValidateVersion(v); got != want {
-			t.Errorf("ValidateVersion(%q) = %v, 期望 %v", v, got, want)
-		}
-	}
-}
-
-func TestScopeOf(t *testing.T) {
-	cases := map[string]string{
-		"cli/v0.12.0-alpha.4": "cli",
-		"v1.0.0":              RootScope,
-		"studio/v0.1.0":       "studio",
-	}
-	for v, want := range cases {
-		if got := ScopeOf(v); got != want {
-			t.Errorf("ScopeOf(%q) = %q, 期望 %q", v, got, want)
-		}
-	}
-}
-
-func TestIsPrerelease(t *testing.T) {
-	cases := map[string]bool{
-		"v1.0.0-alpha.1":       true,
-		"cli/v0.12.0-rc.2":     true,
-		"provider/v0.1.0-beta": true,
-		"v1.0.0":               false,
-		"provider/v0.1.1":      false,
-	}
-	for v, want := range cases {
-		if got := IsPrerelease(v); got != want {
-			t.Errorf("IsPrerelease(%q) = %v, 期望 %v", v, got, want)
-		}
-	}
-}
+// 纯函数：状态与存量归一化
+// ═══════════════════════════════════════════════════════════════════════
 
 func TestStatusValid(t *testing.T) {
 	for _, s := range []Status{StatusStaged, StatusPublished, StatusRetired} {
@@ -77,10 +28,21 @@ func TestStatusValid(t *testing.T) {
 	}
 }
 
+func TestNormalizeRepo(t *testing.T) {
+	if got := normalizeRepo(""); got != DefaultRepo {
+		t.Errorf("空 repo 应归一化为 %q，得到 %q", DefaultRepo, got)
+	}
+	if got := normalizeRepo(" other "); got != "other" {
+		t.Errorf("normalizeRepo = %q", got)
+	}
+}
+
 // ═══════════════════════════════════════════════════════════════════════
 // HTTP 处理器
 // ═══════════════════════════════════════════════════════════════════════
 
+// newTestMux 同时挂载 registry 与 release 路由：发布记录创建需要仓库已登记
+// （无 scope 前缀版本的 scope 取自仓库 default_scope）。
 func newTestMux(t *testing.T) *http.ServeMux {
 	t.Helper()
 	st, err := storage.New(storage.Config{Driver: "file", Path: t.TempDir()})
@@ -89,8 +51,22 @@ func newTestMux(t *testing.T) *http.ServeMux {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	mux := http.NewServeMux()
+	registry.NewService(st).Register(mux)
 	NewService(st).Register(mux)
 	return mux
+}
+
+func seedRepo(t *testing.T, mux *http.ServeMux, body string) {
+	t.Helper()
+	rec := doRequest(t, mux, http.MethodPost, "/repos", body)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST /repos = %d, 期望 201（body: %s）", rec.Code, rec.Body.String())
+	}
+}
+
+func seedDefaultRepo(t *testing.T, mux *http.ServeMux) {
+	t.Helper()
+	seedRepo(t, mux, `{"name":"`+DefaultRepo+`"}`)
 }
 
 func doRequest(t *testing.T, mux *http.ServeMux, method, path, body string) *httptest.ResponseRecorder {
@@ -136,6 +112,7 @@ func decodeError(t *testing.T, rec *httptest.ResponseRecorder) (code, message st
 
 func TestCreateStaged(t *testing.T) {
 	mux := newTestMux(t)
+	seedDefaultRepo(t, mux)
 	rec := doRequest(t, mux, http.MethodPost, "/releases",
 		`{"version":"cli/v0.12.0-alpha.4","notes":"### Added\n- feature"}`)
 	if rec.Code != http.StatusCreated {
@@ -147,6 +124,9 @@ func TestCreateStaged(t *testing.T) {
 	}
 	if out.ID == "" {
 		t.Error("应分配 UUID id")
+	}
+	if out.Repo != DefaultRepo {
+		t.Errorf("Repo = %q, 期望 %q", out.Repo, DefaultRepo)
 	}
 	if out.Scope != "cli" {
 		t.Errorf("Scope = %q, 期望 cli", out.Scope)
@@ -167,9 +147,13 @@ func TestCreateStaged(t *testing.T) {
 
 func TestCreatePublishedDirect(t *testing.T) {
 	mux := newTestMux(t)
+	seedDefaultRepo(t, mux)
 	out := createRelease(t, mux, `{"version":"v1.0.0","status":"published"}`)
-	if out.Scope != RootScope {
-		t.Errorf("Scope = %q, 期望 %s", out.Scope, RootScope)
+	if out.Repo != DefaultRepo {
+		t.Errorf("Repo = %q, 期望 %q", out.Repo, DefaultRepo)
+	}
+	if out.Scope != registry.DefaultScopeName {
+		t.Errorf("Scope = %q, 期望 %s", out.Scope, registry.DefaultScopeName)
 	}
 	if out.Prerelease {
 		t.Error("正式版不应标记为预发布")
@@ -215,6 +199,7 @@ func TestCreateRejectsInvalidBody(t *testing.T) {
 
 func TestCreateRejectsDuplicateVersion(t *testing.T) {
 	mux := newTestMux(t)
+	seedDefaultRepo(t, mux)
 	first := createRelease(t, mux, `{"version":"cli/v0.1.0"}`)
 	rec := doRequest(t, mux, http.MethodPost, "/releases", `{"version":"cli/v0.1.0"}`)
 	if rec.Code != http.StatusConflict {
@@ -226,8 +211,63 @@ func TestCreateRejectsDuplicateVersion(t *testing.T) {
 	}
 }
 
+func TestCreateRequiresRegisteredRepo(t *testing.T) {
+	mux := newTestMux(t)
+	rec := doRequest(t, mux, http.MethodPost, "/releases", `{"version":"v1.0.0"}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("仓库未登记 = %d, 期望 404（body: %s）", rec.Code, rec.Body.String())
+	}
+	if code, msg := decodeError(t, rec); code != "not_found" || !strings.Contains(msg, "仓库") {
+		t.Errorf("错误 = %s: %s", code, msg)
+	}
+}
+
+func TestCreateRejectsInvalidRepoName(t *testing.T) {
+	mux := newTestMux(t)
+	seedDefaultRepo(t, mux)
+	rec := doRequest(t, mux, http.MethodPost, "/releases", `{"repo":"bad name","version":"v1.0.0"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("非法仓库名 = %d, 期望 400", rec.Code)
+	}
+	if code, _ := decodeError(t, rec); code != "invalid_request" {
+		t.Errorf("错误码 = %q", code)
+	}
+}
+
+func TestCreateUsesRepoDefaultScope(t *testing.T) {
+	mux := newTestMux(t)
+	seedRepo(t, mux, `{"name":"qtcloud-devops","default_scope":"trunk"}`)
+
+	// 无 scope 前缀版本归属仓库 default_scope（取消 root 硬编码）。
+	root := createRelease(t, mux, `{"version":"v1.0.0"}`)
+	if root.Scope != "trunk" {
+		t.Errorf("无前缀版本 Scope = %q, 期望 trunk（仓库 default_scope）", root.Scope)
+	}
+	// 有 scope 前缀时仍取前缀。
+	prefixed := createRelease(t, mux, `{"version":"cli/v1.0.0"}`)
+	if prefixed.Scope != "cli" {
+		t.Errorf("带前缀版本 Scope = %q, 期望 cli", prefixed.Scope)
+	}
+}
+
+func TestCreateMultiRepo(t *testing.T) {
+	mux := newTestMux(t)
+	seedDefaultRepo(t, mux)
+	seedRepo(t, mux, `{"name":"other-repo"}`)
+
+	a := createRelease(t, mux, `{"version":"v1.0.0"}`)
+	b := createRelease(t, mux, `{"repo":"other-repo","version":"v1.0.0"}`)
+	if a.Repo != DefaultRepo || b.Repo != "other-repo" {
+		t.Errorf("repo = %q / %q", a.Repo, b.Repo)
+	}
+	if a.ID == b.ID {
+		t.Error("不同仓库的同版本号应各成一条记录")
+	}
+}
+
 func TestListFilters(t *testing.T) {
 	mux := newTestMux(t)
+	seedDefaultRepo(t, mux)
 	createRelease(t, mux, `{"version":"cli/v0.1.0"}`)
 	createRelease(t, mux, `{"version":"cli/v0.2.0","status":"published"}`)
 	createRelease(t, mux, `{"version":"studio/v0.1.0"}`)
@@ -257,6 +297,12 @@ func TestListFilters(t *testing.T) {
 	if got := list("?scope=cli&status=staged"); len(got) != 1 || got[0].Version != "cli/v0.1.0" {
 		t.Errorf("按 scope+status 过滤 = %+v", got)
 	}
+	if got := list("?repo=" + DefaultRepo); len(got) != 3 {
+		t.Errorf("按 repo 过滤 = %d, 期望 3", len(got))
+	}
+	if got := list("?repo=other-repo"); len(got) != 0 {
+		t.Errorf("按不存在的 repo 过滤 = %d, 期望 0", len(got))
+	}
 
 	rec := doRequest(t, mux, http.MethodGet, "/releases?status=bogus", "")
 	if rec.Code != http.StatusBadRequest {
@@ -264,8 +310,29 @@ func TestListFilters(t *testing.T) {
 	}
 }
 
+func TestListRepoFilterMultiRepo(t *testing.T) {
+	mux := newTestMux(t)
+	seedDefaultRepo(t, mux)
+	seedRepo(t, mux, `{"name":"other-repo"}`)
+	createRelease(t, mux, `{"version":"cli/v0.1.0"}`)
+	createRelease(t, mux, `{"repo":"other-repo","version":"cli/v0.1.0"}`)
+
+	rec := doRequest(t, mux, http.MethodGet, "/releases?repo=other-repo", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /releases?repo= = %d", rec.Code)
+	}
+	var out []Release
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	if len(out) != 1 || out[0].Repo != "other-repo" {
+		t.Errorf("按 repo 过滤 = %+v", out)
+	}
+}
+
 func TestGet(t *testing.T) {
 	mux := newTestMux(t)
+	seedDefaultRepo(t, mux)
 	created := createRelease(t, mux, `{"version":"cli/v0.1.0"}`)
 
 	rec := doRequest(t, mux, http.MethodGet, "/releases/"+created.ID, "")
@@ -276,7 +343,7 @@ func TestGet(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("响应不是合法 JSON: %v", err)
 	}
-	if got.ID != created.ID || got.Version != created.Version {
+	if got.ID != created.ID || got.Version != created.Version || got.Repo != DefaultRepo {
 		t.Errorf("记录 = %+v", got)
 	}
 
@@ -291,6 +358,7 @@ func TestGet(t *testing.T) {
 
 func TestPublishTransition(t *testing.T) {
 	mux := newTestMux(t)
+	seedDefaultRepo(t, mux)
 	created := createRelease(t, mux, `{"version":"cli/v1.0.0-alpha.1"}`)
 	if created.Status != StatusStaged {
 		t.Fatalf("初始状态 = %q, 期望 staged", created.Status)
@@ -320,6 +388,7 @@ func TestPublishTransition(t *testing.T) {
 
 func TestRetireTransition(t *testing.T) {
 	mux := newTestMux(t)
+	seedDefaultRepo(t, mux)
 	created := createRelease(t, mux, `{"version":"v1.0.0-alpha.1"}`)
 
 	// staged 不能直接 retire。
@@ -381,7 +450,9 @@ func TestListStableOrder(t *testing.T) {
 	fixed := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
 	svc.now = func() time.Time { return fixed }
 	mux := http.NewServeMux()
+	registry.NewService(st).Register(mux)
 	svc.Register(mux)
+	seedDefaultRepo(t, mux)
 
 	createRelease(t, mux, `{"version":"cli/v0.2.0"}`)
 	createRelease(t, mux, `{"version":"cli/v0.1.0"}`)

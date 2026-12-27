@@ -6,15 +6,15 @@
 #   export ALIYUN_ACCESS_KEY_SECRET=...
 #   QTCLOUD_DEVOPS_FC=https://<fc-fn>.<region>.fcapp.run bash scripts/api-gateway/deploy.sh
 #
-# 对外路径统一为 /qtcloud-devops/*，provider 后端为 /*（路由直挂，不带 /api 前缀）：
-# 契约 /contract、注册表 /repos/*、规划 /…/plan、修订 /…/revision、制品 /…/artifact、
-# 用例 /…/use-case、部署 /…/deployment、依赖 /…/dependencies 与 /…/dependents、
-# 发布记录 /releases/* 与健康检查 /healthz。
+# 对外路径统一为 /qtcloud-devops/*，provider 后端为 /*（路由直挂，不带 /api 前缀）。
+# 路由清单单一来源：本脚本不再手工维护 APIS，而是从 provider `GET /routes` 读取
+# 路由目录（ApiName / 方法 / 网关路径 / 后端路径 / 查询参数）生成登记项；
+# 可用 QTCLOUD_DEVOPS_ROUTES_URL 覆盖目录地址（默认 $QTCLOUD_DEVOPS_FC/routes）。
 #
 # 鉴权头必须显式透传：API 网关默认不透传 Authorization，需声明 RequestParameter
 # (Location=HEAD) 并用 ServiceParametersMap 映射到后端同名头，否则 provider 收不到凭据。
 # 查询参数同理：需要声明 RequestParameter (Location=QUERY) 并映射，否则网关会丢掉
-# ?scope=...&status=...（发布记录列表按 scope / status 过滤）。
+# ?repo=...&scope=...&status=...（发布记录列表过滤）与 ?lifecycle=...（版本列表过滤）。
 #
 # 两个已知坑（改脚本时别踩）：
 #   1. modify-api 是全量替换：未传的参数集合会被清空。所以对已存在的 API 一律用
@@ -54,64 +54,23 @@ if [ -z "$GROUP_ID" ]; then
 fi
 echo "group: $GROUP_ID"
 
-# 每行：ApiName|方法|请求路径|后端路径|是否需要鉴权头(1/0)|查询参数(逗号分隔，可空)
-APIS=(
-  # 健康检查与契约
-  "qtcloud-devops-healthz|GET|/qtcloud-devops/healthz|/healthz|1"
-  "qtcloud-devops-contract|GET|/qtcloud-devops/contract|/contract|1"
-  # registry：仓库 → scope → 版本
-  "qtcloud-devops-repos|GET|/qtcloud-devops/repos|/repos|1"
-  "qtcloud-devops-repos-post|POST|/qtcloud-devops/repos|/repos|1"
-  "qtcloud-devops-repo|GET|/qtcloud-devops/repos/{repo}|/repos/{repo}|1"
-  "qtcloud-devops-repo-scopes|GET|/qtcloud-devops/repos/{repo}/scopes|/repos/{repo}/scopes|1"
-  "qtcloud-devops-repo-scopes-post|POST|/qtcloud-devops/repos/{repo}/scopes|/repos/{repo}/scopes|1"
-  "qtcloud-devops-repo-scope|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}|/repos/{repo}/scopes/{scope}|1"
-  "qtcloud-devops-repo-scope-patch|PATCH|/qtcloud-devops/repos/{repo}/scopes/{scope}|/repos/{repo}/scopes/{scope}|1"
-  "qtcloud-devops-repo-scope-versions|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions|/repos/{repo}/scopes/{scope}/versions|1"
-  "qtcloud-devops-repo-scope-versions-post|POST|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions|/repos/{repo}/scopes/{scope}/versions|1"
-  "qtcloud-devops-repo-scope-version|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}|/repos/{repo}/scopes/{scope}/versions/{version}|1"
-  # plan：版本规划与条目
-  "qtcloud-devops-repo-scope-plans|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/plans|/repos/{repo}/scopes/{scope}/plans|1"
-  "qtcloud-devops-repo-scope-version-plan|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/plan|/repos/{repo}/scopes/{scope}/versions/{version}/plan|1"
-  "qtcloud-devops-repo-scope-version-plan-post|POST|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/plan|/repos/{repo}/scopes/{scope}/versions/{version}/plan|1"
-  "qtcloud-devops-repo-scope-version-plan-delete|DELETE|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/plan|/repos/{repo}/scopes/{scope}/versions/{version}/plan|1"
-  "qtcloud-devops-repo-scope-version-plan-items-post|POST|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/plan/items|/repos/{repo}/scopes/{scope}/versions/{version}/plan/items|1"
-  "qtcloud-devops-repo-scope-version-plan-item-patch|PATCH|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}|/repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}|1"
-  "qtcloud-devops-repo-scope-version-plan-item-delete|DELETE|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}|/repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}|1"
-  "qtcloud-devops-repo-scope-version-plan-clean|POST|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/plan/clean|/repos/{repo}/scopes/{scope}/versions/{version}/plan/clean|1"
-  # revision：代码修订登记
-  "qtcloud-devops-repo-scope-revisions|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/revisions|/repos/{repo}/scopes/{scope}/revisions|1"
-  "qtcloud-devops-repo-scope-version-revision|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/revision|/repos/{repo}/scopes/{scope}/versions/{version}/revision|1"
-  "qtcloud-devops-repo-scope-version-revision-put|PUT|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/revision|/repos/{repo}/scopes/{scope}/versions/{version}/revision|1"
-  "qtcloud-devops-repo-scope-version-revision-delete|DELETE|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/revision|/repos/{repo}/scopes/{scope}/versions/{version}/revision|1"
-  # artifact：构建制品登记
-  "qtcloud-devops-repo-scope-artifacts|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/artifacts|/repos/{repo}/scopes/{scope}/artifacts|1"
-  "qtcloud-devops-repo-scope-version-artifact|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/artifact|/repos/{repo}/scopes/{scope}/versions/{version}/artifact|1"
-  "qtcloud-devops-repo-scope-version-artifact-put|PUT|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/artifact|/repos/{repo}/scopes/{scope}/versions/{version}/artifact|1"
-  "qtcloud-devops-repo-scope-version-artifact-delete|DELETE|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/artifact|/repos/{repo}/scopes/{scope}/versions/{version}/artifact|1"
-  # use case：用例与验证结论
-  "qtcloud-devops-repo-scope-use-cases|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/use-cases|/repos/{repo}/scopes/{scope}/use-cases|1"
-  "qtcloud-devops-repo-scope-version-use-case|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/use-case|/repos/{repo}/scopes/{scope}/versions/{version}/use-case|1"
-  "qtcloud-devops-repo-scope-version-use-case-put|PUT|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/use-case|/repos/{repo}/scopes/{scope}/versions/{version}/use-case|1"
-  "qtcloud-devops-repo-scope-version-use-case-delete|DELETE|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/use-case|/repos/{repo}/scopes/{scope}/versions/{version}/use-case|1"
-  # deployment：部署登记
-  "qtcloud-devops-repo-scope-deployments|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/deployments|/repos/{repo}/scopes/{scope}/deployments|1"
-  "qtcloud-devops-repo-scope-version-deployment|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/deployment|/repos/{repo}/scopes/{scope}/versions/{version}/deployment|1"
-  "qtcloud-devops-repo-scope-version-deployment-put|PUT|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/deployment|/repos/{repo}/scopes/{scope}/versions/{version}/deployment|1"
-  "qtcloud-devops-repo-scope-version-deployment-delete|DELETE|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/deployment|/repos/{repo}/scopes/{scope}/versions/{version}/deployment|1"
-  # dependency：跨仓库 scope 依赖登记与反向查询
-  "qtcloud-devops-repo-scope-dependencies|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/dependencies|/repos/{repo}/scopes/{scope}/dependencies|1"
-  "qtcloud-devops-repo-scope-version-dependencies|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/dependencies|/repos/{repo}/scopes/{scope}/versions/{version}/dependencies|1"
-  "qtcloud-devops-repo-scope-version-dependencies-put|PUT|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/dependencies|/repos/{repo}/scopes/{scope}/versions/{version}/dependencies|1"
-  "qtcloud-devops-repo-scope-version-dependencies-delete|DELETE|/qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/dependencies|/repos/{repo}/scopes/{scope}/versions/{version}/dependencies|1"
-  "qtcloud-devops-repo-scope-dependents|GET|/qtcloud-devops/repos/{repo}/scopes/{scope}/dependents|/repos/{repo}/scopes/{scope}/dependents|1"
-  # release：发布记录与状态机
-  "qtcloud-devops-releases|GET|/qtcloud-devops/releases|/releases|1|scope,status"
-  "qtcloud-devops-releases-post|POST|/qtcloud-devops/releases|/releases|1"
-  "qtcloud-devops-release|GET|/qtcloud-devops/releases/{id}|/releases/{id}|1"
-  "qtcloud-devops-release-publish|POST|/qtcloud-devops/releases/{id}/publish|/releases/{id}/publish|1"
-  "qtcloud-devops-release-retire|POST|/qtcloud-devops/releases/{id}/retire|/releases/{id}/retire|1"
-)
+# 路由清单从 provider `GET /routes` 读取（目录是单一来源，含网关路径、后端路径与查询参数）。
+ROUTES_URL="${QTCLOUD_DEVOPS_ROUTES_URL:-$QTCLOUD_DEVOPS_FC/routes}"
+ROUTES_JSON=$(curl -fsS -m 30 "$ROUTES_URL") || {
+  echo "ERROR: 无法从 provider 获取路由目录（$ROUTES_URL）；请先部署含 GET /routes 的 provider 版本" >&2
+  exit 1
+}
+
+# 每行：ApiName|方法|对外请求路径|后端路径|是否需要鉴权头(1/0)|查询参数(逗号分隔，可空)
+mapfile -t APIS < <(printf '%s' "$ROUTES_JSON" | python3 -c '
+import json, sys
+for r in json.load(sys.stdin):
+    q = ",".join(r.get("query") or [])
+    line = "|".join([r["name"], r["method"], r["gateway_path"], r["path"], "1"])
+    if q:
+        line += "|" + q
+    print(line)
+')
 
 # 参数映射：需要鉴权头或查询参数时，生成请求参数、服务参数与映射三段 JSON。
 build_params() {

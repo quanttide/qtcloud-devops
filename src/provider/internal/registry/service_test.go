@@ -166,6 +166,9 @@ func TestRepoLifecycle(t *testing.T) {
 	if created.ID == "" || created.Name != "qtcloud-devops" || created.Description == "" || created.URL == "" {
 		t.Errorf("创建结果 = %+v", created)
 	}
+	if created.DefaultScope != DefaultScopeName {
+		t.Errorf("default_scope = %q, 期望 %q（缺省为仓库默认 scope）", created.DefaultScope, DefaultScopeName)
+	}
 	if created.CreatedAt.IsZero() || created.UpdatedAt.IsZero() {
 		t.Error("应填充 created_at / updated_at")
 	}
@@ -191,7 +194,7 @@ func TestRepoLifecycle(t *testing.T) {
 func TestCreateRepoValidationAndConflict(t *testing.T) {
 	mux := newTestMux(t)
 
-	for _, body := range []string{`{"name":""}`, `{"name":"bad name"}`, `{"name":"a/b"}`, `not-json`, `{"name":"x","extra":1}`} {
+	for _, body := range []string{`{"name":""}`, `{"name":"bad name"}`, `{"name":"a/b"}`, `not-json`, `{"name":"x","extra":1}`, `{"name":"x","default_scope":"bad name"}`} {
 		rec := doRequest(t, mux, http.MethodPost, "/repos", body)
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("POST /repos %s = %d, 期望 400", body, rec.Code)
@@ -449,6 +452,9 @@ func TestVersionLifecycle(t *testing.T) {
 		created.Version != "v0.12.0" || created.Prerelease {
 		t.Errorf("version = %+v", created)
 	}
+	if created.Lifecycle != LifecyclePlanned {
+		t.Errorf("lifecycle = %q, 期望 %q（缺省）", created.Lifecycle, LifecyclePlanned)
+	}
 
 	// 预发布版。
 	createVersion(t, mux, "qtcloud-devops", "cli", "v0.13.0-alpha.1")
@@ -520,5 +526,138 @@ func TestVersionNotFound(t *testing.T) {
 	}
 	if code, _ := decodeError(t, rec); code != "not_found" {
 		t.Errorf("错误码 = %q, 期望 not_found", code)
+	}
+}
+
+func TestRepoDefaultScope(t *testing.T) {
+	mux := newTestMux(t)
+	createRepo(t, mux, "qtcloud-devops")
+
+	// 缺省 default_scope 为 root。
+	rec := doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET repo = %d", rec.Code)
+	}
+	var repo Repo
+	if err := json.Unmarshal(rec.Body.Bytes(), &repo); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	if repo.DefaultScope != DefaultScopeName {
+		t.Errorf("default_scope = %q, 期望 %q", repo.DefaultScope, DefaultScopeName)
+	}
+
+	// 显式 default_scope。
+	rec = doRequest(t, mux, http.MethodPost, "/repos", `{"name":"other","default_scope":"trunk"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST 自定义 default_scope = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	var other Repo
+	if err := json.Unmarshal(rec.Body.Bytes(), &other); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	if other.DefaultScope != "trunk" {
+		t.Errorf("default_scope = %q, 期望 trunk", other.DefaultScope)
+	}
+
+	// 列表里每个仓库都带显式 default_scope。
+	rec = doRequest(t, mux, http.MethodGet, "/repos", "")
+	var list []Repo
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	if len(list) != 2 || list[0].DefaultScope == "" || list[1].DefaultScope == "" {
+		t.Errorf("list = %+v", list)
+	}
+}
+
+func TestNormalizeRepo(t *testing.T) {
+	legacy := &Repo{Name: "qtcloud-devops"}
+	normalizeRepo(legacy)
+	if legacy.DefaultScope != DefaultScopeName {
+		t.Errorf("存量仓库应归一化为 %q，得到 %q", DefaultScopeName, legacy.DefaultScope)
+	}
+	custom := &Repo{Name: "other", DefaultScope: "trunk"}
+	normalizeRepo(custom)
+	if custom.DefaultScope != "trunk" {
+		t.Errorf("显式 default_scope 不应被覆盖: %q", custom.DefaultScope)
+	}
+}
+
+func TestNormalizeLifecycle(t *testing.T) {
+	if got := normalizeLifecycle(""); got != LifecyclePlanned {
+		t.Errorf("空 lifecycle 应归一化为 %q，得到 %q", LifecyclePlanned, got)
+	}
+	if got := normalizeLifecycle(LifecycleYanked); got != LifecycleYanked {
+		t.Errorf("显式 lifecycle 不应被覆盖: %q", got)
+	}
+}
+
+func TestVersionLifecycleFilter(t *testing.T) {
+	mux := newTestMux(t)
+	createRepo(t, mux, "qtcloud-devops")
+	createScope(t, mux, "qtcloud-devops", "cli")
+
+	created := createVersion(t, mux, "qtcloud-devops", "cli", "v0.14.0")
+	if created.Lifecycle != LifecyclePlanned {
+		t.Errorf("缺省 lifecycle = %q, 期望 %q", created.Lifecycle, LifecyclePlanned)
+	}
+	for _, step := range []struct {
+		version   string
+		lifecycle Lifecycle
+	}{
+		{"v0.15.0", LifecycleReleased},
+		{"v0.16.0", LifecycleYanked},
+	} {
+		rec := doRequest(t, mux, http.MethodPost, "/repos/qtcloud-devops/scopes/cli/versions",
+			`{"version":"`+step.version+`","lifecycle":"`+string(step.lifecycle)+`"}`)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("POST version %s = %d（body: %s）", step.version, rec.Code, rec.Body.String())
+		}
+		var v Version
+		if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+			t.Fatalf("响应不是合法 JSON: %v", err)
+		}
+		if v.Lifecycle != step.lifecycle {
+			t.Errorf("lifecycle = %q, 期望 %q", v.Lifecycle, step.lifecycle)
+		}
+	}
+
+	// 非法 lifecycle 400。
+	rec := doRequest(t, mux, http.MethodPost, "/repos/qtcloud-devops/scopes/cli/versions",
+		`{"version":"v0.17.0","lifecycle":"draft"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("非法 lifecycle = %d, 期望 400", rec.Code)
+	}
+	if code, _ := decodeError(t, rec); code != "invalid_request" {
+		t.Errorf("错误码 = %q", code)
+	}
+
+	list := func(query string) (int, []Version) {
+		t.Helper()
+		rec := doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/cli/versions"+query, "")
+		if rec.Code != http.StatusOK {
+			return rec.Code, nil
+		}
+		var out []Version
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("响应不是合法 JSON: %v", err)
+		}
+		return rec.Code, out
+	}
+
+	if _, all := list(""); len(all) != 3 {
+		t.Errorf("全量 versions = %d, 期望 3", len(all))
+	}
+	if _, got := list("?lifecycle=released"); len(got) != 1 || got[0].Version != "v0.15.0" {
+		t.Errorf("lifecycle=released 过滤 = %+v", got)
+	}
+	if _, got := list("?lifecycle=yanked"); len(got) != 1 || got[0].Version != "v0.16.0" {
+		t.Errorf("lifecycle=yanked 过滤 = %+v", got)
+	}
+	if _, got := list("?lifecycle=planned"); len(got) != 1 || got[0].Version != "v0.14.0" {
+		t.Errorf("lifecycle=planned 过滤 = %+v", got)
+	}
+	if code, _ := list("?lifecycle=bogus"); code != http.StatusBadRequest {
+		t.Errorf("非法 lifecycle 过滤 = %d, 期望 400", code)
 	}
 }

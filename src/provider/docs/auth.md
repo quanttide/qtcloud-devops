@@ -20,7 +20,7 @@ provider 的读端点保持公开，写端点（`POST` / `PUT` / `PATCH` / `DELE
 
 | 方法 | 鉴权 |
 |------|------|
-| `GET` / `HEAD` / `OPTIONS` | 公开（含 `/healthz`、`/contract` 与全部读端点） |
+| `GET` / `HEAD` / `OPTIONS` | 公开（含 `/healthz`、`/routes`、`/contract` 与全部读端点） |
 | `POST` / `PUT` / `PATCH` / `DELETE` | 需要 Bearer 令牌 |
 
 错误体统一为 provider 嵌套形状（`httpx.Nested`）：

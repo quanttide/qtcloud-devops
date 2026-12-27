@@ -6,12 +6,13 @@
 
 ## 1. 记录结构
 
-一条发布记录对应一个版本号：`scope/vX.Y.Z(-prerelease)` 或仓库默认 scope（`root`）的 `vX.Y.Z`。
+一条发布记录属于一个仓库（`repo`），对应一个版本号：`scope/vX.Y.Z(-prerelease)` 或仓库默认 scope 的 `vX.Y.Z`。
 
 | 字段 | 类型 | 来源 / 说明 |
 |------|------|-------------|
 | `id` | UUID | 标准字段；由 `repo.Collection.Create` 分配 |
-| `scope` | string | 从 `version` 提取的契约 scope 名；无前缀时为仓库默认 scope `root` |
+| `repo` | string | 仓库名（registry `repo.name`）；创建时缺省 `qtcloud-devops`，存量记录缺 `repo` 按 `qtcloud-devops` 读取 |
+| `scope` | string | 从 `version` 提取的 scope；无前缀时取仓库 registry 的 `default_scope`（本仓为 `root`，不再硬编码） |
 | `version` | string | 版本号（`cli/v0.12.0-alpha.4`、`v1.0.0`） |
 | `prerelease` | bool | 是否预发布（`-alpha` / `-beta` / `-rc` 后缀） |
 | `status` | string | 生命周期：`staged` / `published` / `retired` |
@@ -19,8 +20,10 @@
 | `created_at` | time | 标准字段；创建时间，不可变 |
 | `updated_at` | time | 标准字段；最后状态变更时间 |
 
-版本号校验（`ValidateVersion`）与预发布判断（`IsPrerelease`）复用 CLI 口径
-（`contract::validate_version` / `is_prerelease`）。
+- 创建记录时仓库须已在 registry 登记（否则 `404 not_found`）；无 scope 前缀版本的 `scope` 取自仓库 `default_scope`。
+- 同一版本号只允许在**同一仓库**下存在一条记录，重复创建返回 `409 conflict`；不同仓库允许同版本号。
+- 版本号校验（`ValidateVersion`）与预发布判断（`IsPrerelease`）复用 `versiontag` 口径
+  （`contract::validate_version` / `is_prerelease`）。
 
 ## 2. 状态机
 
@@ -37,14 +40,14 @@ staged ──publish──▶ published ──retire──▶ retired（终态�
 - 创建即可为 `staged`（默认）或 `published`（正式版直发，对齐 CLI 正式版无需先 stage）。
 - 创建时为 `retired` 被拒绝（只能由 `published` 流转得到）。
 - 非法流转返回 `409 conflict`（如对 `published` 再次 publish、对 `staged` 直接 retire）。
-- 同一 `version` 只允许一条记录，重复创建返回 `409 conflict`。
+- 同一 `(repo, version)` 只允许一条记录，重复创建返回 `409 conflict`。
 
 ## 3. HTTP 接口
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| `GET` | `/releases` | 列出记录，新的在前；支持 `?scope=`、`?status=` 过滤 |
-| `POST` | `/releases` | 记录一条发布：`{version, notes?, status?}` |
+| `GET` | `/releases` | 列出记录，新的在前；支持 `?repo=`、`?scope=`、`?status=` 过滤 |
+| `POST` | `/releases` | 记录一条发布：`{repo?, version, notes?, status?}`（`repo` 缺省 `qtcloud-devops`，须已登记） |
 | `GET` | `/releases/{id}` | 单条记录 |
 | `POST` | `/releases/{id}/publish` | `staged → published` |
 | `POST` | `/releases/{id}/retire` | `published → retired` |
@@ -57,7 +60,7 @@ staged ──publish──▶ published ──retire──▶ retired（终态�
 {"error":{"code":"conflict","message":"版本 cli/v0.1.0 不处于 staged 状态（当前: published）"}}
 ```
 
-错误码：`invalid_request`（400）、`not_found`（404）、`conflict`（409）、`internal_error`（500）。
+错误码：`invalid_request`（400）、`not_found`（404，记录或仓库不存在）、`conflict`（409）、`internal_error`（500）。
 
 ## 4. 持久化
 
@@ -71,8 +74,8 @@ staged ──publish──▶ published ──retire──▶ retired（终态�
 ```bash
 curl -X POST localhost:8080/releases \
   -H 'Content-Type: application/json' \
-  -d '{"version":"cli/v0.12.0-alpha.4","notes":"### Added\n- ..."}'
+  -d '{"repo":"qtcloud-devops","version":"cli/v0.12.0-alpha.4","notes":"### Added\n- ..."}'
 
 curl -X POST localhost:8080/releases/<id>/publish
-curl localhost:8080/releases
+curl 'localhost:8080/releases?repo=qtcloud-devops&scope=cli&status=published'
 ```

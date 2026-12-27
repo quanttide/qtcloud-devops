@@ -22,16 +22,33 @@ YAML 的 `scopes` 映射（`name → 配置`）转为**有序数组**（保留�
 
 | 字段 | 说明 |
 |------|------|
-| `stages` | `build.command` / `test.command` / `test.threshold` / `release.changelog` / `release.pre_publish` |
+| `stages` | `build.command` / `test.command` / `test.threshold` / `release.changelog` / `release.pre_publish` / `release.trigger.status` |
 | `platform` | `source_control` / `pipeline` / `artifact_registry` |
-| `sources` | `version.type` / `version.path` |
-| `scopes` | 数组；每项 `name` / `dir` / `language` / `framework` / `build_tool` / `registry` / `release?` / `test_threshold?` / `ci_workflow?` |
+| `sources` | `version.type` / `version.path` / `release.type` |
+| `scopes` | 数组；每项 `name` / `dir` / `language` / `framework` / `build_tool` / `registry` / `release?`（`changelog` / `pre_publish` / `trigger`）/ `test_threshold?` / `ci_workflow?` |
+| `warnings?` | 仅响应返回：解析时收集的未知 YAML 键路径（点分，如 `stages.test.threshhold`）；无未知键时省略 |
+
+### 2.1 契约扩展字段
+
+| 字段 | 取值 | 说明 |
+|------|------|------|
+| `sources.release.type` | `tag` / `release` | 发布事实源：`tag`（Git tag，缺省）或 `release`（provider 发布记录） |
+| `stages.release.trigger.status` | `staged` / `published` | 发布阶段触发条件：发布记录处于该状态时触发 CI |
+| `scopes[].release.trigger.status` | `staged` / `published` | scope 级 `release` 沿用浅覆盖，可覆盖全局 `stages.release.trigger` |
+
+### 2.2 校验与 warnings
+
+- `sources.release.type` 与 `release.trigger.status`（含 scope 级）只接受上述枚举或空值
+  （缺省由消费方解释，如 `tag`）；枚举非法视为契约不可用，`GET /contract` 返回 `502 contract_unavailable`。
+- 未在契约结构中定义的 YAML 键不再静默丢弃：解析时收集为点分路径
+  （如 `sources.release.extra`、`scopes.cli.relase`），在 `GET /contract` 响应的 `warnings` 数组返回；
+  未知键不生效、不阻断解析。
 
 ## 3. HTTP 接口
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| `GET` | `/contract` | 读取并解析契约，返回 JSON；对象不存在 404，读取/解析失败 502 |
+| `GET` | `/contract` | 读取并解析契约，返回 JSON（含可选 `warnings`）；对象不存在 404，读取/解析失败或枚举非法 502 |
 
 错误体统一为嵌套形状（`httpx.Nested`）：
 
@@ -39,7 +56,7 @@ YAML 的 `scopes` 映射（`name → 配置`）转为**有序数组**（保留�
 {"error":{"code":"not_found","message":"契约不存在"}}
 ```
 
-错误码：`not_found`（404）、`contract_unavailable`（502）。
+错误码：`not_found`（404）、`contract_unavailable`（502，含 YAML 解析失败、`scopes` 非映射、枚举值非法）。
 
 ## 4. 配置
 

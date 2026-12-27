@@ -15,6 +15,7 @@ import (
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/storage"
 
 	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
+	"github.com/quanttide/qtcloud-devops/provider/internal/routes"
 )
 
 // Service 是依赖登记的读写服务。
@@ -33,19 +34,26 @@ func NewService(st storage.Storage) *Service {
 	}
 }
 
-// Register 在 mux 上挂载依赖登记路由（路径直挂，不带 /api 前缀）：
+// Routes 返回依赖登记路由表（ApiName / 方法 / 路径 / 查询参数 / 处理函数，与 GET /routes 同源）：
 //
 //	GET    /repos/{repo}/scopes/{scope}/dependencies                      列出 scope 下所有版本的依赖登记
 //	GET    /repos/{repo}/scopes/{scope}/versions/{version}/dependencies   读取版本依赖登记
 //	PUT    /repos/{repo}/scopes/{scope}/versions/{version}/dependencies   上报 / 覆盖登记（幂等 upsert）
 //	DELETE /repos/{repo}/scopes/{scope}/versions/{version}/dependencies   删除版本依赖登记
 //	GET    /repos/{repo}/scopes/{scope}/dependents                        反向：谁依赖本 scope
+func (s *Service) Routes() []routes.Route {
+	return []routes.Route{
+		{Name: "qtcloud-devops-repo-scope-dependencies", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/dependencies", Handler: s.handleList},
+		{Name: "qtcloud-devops-repo-scope-version-dependencies", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/dependencies", Handler: s.handleGet},
+		{Name: "qtcloud-devops-repo-scope-version-dependencies-put", Method: "PUT", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/dependencies", Handler: s.handlePut},
+		{Name: "qtcloud-devops-repo-scope-version-dependencies-delete", Method: "DELETE", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/dependencies", Handler: s.handleDelete},
+		{Name: "qtcloud-devops-repo-scope-dependents", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/dependents", Handler: s.handleDependents},
+	}
+}
+
+// Register 在 mux 上挂载依赖登记路由（路径直挂，不带 /api 前缀）。
 func (s *Service) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/dependencies", s.handleList)
-	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/versions/{version}/dependencies", s.handleGet)
-	mux.HandleFunc("PUT /repos/{repo}/scopes/{scope}/versions/{version}/dependencies", s.handlePut)
-	mux.HandleFunc("DELETE /repos/{repo}/scopes/{scope}/versions/{version}/dependencies", s.handleDelete)
-	mux.HandleFunc("GET /repos/{repo}/scopes/{scope}/dependents", s.handleDependents)
+	routes.Register(mux, s.Routes())
 }
 
 // putRequest 是 PUT .../dependencies 的请求体（整份登记）。
