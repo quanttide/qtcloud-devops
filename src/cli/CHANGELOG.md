@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.12.0-beta.2] - 2026-12-27
+
 ### Added
 
 - `auth` 命令组对接 qtcloud-auth 设备授权（RFC 8628）：`qtcloud-devops auth login` 展示确认页与短码、轮询换取登录态令牌并创建长期令牌（PAT），写入本地凭据文件（0600，与 `qtcloud-auth` CLI 共用 `~/.config/quanttide/credentials.json`）；`auth status` 展示身份与令牌有效期（不打印令牌明文）；`auth logout` 在身份云撤销令牌并清除本地凭据
