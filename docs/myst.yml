@@ -44,6 +44,7 @@ project:
         - file: dev-guide/provider-persistence.md
         - file: dev-guide/dependency-data-flow.md
         - file: dev-guide/plan-migration.md
+        - file: dev-guide/version-release.md
 
 site:
   template: book-theme

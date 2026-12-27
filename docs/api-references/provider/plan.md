@@ -47,6 +47,7 @@
 ```
 
 - `total` = `len(items)`；`done` = `items` 中 `done=true` 的数量；空 plan 为 `{done: 0, total: 0}`。
+- 空 plan（`total = 0`）表示没有待办条目，不等同未完成；“交付完成”按不存在 `done=false` 条目判定，空 plan 同样满足。
 - 仅出现在响应中；请求体带 `progress` 会被拒绝（未知字段）。
 
 ### 2.4 响应示例

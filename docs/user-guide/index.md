@@ -167,3 +167,4 @@ qtcloud-devops contract status
 | [plan CLI 参考](../api-references/cli/plan.md) | plan 命令详解 |
 | [develop CLI 参考](../api-references/cli/develop.md) | develop status 命令详解 |
 | [Provider API 参考](../api-references/provider/plan.md) | provider HTTP 接口模型（plan / revision / artifact / use-case / deployment / dependency） |
+| [版本发布规范](../dev-guide/version-release.md) | 版本序列、rc 冻结、交付账本与发布收口约定 |

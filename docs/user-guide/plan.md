@@ -1,60 +1,57 @@
 # 版本规划教程
 
-用 `qtcloud-devops plan` 通过 provider 的版本规划 API 管理「某个版本要交付什么、做完没有」。规划以版本为锚点：正式版本与预发布版本使用同一套命令，一个版本至多一个 plan。
+用 `qtcloud-devops plan` 管理一个版本的交付事项，并跟踪交付进度。plan 以版本为锚点，数据保存在 provider；完整命令参数见 [plan CLI 参考](../api-references/cli/plan.md)，接口与字段见 [版本规划 API 参考](../api-references/provider/plan.md)。
 
-> `qtcloud-devops plan` 是 provider plan API 的命令行封装（完整参数与输出见 [plan CLI 参考](../api-references/cli/plan.md)）。
-> 默认基址为线上网关 `https://api.quanttide.com/qtcloud-devops`（`/qtcloud-devops/*` 转发到 provider 根路径，不带 `/api` 前缀）；本地联调可设 `QTCLOUD_DEVOPS_API_BASE_URL=http://localhost:8080`（`cd src/provider && go run ./cmd/server`）。
-> `plan status` / `plan show` 是公开读；其余写命令（`init` / `add` / `update` / `done` / `reopen` / `remove` / `clean` / `delete`）需要先登录：`qtcloud-devops auth login`（见 [认证教程](auth.md)）。
+## 1. 基本概念
 
-## 前置：登记 repo / scope / version
+**plan** 是一个版本的交付账本，记录该版本要做哪些事、每条做完没有。以 `(repo, scope, version)` 为唯一键，一个版本至多一个 plan；规划不再是本地文件，也不再维护 `ROADMAP` / `TODO`。
 
-plan 不创建版本：先把仓库、scope 与版本登记到 registry，再为版本建 plan（已有登记可跳过）。
+版本必须先登记在 registry（`repo → scope → version`），plan 不创建版本。正式版本与预发布版本使用同一套模型和命令：`v0.14.0-rc.1` 也是一个普通版本，响应中的 `prerelease` 只读返回 `true`，不是 plan 的类型。
 
-> CLI 尚未提供 registry 登记命令；过渡期直接调用 provider API 登记仓库 → scope → 版本（`POST /repos`、`/scopes`、`/versions`，字段与校验见 `src/provider/docs/registry.md`）。版本号不带 scope 前缀，如 `v0.14.0`。
+**条目**是账本里的一行，由 `title`、可选的 `category`（对齐 CHANGELOG 分类）和 `done` 组成。进度由服务端只读计算：`done` 是已完成条目数，`total` 是条目总数；空 plan 为 `0/0`，表示没有待办条目，而不是未完成。判断一个版本是否收口，看是否还存在 `done=false` 的条目，不只看百分比。
 
-## 创建版本 plan
+## 2. 开始使用
+
+### 前置条件
+
+先把仓库、scope 与版本登记到 registry，再为版本建 plan（已有登记可跳过）。
+
+> CLI 尚未提供 registry 登记命令；过渡期直接调用 provider API（`POST /repos`、`/repos/{repo}/scopes`、`/repos/{repo}/scopes/{scope}/versions`），字段与校验见 `src/provider/docs/registry.md`。版本号不带 scope 前缀，如 `v0.14.0`。
+
+### 登录
+
+`plan status` 与 `plan show` 是公开读；`init` / `add` / `update` / `done` / `reopen` / `remove` / `clean` / `delete` 是写操作，需要先登录：
 
 ```bash
-# 创建空 plan
-qtcloud-devops plan init -v v0.14.0 --scope cli
-
-# 一次性导入初始条目（--file 为 JSON 数组；- 表示从 stdin 读取）
-qtcloud-devops plan init -v v0.14.0 --scope cli --file items.json
+qtcloud-devops auth login
 ```
 
-`items.json` 示例：
+登录与令牌说明见 [认证教程](auth.md)。
+
+### 创建 plan
+
+```bash
+qtcloud-devops plan init -v v0.14.0 --scope cli
+```
+
+创建空 plan。已有条目清单时可用 `--file items.json` 一次性导入（`-` 表示从 stdin 读取）：
 
 ```json
 [
   {"title": "contract 消费对齐云端", "category": "changed"},
-  {"title": "code status --json", "category": "added", "done": true}
+  {"title": "plan status --json", "category": "added", "done": true}
 ]
 ```
 
-- 每个条目为 `{title, category?, done?}`，`id` 与时间戳由服务端生成。
-- `title` 必填，去首尾空白后非空；`category` 可选；`done` 默认 `false`。
-- 同一 `(repo, scope, version)` 只允许一个 plan，重复创建返回 409 `conflict`（CLI 提示改用 `plan show` 或 `plan add`）。
+条目字段与校验见 [版本规划 API 参考](../api-references/provider/plan.md)；同一版本重复创建返回 409，此时改用 `plan show` 查看或 `plan add` 追加。
 
-`category` 枚举（对齐 CHANGELOG 分类）：
-
-| 值 | 含义 |
-|----|------|
-| `added` | 新增 |
-| `changed` | 变更 |
-| `fixed` | 修复 |
-| `removed` | 移除 |
-| `deprecated` | 弃用 |
-| `security` | 安全 |
-
-响应包含只读计算的 `progress`（如 `{"done": 1, "total": 2}`）；`--json` 时 stdout 原样输出 provider 的 Plan / Plan[] 结构。
-
-## 查看规划
+## 3. 查看规划
 
 ```bash
 # scope 下各版本规划进度（按 version 升序）
 qtcloud-devops plan status --scope cli
 
-# 单个版本 plan 与全部条目（含完整 item_id 与 progress）；未创建返回 404 并提示 plan init
+# 单个版本 plan 与全部条目（含 item_id 与 progress）
 qtcloud-devops plan show -v v0.14.0 --scope cli
 ```
 
@@ -68,23 +65,18 @@ qtcloud-devops plan show -v v0.14.0 --scope cli
   v0.14.0-rc.1   0/1   0%
 ```
 
-## 推进条目
+`plan show` 会列出全部条目及完整 `item_id`，可直接复制到后续命令；版本没有 plan 时返回 404 并提示 `plan init`。
 
-条目写操作成功后 CLI 打印更新后的摘要；`--json` 返回更新后的完整 Plan（含重算的 `progress`），无需二次查询。
-
-`update` / `done` / `reopen` / `remove` 的 `<item>` 支持两种引用：
-
-1. **完整 `item_id`**（`plan show` 展示，推荐脚本与 AI Agent 使用）；
-2. **标题**：先按 `id` 精确匹配，未命中再按 `title` 精确匹配；唯一命中才执行，多个命中报歧义并列出候选 `id` / `title`。
+## 4. 管理规划条目
 
 ```bash
 # 新增条目
 qtcloud-devops plan add -v v0.14.0 --scope cli --title "plan CLI 对接云端" --category added
 
-# 修改条目（至少提供 --title / --category 之一；--category '' 表示清除分类）
+# 修改条目标题或分类（--category '' 清除分类）
 qtcloud-devops plan update <item> -v v0.14.0 --scope cli --title "plan CLI 对齐 provider 字段"
 
-# 标记完成 / 取消完成（AI Agent 交付后同样只改该字段；重复执行幂等）
+# 标记完成 / 取消完成（重复执行幂等）
 qtcloud-devops plan done   <item> -v v0.14.0 --scope cli
 qtcloud-devops plan reopen <item> -v v0.14.0 --scope cli
 
@@ -92,55 +84,47 @@ qtcloud-devops plan reopen <item> -v v0.14.0 --scope cli
 qtcloud-devops plan remove <item> -v v0.14.0 --scope cli
 ```
 
-## 清理与删除
+`<item>` 可以是完整 `item_id`，也可以是标题（唯一命中才执行，歧义时报错并列出候选）；解析规则见 [plan CLI 参考](../api-references/cli/plan.md)。写操作成功后打印更新摘要，`--json` 返回包含最新 `progress` 的完整 Plan，无需二次查询。
+
+## 5. 维护版本规划
+
+### 清理已完成条目
 
 ```bash
-# 一次性删除所有 done=true 的条目；plan 本身保留（没有已完成条目时原样返回）
 qtcloud-devops plan clean -v v0.14.0 --scope cli
+```
 
-# 删除整个版本 plan（含全部条目）；交互确认，-y 跳过确认
+删除该版本 plan 中所有 `done=true` 的条目，plan 本身保留；没有已完成条目时原样返回。
+
+### 删除 plan
+
+```bash
 qtcloud-devops plan delete -v v0.14.0 --scope cli -y
 ```
 
-## 预发布版本
+删除整个版本 plan 及其全部条目；交互确认，`-y` 跳过。
 
-预发布不是 plan 的类型：`v0.14.0-rc.1` 也是一个版本，同样直接建 plan；响应中 `prerelease` 只读返回 `true`。
+### 跨版本迁移条目
+
+调整规划时，先在目标版本新增条目，再从原版本删除，避免两份 plan 重复计数：
 
 ```bash
-qtcloud-devops plan init -v v0.14.0-rc.1 --scope cli
-qtcloud-devops plan add  -v v0.14.0-rc.1 --scope cli --title "rc 回归验证" --category fixed
+qtcloud-devops plan add    -v v0.14.0-rc.1 --scope cli --title "契约 sources.release 消费" --category added
+qtcloud-devops plan remove <old_item> -v v0.14.0 --scope cli
 ```
 
-## 与 provider API 的对应
+两步之间同一条目会短暂出现在两份 plan 中，这是迁移窗口；迁移完成后确认原版本没有残留条目，再收口任一版本。整体重写某版本的规划时，用 `plan delete` 后重新 `plan init` 更清楚。
 
-| CLI 命令 | provider API |
-|----------|--------------|
-| `plan status` | `GET /repos/{repo}/scopes/{scope}/plans` |
-| `plan show` | `GET /repos/{repo}/scopes/{scope}/versions/{version}/plan` |
-| `plan init` | `POST /repos/{repo}/scopes/{scope}/versions/{version}/plan` |
-| `plan add` | `POST .../plan/items` |
-| `plan update` / `plan done` / `plan reopen` | `PATCH .../plan/items/{item_id}` |
-| `plan remove` | `DELETE .../plan/items/{item_id}` |
-| `plan clean` | `POST .../plan/clean` |
-| `plan delete` | `DELETE .../plan` |
+## 6. 版本交付流程
 
-（表中 `...` 均指 `/repos/{repo}/scopes/{scope}/versions/{version}`。）
-provider HTTP 接口的请求与响应口径见 [版本规划 API 参考](../api-references/provider/plan.md)。
+### 预发布版本
 
-## 常见错误
+功能与破坏性变更落在预发布版本（`vX.Y.Z-alpha.N` → `vX.Y.Z-beta.N` → `vX.Y.Z-rc.N`）；rc 只做预发布准备与阻塞发布的修复，不新增功能。版本节奏、冻结与迁移规则见 [版本发布规范](../dev-guide/version-release.md)。
 
-CLI 退出码：`0` 成功；`1` 业务 / 网络错误（含 provider 4xx / 5xx、条目歧义）；参数错误由 clap 返回非 0。
+### 正式版本
 
-| 场景 | CLI 行为 / 提示 |
-|------|-----------------|
-| provider 不可达 | 报 `<base_url> 无法连接`，退出 1 |
-| 读请求遇 502 / 503 / 504 或网络错误 | 自动重试（默认最多 12 次，约覆盖 16 秒冷启动窗口） |
-| 写请求遇 504 | 不自动重试（网关超时后 FC 可能已处理完成，重试会重复写入）；需重试时可把 `QTCLOUD_DEVOPS_API_BASE_URL` 指向直连地址或放宽网关超时 |
-| repo / scope / version 不存在（404） | 透传 provider 404，提示先完成 registry 登记 |
-| 版本 plan 已存在（409） | 提示 `plan show` 查看或 `plan add` 追加条目 |
-| `title` 为空 / `category` 非法（400） | 校验失败，退出非 0 |
-| 条目歧义或不存在 | 退出 1，歧义时列出候选 |
+正式版本只做发布收口，不承载新功能条目。可以为正式版本建一个空 plan 作为占位（进度显示 `0/0`，代表没有待办），也可以不建 plan。
 
-- provider 错误体统一为 `{"error":{"code":"...","message":"..."}}`；`--json` 时 stdout 只输出 JSON，错误体原样写到 stderr。
-- 请求体只接受 `items` / `title` / `category` / `done`（以及 `items` 条目的字段）；`id`、`repo`、`scope`、`version`、`prerelease`、`progress` 与时间戳均为服务端字段。
-- 完整模型与校验口径见 [版本规划 API 参考](../api-references/provider/plan.md)。
+### 发布收口
+
+交付完成时把条目 `plan done`，收口前确认该版本没有 `done=false` 的条目（空 plan 视为没有待办）。发布状态以 provider 的发布记录与版本 `lifecycle` 为准，不在 plan 里重复记录；收口后可用 `plan status --scope <scope>` 回报各版本进度，需要瘦身账本时再 `plan clean`。
