@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.12.0-beta.1] - 2026-12-27
+
 ### Added
 
 - provider HTTP 客户端底座：`ProviderClient`（`QTCLOUD_DEVOPS_API_BASE_URL`，默认线上网关；超时、4xx/5xx 错误映射与 JSON 编解码；仅 `GET` 对 502/503/504 与网络错误自动重试（默认 12 次、退避封顶 500ms，覆盖网关 / FC 冷启动窗口）；写请求不自动重试以避免网关 504 超时后 FC 已写入造成重复提交；传输层可注入以便离线单测）
