@@ -2,4 +2,4 @@
 package version
 
 // Version 是当前版本号。
-const Version = "0.1.0-alpha.7"
+const Version = "0.2.0-alpha.1"
