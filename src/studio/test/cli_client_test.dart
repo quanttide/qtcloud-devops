@@ -3,94 +3,71 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:studio/api/cli_client.dart';
 
 void main() {
-  group('parseStatusReport', () {
-    test('解析待处理输出（四种详情格式与汇总行）', () {
-      // 注意：真实 CLI 只列出非同步组件行（main.rs:201 跳过 Synced），
-      // 这里的 data/ok「已同步」行是向前兼容的容错输入——解析器应容忍。
+  group('parseDevelopReport', () {
+    test('解析 develop status 输出（两个 scope 与工作区状态）', () {
       const output = '''
-仓库: /home/user/repo
-组件总数: 5
-待处理: 4
-  libs/sub             待推送 (领先 2 提交)
-  docs/tutorial        待拉取 (落后 1 提交)
-  examples/default     冲突 (+3/-1)
-  apps/core            冲突
-  data/ok              已同步
+开发状态
+----------------------------------------
+  [cli] src/cli
+    语言:       rust / cargo
+    配置版本:   0.12.0-alpha.5
+  [provider] src/provider
+    语言:       go / go
+    配置版本:   —
+----------------------------------------
+  工作区:       ⚠ 有未提交变更
 ''';
-      final report = parseStatusReport(output);
-      expect(report.root, '/home/user/repo');
-      expect(report.total, 5);
-      expect(report.pending, 4);
-      expect(report.synced, 1);
-      expect(report.components, hasLength(5));
-      expect(report.components[0].name, 'libs/sub');
-      expect(report.components[0].status, ComponentSyncStatus.pendingPush);
-      expect(report.components[0].ahead, 2);
-      expect(report.components[0].behind, 0);
-      expect(report.components[1].name, 'docs/tutorial');
-      expect(report.components[1].status, ComponentSyncStatus.pendingPull);
-      expect(report.components[1].behind, 1);
-      expect(report.components[2].name, 'examples/default');
-      expect(report.components[2].status, ComponentSyncStatus.conflict);
-      expect(report.components[2].ahead, 3);
-      expect(report.components[2].behind, 1);
-      expect(report.components[3].name, 'apps/core');
-      expect(report.components[3].status, ComponentSyncStatus.conflict);
-      expect(report.components[3].ahead, 0);
-      expect(report.components[3].behind, 0);
-      expect(report.components[4].status, ComponentSyncStatus.synced);
+      final report = parseDevelopReport(output);
+      expect(report.scopes, hasLength(2));
+      expect(report.workspace, '⚠ 有未提交变更');
+      expect(report.scopes[0].name, 'cli');
+      expect(report.scopes[0].dir, 'src/cli');
+      expect(report.scopes[0].language, 'rust');
+      expect(report.scopes[0].buildTool, 'cargo');
+      expect(report.scopes[0].configVersion, '0.12.0-alpha.5');
+      expect(report.scopes[0].missing, isFalse);
+      expect(report.scopes[1].name, 'provider');
+      expect(report.scopes[1].configVersion, '—');
     });
 
-    test('解析真实 CLI 输出（code status . --offline 捕获）', () {
-      const output = '''仓库: /home/iguo/repos/quanttide/domains/quanttide-devops
-组件总数: 20
-待处理: 5
-  data/context         冲突 (落后 2 提交)
-  data/insight         冲突 (落后 1 提交)
-  data/journal         冲突 (落后 29 提交)
-  docs/tutorial        冲突 (落后 2 提交)
-  examples/default     冲突
+    test('解析目录不存在的 scope 行', () {
+      const output = '''
+开发状态
+----------------------------------------
+  [site]     ⚠ 目录不存在: src/site
+  [cli] src/cli
+    语言:       rust / cargo
+    配置版本:   0.12.0-alpha.5
+----------------------------------------
+  工作区:       ✅ 干净
 ''';
-      final report = parseStatusReport(output);
-      expect(report.root, '/home/iguo/repos/quanttide/domains/quanttide-devops');
-      expect(report.total, 20);
-      expect(report.pending, 5);
-      expect(report.synced, 15);
-      expect(report.components, hasLength(5));
-      expect(report.components.first.name, 'data/context');
-      expect(report.components.first.behind, 2);
-      expect(report.components.last.name, 'examples/default');
-      expect(report.components.last.behind, 0);
+      final report = parseDevelopReport(output);
+      expect(report.scopes, hasLength(2));
+      expect(report.scopes[0].name, 'site');
+      expect(report.scopes[0].dir, 'src/site');
+      expect(report.scopes[0].missing, isTrue);
+      expect(report.scopes[1].name, 'cli');
+      expect(report.workspace, '✅ 干净');
     });
 
-    test('全部同步时只有汇总行', () {
-      const output = '''仓库: /tmp/repo
-组件总数: 3
-全部组件已同步
+    test('非 git 仓库的工作区文案与空输出', () {
+      const output = '''
+开发状态
+----------------------------------------
+  [root] .
+    语言:       python / uv
+    配置版本:   —
+----------------------------------------
+  工作区:       非 git 仓库（跳过工作区检查）
 ''';
-      final report = parseStatusReport(output);
-      expect(report.total, 3);
-      expect(report.pending, 0);
-      expect(report.synced, 3);
-      expect(report.components, isEmpty);
-    });
+      final report = parseDevelopReport(output);
+      expect(report.scopes, hasLength(1));
+      expect(report.scopes[0].name, 'root');
+      expect(report.workspace, '非 git 仓库（跳过工作区检查）');
 
-    test('空输出返回零值报告', () {
-      final report = parseStatusReport('');
-      expect(report.root, '');
-      expect(report.total, 0);
-      expect(report.pending, 0);
-      expect(report.synced, 0);
-      expect(report.components, isEmpty);
-    });
-  });
-
-  group('statusLabelOf', () {
-    test('四档状态标签与 CLI 一致', () {
-      expect(statusLabelOf(ComponentSyncStatus.synced), '已同步');
-      expect(statusLabelOf(ComponentSyncStatus.pendingPush), '待推送');
-      expect(statusLabelOf(ComponentSyncStatus.pendingPull), '待拉取');
-      expect(statusLabelOf(ComponentSyncStatus.conflict), '冲突');
+      final empty = parseDevelopReport('');
+      expect(empty.scopes, isEmpty);
+      expect(empty.workspace, '');
     });
   });
 
@@ -114,48 +91,23 @@ void main() {
     });
   });
 
-  group('resolveScanRoot', () {
-    test('向上找到含 .gitmodules 的聚合仓库根（中间隔着非 git 目录）', () {
-      // 真实结构：src/studio → apps/qtcloud-devops（git 根，无 .gitmodules）
-      // → apps/（非 git 目录）→ 聚合仓库根（git 根 + .gitmodules）。
-      const gitRoots = {'/mono/apps/qtcloud-devops', '/mono'};
-      const withModules = {'/mono'};
-      final root = resolveScanRoot(
+  group('gitRootOf', () {
+    test('向上找到最近的 git 仓库根', () {
+      const gitRoots = {'/mono/apps/qtcloud-devops'};
+      final root = gitRootOf(
         '/mono/apps/qtcloud-devops/src/studio',
         isGitRoot: gitRoots.contains,
-        hasGitModules: withModules.contains,
       );
-      expect(root, '/mono');
+      expect(root, '/mono/apps/qtcloud-devops');
     });
 
-    test('自身仓库即含 .gitmodules 时直接返回自身', () {
+    test('自身即 git 根时直接返回自身', () {
       const gitRoots = {'/repo'};
-      const withModules = {'/repo'};
-      final root = resolveScanRoot(
-        '/repo/sub',
-        isGitRoot: gitRoots.contains,
-        hasGitModules: withModules.contains,
-      );
-      expect(root, '/repo');
-    });
-
-    test('祖先均无 .gitmodules 时回退自身 git 根', () {
-      const gitRoots = {'/repo'};
-      final root = resolveScanRoot(
-        '/repo/src/studio',
-        isGitRoot: gitRoots.contains,
-        hasGitModules: (_) => false,
-      );
-      expect(root, '/repo');
+      expect(gitRootOf('/repo/sub', isGitRoot: gitRoots.contains), '/repo');
     });
 
     test('不在任何 git 仓库中时返回起始目录', () {
-      final root = resolveScanRoot(
-        '/plain/dir',
-        isGitRoot: (_) => false,
-        hasGitModules: (_) => false,
-      );
-      expect(root, '/plain/dir');
+      expect(gitRootOf('/plain/dir', isGitRoot: (_) => false), '/plain/dir');
     });
   });
 }

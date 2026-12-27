@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Added
+
+- provider HTTP 客户端底座：`ProviderClient`（`QTCLOUD_DEVOPS_API_BASE_URL`，默认线上网关；超时、4xx/5xx 错误映射与 JSON 编解码；仅 `GET` 对 502/503/504 与网络错误自动重试（默认 12 次、退避封顶 500ms，覆盖网关 / FC 冷启动窗口）；写请求不自动重试以避免网关 504 超时后 FC 已写入造成重复提交；传输层可注入以便离线单测）
+- `plan` 子命令回归并对接 provider plan API：`status / show / init / add / update / done / reopen / remove / clean / delete`（读写云端 plan，`--json` 透传 provider 原生 JSON；条目引用支持 item_id 与标题；`plan delete` 交互确认 / `-y`）
+- 新增 `develop` 命令与最小 `develop status`：按契约 scope 展示语言 / 构建工具、配置版本与工作区状态（替代已退役的 `code` 命令；`deps` / `consistency` 深化见 v0.12.1）
+- `contract::load` 在配置 `QTCLOUD_DEVOPS_API_BASE_URL` 时优先请求 provider `GET /contract`，失败回退本地缓存（`$XDG_CACHE_HOME/qtcloud-devops/contract.json`，`QTCLOUD_DEVOPS_CACHE_DIR` 可覆盖目录）再回退仓库结构自动推断；未配置时保持离线自动推断
+
+### Changed
+
+- Studio `cli_client` 与 ScanPage 改为调用/解析 `qtcloud-devops develop status`（scope 开发状态），替换已下线的 `code status` 子模块视图
+- `release-cli` CI 构建矩阵移除 macOS（`aarch64-apple-darwin`）：避免 macOS runner 排队超时导致 `publish-crate` / `publish-pypi` 被跳过
+
 ### Removed
 
 - 下线 `code audit` 与 `code` 命令 / 模块：移除 `code/audit.rs`（9 项文本级检查、`AuditPlan` JSON 输出）、`code` 子命令与 `--json` 输出，以及相关测试 / 文档 / 技能口径；代码质量门禁归 CI 与 `qtcloud-code` 等外部工具

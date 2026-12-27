@@ -1,9 +1,8 @@
-/// 扫描页——DevOps 工作台首页（子模块扫描 + 状态列表）。
+/// 扫描页——DevOps 工作台首页（开发状态扫描 + scope 列表）。
 library;
 
 import 'package:flutter/material.dart';
 
-import '../api/cli_client.dart';
 import '../app_state.dart';
 
 class ScanPage extends StatelessWidget {
@@ -34,7 +33,7 @@ class ScanPage extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   const Text(
-                    '子模块扫描 · 构建 · 发布',
+                    '开发状态 · 构建 · 发布',
                     style: TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
                   ),
                   const SizedBox(height: 20),
@@ -44,7 +43,7 @@ class ScanPage extends StatelessWidget {
                     _buildErrorBanner(),
                   ],
                   const SizedBox(height: 16),
-                  Expanded(child: _buildComponentList()),
+                  Expanded(child: _buildScopeList()),
                 ],
               ),
             ),
@@ -68,7 +67,7 @@ class ScanPage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  '子模块状态',
+                  '开发状态',
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
@@ -78,7 +77,10 @@ class ScanPage extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   state.lastScanSummary ?? '未扫描',
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF64748B),
+                  ),
                 ),
               ],
             ),
@@ -109,8 +111,11 @@ class ScanPage extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.warning_amber_rounded,
-              size: 18, color: Color(0xFFDC2626)),
+          const Icon(
+            Icons.warning_amber_rounded,
+            size: 18,
+            color: Color(0xFFDC2626),
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -123,9 +128,9 @@ class ScanPage extends StatelessWidget {
     );
   }
 
-  Widget _buildComponentList() {
-    final components = state.components;
-    if (components.isEmpty) {
+  Widget _buildScopeList() {
+    final scopes = state.scopes;
+    if (scopes.isEmpty) {
       return Container(
         width: double.infinity,
         padding: const EdgeInsets.all(24),
@@ -134,16 +139,16 @@ class ScanPage extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
         ),
         child: const Text(
-          '暂无子模块数据——点击「扫描」调用 qtcloud-devops CLI 获取状态',
+          '暂无开发数据——点击「扫描」调用 qtcloud-devops CLI 获取状态',
           style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
         ),
       );
     }
     return ListView.separated(
-      itemCount: components.length,
+      itemCount: scopes.length,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (context, index) {
-        final component = components[index];
+        final scope = scopes[index];
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
@@ -156,56 +161,71 @@ class ScanPage extends StatelessWidget {
                 width: 10,
                 height: 10,
                 decoration: BoxDecoration(
-                  color: _statusColor(component.status),
+                  color: scope.missing
+                      ? const Color(0xFFDC2626)
+                      : const Color(0xFF16A34A),
                   shape: BoxShape.circle,
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  component.name,
-                  style: const TextStyle(
-                    fontSize: 13,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      scope.name,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF1E293B),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      scope.dir,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF94A3B8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (scope.missing)
+                const Text(
+                  '⚠ 目录不存在',
+                  style: TextStyle(
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF1E293B),
+                    color: Color(0xFFDC2626),
                   ),
+                )
+              else
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    if (scope.language.isNotEmpty)
+                      Text(
+                        '${scope.language} / ${scope.buildTool}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF475569),
+                        ),
+                      ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '配置版本 ${scope.configVersion}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              if (component.ahead > 0 || component.behind > 0)
-                Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: Text(
-                    _syncDetail(component),
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                  ),
-                ),
-              Text(
-                component.statusLabel,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: _statusColor(component.status),
-                ),
-              ),
             ],
           ),
         );
       },
     );
-  }
-
-  Color _statusColor(ComponentSyncStatus status) => switch (status) {
-        ComponentSyncStatus.synced => const Color(0xFF16A34A),
-        ComponentSyncStatus.pendingPush => const Color(0xFF2563EB),
-        ComponentSyncStatus.pendingPull => const Color(0xFFD97706),
-        ComponentSyncStatus.conflict => const Color(0xFFDC2626),
-      };
-
-  String _syncDetail(ScanComponent component) {
-    if (component.ahead > 0 && component.behind > 0) {
-      return '+${component.ahead}/-${component.behind}';
-    }
-    if (component.ahead > 0) return '领先 ${component.ahead} 提交';
-    return '落后 ${component.behind} 提交';
   }
 }

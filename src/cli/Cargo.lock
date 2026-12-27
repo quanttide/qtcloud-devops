@@ -1967,6 +1967,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror",
+ "ureq",
 ]
 
 [[package]]

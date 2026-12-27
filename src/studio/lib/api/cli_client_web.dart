@@ -11,11 +11,11 @@ const _unsupportedMessage = 'Web 端扫描暂不可用：provider 已移除 /sca
 
 CliClient createCliClient() => const UnsupportedCliClient();
 
-/// Web 端的占位客户端：扫描直接抛 [CliException]，由 UI 展示错误横幅。
+/// Web 端的占位客户端：读取状态直接抛 [CliException]，由 UI 展示错误横幅。
 class UnsupportedCliClient implements CliClient {
   const UnsupportedCliClient();
 
   @override
-  Future<ScanReport> scan() async =>
+  Future<DevelopReport> developStatus() async =>
       throw const CliException(_unsupportedMessage);
 }

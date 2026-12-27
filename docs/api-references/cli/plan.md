@@ -12,13 +12,14 @@
 
 | 配置 / 参数 | 说明 |
 |-------------|------|
-| `QTCLOUD_DEVOPS_API_BASE_URL` | provider 基址；默认 `http://localhost:8080`（本地联调）。认证暂沿用 provider 现状，无需额外凭证 |
+| `QTCLOUD_DEVOPS_API_BASE_URL` | provider 基址；默认 `https://api.quanttide.com/qtcloud-devops`（线上网关），本地联调可设为 `http://localhost:8080`。认证暂沿用 provider 现状，无需额外凭证 |
 | `--repo <name>` | 仓库名；省略时从 git 远程推断，回退为仓库根目录名（对齐 `deploy init`） |
 | `--scope <name>` | scope 名；省略时按当前目录自动匹配所在 scope，无法判定时报错提示显式传入 |
 | `-v, --version <version>` | 版本号，如 `v0.14.0`、`v0.14.0-rc.1`；也接受 `scope/v0.14.0`（自动拆分 scope，与 `--scope` 冲突则报错） |
 | `--json` | 输出 provider 原生 JSON（Plan / Plan[]；`plan delete` 为 `{"deleted":true}`） |
 
 - 版本必须先存在于 registry；plan 子命令不自动登记 repo / scope / version。
+- 网关 / FC 冷启动的 `504`（以及 `502` / `503` 与网络错误）属常态：**`GET`（读）**自动重试（默认最多 12 次，首轮等待 250ms，退避封顶 500ms，约覆盖 16 秒冷启动窗口）；**写请求不自动重试**——网关 504 超时后 FC 可能已处理完成，重试会重复提交（如重复创建条目）。写命令遇 504 需重试时，可把 `QTCLOUD_DEVOPS_API_BASE_URL` 指向可直连地址或放宽网关超时。
 - 退出码：`0` 成功；`1` 业务/网络错误（含 provider 4xx/5xx、条目歧义）；参数错误由 clap 返回非 0。
 
 ## 命令总览

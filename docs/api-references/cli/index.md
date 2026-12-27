@@ -6,8 +6,13 @@
 
 | 组 | 说明 |
 |------|------|
-| `release` | 发布管理（stage / publish / retire / status） |
-| `plan` | 版本规划管理（status / show / init / add / done / clean / delete） |
+| `build` | 构建状态（status / clean / audit） |
+| `test` | 测试状态（status / clean / audit） |
+| `develop` | 开发阶段状态（status） |
+| `plan` | 版本规划管理（status / show / init / add / update / done / reopen / remove / clean / delete） |
+| `release` | 发布管理（audit / publish / status） |
+| `deploy` | 部署能力（init / status / audit） |
+| `contract` | 契约状态（status） |
 
 ## 快速开始
 
@@ -25,6 +30,13 @@ qtcloud-devops release stage -v cli/v0.4.1-rc.1
 
 # 正式发布
 qtcloud-devops release publish -v cli/v0.4.1 -y
+
+# 版本规划（provider plan API）
+qtcloud-devops plan status --scope cli
+qtcloud-devops plan show -v v0.14.0 --scope cli
+
+# 开发状态
+qtcloud-devops develop status
 ```
 
 ## 文档
@@ -32,6 +44,6 @@ qtcloud-devops release publish -v cli/v0.4.1 -y
 | 文档 | 说明 |
 |------|------|
 | [release](release.md) | 发布管理命令详解 |
-
 | [plan](plan.md) | 版本规划（云端 plan）命令详解 |
+| [develop](develop.md) | 开发阶段（develop status）命令详解 |
 | [install](install.md) | 安装方式说明 |

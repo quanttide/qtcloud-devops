@@ -1,4 +1,6 @@
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
+use qtcloud_devops_cli::plan::{self, PlanError};
+use qtcloud_devops_cli::provider::ProviderClient;
 use qtcloud_devops_cli::release::PublishTarget;
 use std::path::PathBuf;
 use std::process;
@@ -26,6 +28,16 @@ enum Commands {
     Test {
         #[command(subcommand)]
         action: TestAction,
+    },
+    /// 开发阶段命令集（编码阶段）
+    Develop {
+        #[command(subcommand)]
+        action: DevelopAction,
+    },
+    /// 版本规划管理（provider plan API）
+    Plan {
+        #[command(subcommand)]
+        action: PlanAction,
     },
     /// 查看契约状态
     Contract {
@@ -79,6 +91,133 @@ enum TestAction {
         /// 展示每个未覆盖函数详情
         #[arg(long, short = 'v')]
         verbose: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum DevelopAction {
+    /// 查看当前仓库的开发阶段状态（scope、配置版本、工作区）
+    Status,
+}
+
+#[derive(Args)]
+struct PlanCommon {
+    /// 仓库名（省略时从 git 远程推断，回退为仓库根目录名）
+    #[arg(long)]
+    repo: Option<String>,
+    /// scope 名（省略时按当前目录自动匹配契约 scope）
+    #[arg(long)]
+    scope: Option<String>,
+    /// 输出 provider 原生 JSON
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
+struct VersionArgs {
+    /// 版本号，如 v0.14.0、v0.14.0-rc.1；也接受 scope/v0.14.0
+    #[arg(short = 'v', long = "version")]
+    version: String,
+}
+
+#[derive(Subcommand)]
+enum PlanAction {
+    /// 查看 scope 下各版本规划进度
+    Status {
+        #[command(flatten)]
+        common: PlanCommon,
+    },
+    /// 查看单个版本 plan 与条目
+    Show {
+        #[command(flatten)]
+        version: VersionArgs,
+        #[command(flatten)]
+        common: PlanCommon,
+    },
+    /// 创建版本 plan（可用 --file 导入初始条目）
+    Init {
+        #[command(flatten)]
+        version: VersionArgs,
+        /// 初始条目 JSON 数组文件；- 表示从 stdin 读取
+        #[arg(long)]
+        file: Option<String>,
+        #[command(flatten)]
+        common: PlanCommon,
+    },
+    /// 新增条目
+    Add {
+        #[command(flatten)]
+        version: VersionArgs,
+        /// 条目标题
+        #[arg(long)]
+        title: String,
+        /// CHANGELOG 分类：added / changed / fixed / removed / deprecated / security
+        #[arg(long)]
+        category: Option<String>,
+        /// 创建时即为已完成
+        #[arg(long)]
+        done: bool,
+        #[command(flatten)]
+        common: PlanCommon,
+    },
+    /// 修改条目标题或分类
+    Update {
+        /// 条目 item_id 或标题
+        item: String,
+        #[command(flatten)]
+        version: VersionArgs,
+        /// 新标题
+        #[arg(long)]
+        title: Option<String>,
+        /// 新分类；`--category ''` 清除分类
+        #[arg(long)]
+        category: Option<String>,
+        #[command(flatten)]
+        common: PlanCommon,
+    },
+    /// 标记条目完成
+    Done {
+        /// 条目 item_id 或标题
+        item: String,
+        #[command(flatten)]
+        version: VersionArgs,
+        #[command(flatten)]
+        common: PlanCommon,
+    },
+    /// 标记条目未完成
+    Reopen {
+        /// 条目 item_id 或标题
+        item: String,
+        #[command(flatten)]
+        version: VersionArgs,
+        #[command(flatten)]
+        common: PlanCommon,
+    },
+    /// 删除条目
+    Remove {
+        /// 条目 item_id 或标题
+        item: String,
+        #[command(flatten)]
+        version: VersionArgs,
+        #[command(flatten)]
+        common: PlanCommon,
+    },
+    /// 清理已完成条目
+    Clean {
+        #[command(flatten)]
+        version: VersionArgs,
+        #[command(flatten)]
+        common: PlanCommon,
+    },
+    /// 删除整个版本 plan
+    Delete {
+        #[command(flatten)]
+        version: VersionArgs,
+        /// 跳过确认
+        #[arg(long, short = 'y')]
+        yes: bool,
+        #[command(flatten)]
+        common: PlanCommon,
     },
 }
 
@@ -178,7 +317,9 @@ fn repo_path() -> PathBuf {
 fn main() {
     let cli = Cli::parse();
     if let Err(e) = dispatch(cli) {
-        eprintln!("错误: {}", e);
+        if !e.is_empty() {
+            eprintln!("错误: {}", e);
+        }
         process::exit(1);
     }
 }
@@ -187,6 +328,8 @@ fn dispatch(cli: Cli) -> Result<(), String> {
     match cli.command {
         Commands::Build { action } => run_build(action),
         Commands::Test { action } => run_test(action),
+        Commands::Develop { action } => run_develop(action),
+        Commands::Plan { action } => run_plan(action),
         Commands::Release { action } => run_release(action),
         Commands::Deploy { action } => run_deploy(action),
         Commands::Contract { action } => run_contract(action),
@@ -231,6 +374,348 @@ fn run_test(action: TestAction) -> Result<(), String> {
                 .map_err(|e| e.to_string())
         }
     }
+}
+
+fn run_develop(action: DevelopAction) -> Result<(), String> {
+    match action {
+        DevelopAction::Status => {
+            qtcloud_devops_cli::develop::status(&repo_path());
+            Ok(())
+        }
+    }
+}
+
+fn run_plan(action: PlanAction) -> Result<(), String> {
+    let rp = repo_path();
+    match action {
+        PlanAction::Status { common } => {
+            let json = common.json;
+            let repo_arg = common.repo;
+            let scope_arg = common.scope;
+            let cwd = std::env::current_dir().unwrap_or_else(|_| rp.clone());
+            let target =
+                match plan::resolve_scope(repo_arg.as_deref(), scope_arg.as_deref(), &cwd, &rp) {
+                    Ok(t) => t,
+                    Err(e) => return plan_error(e, json),
+                };
+            let client = ProviderClient::from_env();
+            match plan::status(
+                &client,
+                &target.repo,
+                &target.scope,
+                json,
+                &mut std::io::stdout(),
+            ) {
+                Ok(()) => Ok(()),
+                Err(e) => plan_error(e, json),
+            }
+        }
+        PlanAction::Show { version, common } => {
+            let json = common.json;
+            let repo_arg = common.repo;
+            let scope_arg = common.scope;
+            plan_with_version(
+                repo_arg.as_deref(),
+                scope_arg.as_deref(),
+                &version.version,
+                &rp,
+                json,
+                |c, t| {
+                    plan::show(
+                        c,
+                        &t.repo,
+                        &t.scope,
+                        &t.version,
+                        json,
+                        &mut std::io::stdout(),
+                    )
+                },
+            )
+        }
+        PlanAction::Init {
+            version,
+            file,
+            common,
+        } => {
+            let json = common.json;
+            let repo_arg = common.repo;
+            let scope_arg = common.scope;
+            plan_with_version(
+                repo_arg.as_deref(),
+                scope_arg.as_deref(),
+                &version.version,
+                &rp,
+                json,
+                |c, t| {
+                    plan::init(
+                        c,
+                        &t.repo,
+                        &t.scope,
+                        &t.version,
+                        file.as_deref(),
+                        json,
+                        &mut std::io::stdout(),
+                    )
+                },
+            )
+        }
+        PlanAction::Add {
+            version,
+            title,
+            category,
+            done,
+            common,
+        } => {
+            let json = common.json;
+            let repo_arg = common.repo;
+            let scope_arg = common.scope;
+            plan_with_version(
+                repo_arg.as_deref(),
+                scope_arg.as_deref(),
+                &version.version,
+                &rp,
+                json,
+                |c, t| {
+                    plan::add(
+                        c,
+                        &t.repo,
+                        &t.scope,
+                        &t.version,
+                        &title,
+                        category.as_deref(),
+                        done,
+                        json,
+                        &mut std::io::stdout(),
+                    )
+                },
+            )
+        }
+        PlanAction::Update {
+            item,
+            version,
+            title,
+            category,
+            common,
+        } => {
+            let json = common.json;
+            let repo_arg = common.repo;
+            let scope_arg = common.scope;
+            plan_with_version(
+                repo_arg.as_deref(),
+                scope_arg.as_deref(),
+                &version.version,
+                &rp,
+                json,
+                |c, t| {
+                    plan::update(
+                        c,
+                        &t.repo,
+                        &t.scope,
+                        &t.version,
+                        &item,
+                        title.as_deref(),
+                        category.as_deref(),
+                        json,
+                        &mut std::io::stdout(),
+                    )
+                },
+            )
+        }
+        PlanAction::Done {
+            item,
+            version,
+            common,
+        } => {
+            let json = common.json;
+            let repo_arg = common.repo;
+            let scope_arg = common.scope;
+            plan_with_version(
+                repo_arg.as_deref(),
+                scope_arg.as_deref(),
+                &version.version,
+                &rp,
+                json,
+                |c, t| {
+                    plan::set_done(
+                        c,
+                        &t.repo,
+                        &t.scope,
+                        &t.version,
+                        &item,
+                        true,
+                        json,
+                        &mut std::io::stdout(),
+                    )
+                },
+            )
+        }
+        PlanAction::Reopen {
+            item,
+            version,
+            common,
+        } => {
+            let json = common.json;
+            let repo_arg = common.repo;
+            let scope_arg = common.scope;
+            plan_with_version(
+                repo_arg.as_deref(),
+                scope_arg.as_deref(),
+                &version.version,
+                &rp,
+                json,
+                |c, t| {
+                    plan::set_done(
+                        c,
+                        &t.repo,
+                        &t.scope,
+                        &t.version,
+                        &item,
+                        false,
+                        json,
+                        &mut std::io::stdout(),
+                    )
+                },
+            )
+        }
+        PlanAction::Remove {
+            item,
+            version,
+            common,
+        } => {
+            let json = common.json;
+            let repo_arg = common.repo;
+            let scope_arg = common.scope;
+            plan_with_version(
+                repo_arg.as_deref(),
+                scope_arg.as_deref(),
+                &version.version,
+                &rp,
+                json,
+                |c, t| {
+                    plan::remove(
+                        c,
+                        &t.repo,
+                        &t.scope,
+                        &t.version,
+                        &item,
+                        json,
+                        &mut std::io::stdout(),
+                    )
+                },
+            )
+        }
+        PlanAction::Clean { version, common } => {
+            let json = common.json;
+            let repo_arg = common.repo;
+            let scope_arg = common.scope;
+            plan_with_version(
+                repo_arg.as_deref(),
+                scope_arg.as_deref(),
+                &version.version,
+                &rp,
+                json,
+                |c, t| {
+                    plan::clean(
+                        c,
+                        &t.repo,
+                        &t.scope,
+                        &t.version,
+                        json,
+                        &mut std::io::stdout(),
+                    )
+                },
+            )
+        }
+        PlanAction::Delete {
+            version,
+            yes,
+            common,
+        } => {
+            let json = common.json;
+            let repo_arg = common.repo;
+            let scope_arg = common.scope;
+            let cwd = std::env::current_dir().unwrap_or_else(|_| rp.clone());
+            let target = match plan::resolve_version(
+                repo_arg.as_deref(),
+                scope_arg.as_deref(),
+                &version.version,
+                &cwd,
+                &rp,
+            ) {
+                Ok(t) => t,
+                Err(e) => return plan_error(e, json),
+            };
+            if !yes {
+                match confirm_delete(&target.repo, &target.scope, &target.version) {
+                    Ok(true) => {}
+                    Ok(false) => return Err("已取消删除".into()),
+                    Err(e) => return Err(e),
+                }
+            }
+            let client = ProviderClient::from_env();
+            match plan::delete(
+                &client,
+                &target.repo,
+                &target.scope,
+                &target.version,
+                json,
+                &mut std::io::stdout(),
+            ) {
+                Ok(()) => Ok(()),
+                Err(e) => plan_error(e, json),
+            }
+        }
+    }
+}
+
+fn plan_with_version<F>(
+    repo_arg: Option<&str>,
+    scope_arg: Option<&str>,
+    version_arg: &str,
+    repo_path: &std::path::Path,
+    json: bool,
+    f: F,
+) -> Result<(), String>
+where
+    F: FnOnce(&ProviderClient, &plan::PlanVersion) -> Result<(), PlanError>,
+{
+    let cwd = std::env::current_dir().unwrap_or_else(|_| repo_path.to_path_buf());
+    let target = match plan::resolve_version(repo_arg, scope_arg, version_arg, &cwd, repo_path) {
+        Ok(t) => t,
+        Err(e) => return plan_error(e, json),
+    };
+    let client = ProviderClient::from_env();
+    match f(&client, &target) {
+        Ok(()) => Ok(()),
+        Err(e) => plan_error(e, json),
+    }
+}
+
+fn plan_error(e: PlanError, json: bool) -> Result<(), String> {
+    if json {
+        if let Some(body) = e.provider_body_json() {
+            eprintln!("{}", body);
+            return Err(String::new());
+        }
+    }
+    Err(e.to_string())
+}
+
+fn confirm_delete(repo: &str, scope: &str, version: &str) -> Result<bool, String> {
+    use std::io::{IsTerminal, Write as _};
+    if !std::io::stdin().is_terminal() {
+        return Err("非交互环境删除 plan 需显式传入 -y/--yes".into());
+    }
+    print!(
+        "确认删除 {}/{} 版本 {} 的 plan？[y/N] ",
+        repo, scope, version
+    );
+    std::io::stdout().flush().ok();
+    let mut line = String::new();
+    std::io::stdin()
+        .read_line(&mut line)
+        .map_err(|e| e.to_string())?;
+    Ok(matches!(line.trim(), "y" | "Y" | "yes" | "YES"))
 }
 
 fn run_release(action: ReleaseAction) -> Result<(), String> {
@@ -465,6 +950,10 @@ fn run_help() -> Result<(), String> {
     println!();
     println!("  build status / clean / audit");
     println!("  test  status / clean / audit");
+    println!("  develop status");
+    println!(
+        "  plan  status / show / init / add / update / done / reopen / remove / clean / delete"
+    );
     println!("  release status / audit / publish");
     println!("  deploy init / status / audit");
     println!();
@@ -487,6 +976,8 @@ fn run_overall_status() -> Result<(), String> {
     qtcloud_devops_cli::doctor::status(&rp);
     println!();
     qtcloud_devops_cli::build::status(&rp);
+    println!();
+    qtcloud_devops_cli::develop::status(&rp);
     println!();
     let c = qtcloud_devops_cli::contract::load(&rp);
     qtcloud_devops_cli::test::status(&rp, &c);

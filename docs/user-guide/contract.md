@@ -1,6 +1,6 @@
 # 契约（contract）教程
 
-契约是量潮 DevOps 云的规则正本：规定仓库有哪些 scope、每个阶段跑什么命令与阈值、版本号从哪里读、载体平台与制品库是什么。provider 读取并下发契约，CLI / CI / studio 按契约对齐行为；契约本身不是版本登记（不带 `id`、`repo`、`version`）。
+契约是量潮 DevOps 云的规则正本：规定仓库有哪些 scope、每个阶段跑什么命令与阈值、版本号从哪里读、载体平台与制品库是什么。provider 读取并下发契约，用户通过 `qtcloud-devops` CLI 接入并读取（`qtcloud-devops contract status`），CLI / CI / studio 按契约对齐行为；契约本身不是版本登记（不带 `id`、`repo`、`version`）。
 
 ## 四维结构
 
@@ -13,14 +13,18 @@
 
 ## 获取契约
 
-```bash
-# 本地（cd src/provider && go run ./cmd/server）
-curl localhost:8080/contract
+通过 `qtcloud-devops` CLI 读取（配置了 `QTCLOUD_DEVOPS_API_BASE_URL` 时在线请求 provider `GET /contract`，失败回退本地缓存 / 自动推断）：
 
-# 线上网关（/qtcloud-devops/* 转发到 provider 根路径）
-curl https://api.quanttide.com/qtcloud-devops/contract
+```bash
+# 默认连线上网关
+qtcloud-devops contract status
+
+# 本地 provider 联调（cd src/provider && go run ./cmd/server）
+QTCLOUD_DEVOPS_API_BASE_URL=http://localhost:8080 qtcloud-devops contract status
 ```
 
+- `qtcloud-devops contract status` 的「来源」行展示本次使用的来源：`provider GET /contract（在线）` / `本地缓存（provider 不可达）` / `按仓库结构自动推断`（未配置 `QTCLOUD_DEVOPS_API_BASE_URL` 时不访问网络，直接按仓库结构自动推断）。
+- 底层接口为 `GET /contract`（线上网关 `https://api.quanttide.com/qtcloud-devops/contract`，`/qtcloud-devops/*` 转发到 provider 根路径）；CLI 内部调用它，接口设计见 `src/provider/docs/contract.md`。
 - 正本在云端 OSS：桶 `qtcloud-devops-provider`，对象键 `contract.yaml`（由 `QDEV_OPS_CONTRACT_KEY` 指定）。
   本地 / CI 用 `file` 驱动时读取 `<QDEV_OPS_STORAGE_PATH>/contract.yaml`（默认 `data/contract.yaml`）。
 - provider 每次请求都从 `quanttide-core` 的 `storage` 重读契约，所以改动契约不需要重启或发镜像版本。
@@ -141,25 +145,29 @@ YAML 中每个键名即为 `scopes[].name`（与 registry 的 scope 名一致，
 - 本地 / CI：直接编辑 `<QDEV_OPS_STORAGE_PATH>/contract.yaml`（默认 `data/contract.yaml`），下一次 `GET /contract` 立即生效。
 
 ```bash
-# 更新后回读确认
-curl localhost:8080/contract
+# 更新后用 CLI 回读确认（配置 QTCLOUD_DEVOPS_API_BASE_URL 时在线读取）
+qtcloud-devops contract status
 ```
 
+> 契约没有单独的写接口：写契约即替换存储对象（OSS 上传 / 本地文件）；CLI 不提供写契约命令。
+
 ## 错误与校验
+
+provider `GET /contract` 的错误：
 
 | HTTP | code | 场景 |
 |------|------|------|
 | 404 | `not_found` | 契约对象不存在 |
 | 502 | `contract_unavailable` | 存储读取失败或 YAML 解析失败（如 `scopes` 不是映射） |
 
+- CLI 侧：在线读取失败（含上述错误与网络错误、`GET` 重试耗尽）回退本地缓存，再失败按仓库结构自动推断；`contract status` 的「来源」行标明实际来源。
 - 契约字段以 provider 的下发结构为准：未在下发结构中的 YAML 键会被忽略，不会出现在响应里。
-- 没有单独的写接口：写契约就是替换对象（OSS 上传 / 本地文件）。
 - 契约不校验业务一致性：scope 名是否已在 registry 登记、release 记录的版本是否存在，均由消费方各自前置校验。
 
 ## 消费方（当前落地状态）
 
 - provider：只负责读取与下发 `GET /contract`，不消费契约内容、不调 CLI。
-- CLI：本地 `.quanttide/devops/contract.yaml` 加载路径已下线，目前 `contract::load` 按仓库结构自动推断（`qtcloud-devops contract status` 可查看），provider `GET /contract` 对接在规划中；`ci_workflow`、`test_threshold`、`release.*` 等字段已按上述口径被 CLI 使用。
+- CLI：配置了 `QTCLOUD_DEVOPS_API_BASE_URL` 时，`contract::load` 优先请求 provider `GET /contract`（在线）；失败回退本地缓存（`$XDG_CACHE_HOME/qtcloud-devops/contract.json`，可用 `QTCLOUD_DEVOPS_CACHE_DIR` 覆盖目录），再失败按仓库结构自动推断；未配置时直接按仓库结构自动推断（不访问网络）。`qtcloud-devops contract status` 的「来源」行展示本次使用的来源；`ci_workflow`、`test_threshold`、`release.*` 等字段已按上述口径被 CLI 使用。
 - CI：仓库 `.github/workflows` 目前尚未读取契约，触发条件仍是 tag（`cli/*`、`provider/**` 等）与路径过滤。
 
 ## 相关

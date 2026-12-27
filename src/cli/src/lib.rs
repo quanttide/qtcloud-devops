@@ -1,7 +1,10 @@
 pub mod build;
 pub mod contract;
+pub mod develop;
 pub mod doctor;
+pub mod plan;
 pub mod platform;
+pub mod provider;
 pub mod source;
 
 pub mod deploy;

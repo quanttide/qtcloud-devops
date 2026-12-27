@@ -5,8 +5,8 @@ description: 量潮 DevOps 全生命周期入口（构建、测试、发布、�
 
 # qtcloud-devops — 量潮 DevOps 全生命周期
 
-> DevOps 全生命周期入口：生命周期 **build → test → release → deploy**，外加 provider 版本规划（plan）。
-> 本技能只做 `status`（看数据）和 `audit`（做评价），不做写入操作。
+> DevOps 全生命周期入口：生命周期 **build → test → release → deploy**，外加 provider 版本规划（plan）与开发阶段状态（develop）。
+> 本技能以 `status`（看数据）和 `audit`（做评价）为主；`plan` 的写入子命令（init / add / update / done / reopen / remove / clean / delete）仅在用户明确要求修改规划时使用。
 
 ## 流程
 
@@ -21,7 +21,9 @@ status（看数据）→ audit（对照标准做评价）→ 按生命周期执�
 | `qtcloud-devops status` | 聚合概览：contract → doctor → build → test → release |
 | `qtcloud-devops audit` | 概览审计：聚合 build / test / release 审计 |
 | `qtcloud-devops doctor status` | 环境诊断：检查 git/gh/cargo/python 等工具链 |
-| `qtcloud-devops contract status` | 查看契约配置与状态 |
+| `qtcloud-devops contract status` | 查看契约配置与状态（配置 `QTCLOUD_DEVOPS_API_BASE_URL` 时走 provider `GET /contract`，未配置时按仓库结构自动推断） |
+| `qtcloud-devops develop status` | 查看开发阶段状态（scope、配置版本、工作区） |
+| `qtcloud-devops plan <status\|show\|init\|add\|update\|done\|reopen\|remove\|clean\|delete>` | 版本规划（provider plan API，默认线上网关，504 自动重试） |
 | `qtcloud-devops build status` | 查看构建状态（编译、依赖、版本一致性） |
 | `qtcloud-devops build clean` | 清理构建产物（target/、dist/ 等） |
 | `qtcloud-devops build audit` | 构建审计：检查编译器配置、CI 工作流、依赖声明 |
@@ -87,7 +89,7 @@ status（看数据）→ audit（对照标准做评价）→ 按生命周期执�
 > 本地 `ROADMAP.md` / `TODO.md` 文件方案已废弃，本地规划命令（`plan doctor` / `plan audit` /
 > `plan todo-from-audit` / `plan roadmap-from-audit` / `plan status` / `plan clean`）已随本地规划文件下线。
 
-- 当前（v0.12.0-alpha.5 起）CLI 侧云端 plan 命令随 `v0.12.0-beta.1` 对接；在此之前通过 provider HTTP API 读写。
+- CLI 侧已提供 `qtcloud-devops plan`（v0.12.0-beta.1 起，`status / show / init / add / update / done / reopen / remove / clean / delete`）；默认基址为线上网关，`QTCLOUD_DEVOPS_API_BASE_URL` 可覆盖，网关 / FC 冷启动的 `504` 自动重试。
 - 设计：`docs/api-references/provider/plan.md`（provider）、`docs/api-references/cli/plan.md`（CLI 对接设计）
 - 教程：`docs/user-guide/plan.md`
 
@@ -104,6 +106,14 @@ status（看数据）→ audit（对照标准做评价）→ 按生命周期执�
 
 - 版本必须先登记在 registry（repo → scope → version），plan 不创建版本。
 - `category` 取值：`added` / `changed` / `fixed` / `removed` / `deprecated` / `security`。
+
+## 开发 develop
+
+| 命令 | 用途 |
+|------|------|
+| `qtcloud-devops develop status` | 查看开发阶段状态（scope、配置版本、工作区） |
+
+编码阶段命令统一为 `develop`（原 `code status` 子模块视图与 `code audit` 已下线）；`deps` / `consistency` 架构健康深化见 v0.12.1。
 
 ## 构建 build
 
