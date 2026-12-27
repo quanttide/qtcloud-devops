@@ -131,7 +131,7 @@ status（看数据）→ audit（对照标准做评价）→ 按生命周期执�
 |------|------|
 | `qtcloud-devops develop status` | 查看开发阶段状态（scope、配置版本、工作区） |
 
-编码阶段命令统一为 `develop`（原 `code status` 子模块视图与 `code audit` 已下线）；`deps` / `consistency` 架构健康深化见 v0.12.1。
+编码阶段命令统一为 `develop`（原 `code status` 子模块视图与 `code audit` 已下线）；`deps` / `consistency` 架构健康深化见 v0.12.0-beta.6 ～ v0.12.0-beta.7。
 
 ## 构建 build
 

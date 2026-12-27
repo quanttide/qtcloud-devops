@@ -34,7 +34,7 @@ qtcloud-devops develop status
 
 ## revision 登记
 
-v0.12.0-rc.1 起，`build` / `test` 阶段复用 CLI 上报 provider：build 上报 artifact、test 上报 use-case、阶段完成上报 revision（有 qtcloud-auth 登录令牌时自动，失败仅告警）。
+v0.12.0-beta.4 起，`build` / `test` 阶段复用 CLI 上报 provider：build 上报 artifact、test 上报 use-case、阶段完成上报 revision（有 qtcloud-auth 登录令牌时自动，失败仅告警）。
 
 当前版本（v0.12.0-beta.1）CLI 尚未提供 revision 子命令；过渡期用 provider API 上报 / 读取 / 删除，完整字段、校验与请求示例见 [代码修订 API 参考](../api-references/provider/revision.md)。
 
@@ -51,4 +51,4 @@ Plan 是意图（要交付什么），Revision 是编码阶段登记（做到哪
 
 ## 跨仓库依赖
 
-依赖登记另行上报 dependency（`PUT /repos/{repo}/scopes/{scope}/versions/{version}/dependencies`，`type` 为 `code` / `api`）：CLI 侧 `qtcloud-devops deps report/status/check` 规划于 v0.12.3；此前过渡期见 [依赖关系 API 参考](../api-references/provider/dependency.md)。
+依赖登记另行上报 dependency（`PUT /repos/{repo}/scopes/{scope}/versions/{version}/dependencies`，`type` 为 `code` / `api`）：CLI 侧 `qtcloud-devops deps report/status/check` 规划于 v0.12.0-beta.9 ～ v0.12.0-beta.10；此前过渡期见 [依赖关系 API 参考](../api-references/provider/dependency.md)。

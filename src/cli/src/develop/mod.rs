@@ -1,7 +1,7 @@
 //! 开发阶段（develop）：编码阶段的仓库状态视图。
 //!
 //! v0.12.0-beta.1 只保留最小 `develop status`：按契约 scope 列出语言 / 构建工具、
-//! 配置版本与工作区状态；`deps` / `consistency` 深化见 v0.12.1。
+//! 配置版本与工作区状态；`deps` / `consistency` 深化见 v0.12.0-beta.6 ～ v0.12.0-beta.7。
 
 use std::io::Write;
 use std::path::Path;
