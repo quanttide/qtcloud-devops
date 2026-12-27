@@ -112,3 +112,6 @@ func (t *UseCase) response() UseCaseResponse {
 		UpdatedAt:  t.UpdatedAt,
 	}
 }
+
+// Response 返回对外响应形状（含只读 summary），供账本等聚合视图复用。
+func (t *UseCase) Response() UseCaseResponse { return t.response() }

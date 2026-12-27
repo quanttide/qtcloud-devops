@@ -10,11 +10,14 @@ import (
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/storage"
 
 	"github.com/quanttide/qtcloud-devops/provider/internal/artifact"
+	"github.com/quanttide/qtcloud-devops/provider/internal/audit"
 	"github.com/quanttide/qtcloud-devops/provider/internal/auth"
 	"github.com/quanttide/qtcloud-devops/provider/internal/config"
 	"github.com/quanttide/qtcloud-devops/provider/internal/contract"
 	"github.com/quanttide/qtcloud-devops/provider/internal/dependency"
 	"github.com/quanttide/qtcloud-devops/provider/internal/deployment"
+	"github.com/quanttide/qtcloud-devops/provider/internal/drift"
+	"github.com/quanttide/qtcloud-devops/provider/internal/ledger"
 	"github.com/quanttide/qtcloud-devops/provider/internal/plan"
 	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
 	"github.com/quanttide/qtcloud-devops/provider/internal/release"
@@ -22,6 +25,7 @@ import (
 	"github.com/quanttide/qtcloud-devops/provider/internal/routes"
 	"github.com/quanttide/qtcloud-devops/provider/internal/usecase"
 	"github.com/quanttide/qtcloud-devops/provider/internal/version"
+	"github.com/quanttide/qtcloud-devops/provider/internal/view"
 )
 
 // routeService 是能挂载自身路由并导出路由表的服务。
@@ -32,6 +36,7 @@ type routeService interface {
 
 // NewApp 按 quanttide-core 的 provider 规范骨架装配应用：
 // server.App + CORS 中间件 + GET /healthz + registry / release / plan / revision / artifact / usecase / deployment / dependency / contract 路由
+// + 账本（ledger）/ 漂移（drift）/ 审计（audit）/ 云视图（view）路由
 // + GET /routes（聚合各服务路由表后的路由目录，供网关脚本与 Terraform 审计清单生成/校验）。
 func NewApp(cfg *config.Config, st storage.Storage) *server.App {
 	app := server.New()
@@ -58,6 +63,10 @@ func NewApp(cfg *config.Config, st storage.Storage) *server.App {
 		deployment.NewService(st),
 		dependency.NewService(st),
 		release.NewService(st),
+		ledger.NewService(st),
+		drift.NewService(st, cfg.ContractKey),
+		audit.NewService(st),
+		view.NewService(st),
 	}
 	catalog := []routes.Route{
 		{Name: "qtcloud-devops-healthz", Method: "GET", Path: "/healthz"}, // 处理函数由 app.Healthz 挂载

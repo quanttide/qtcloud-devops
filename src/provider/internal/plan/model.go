@@ -103,3 +103,6 @@ func (p *Plan) response() PlanResponse {
 		UpdatedAt:  p.UpdatedAt,
 	}
 }
+
+// Response 返回对外响应形状（含只读 progress），供账本等聚合视图复用。
+func (p *Plan) Response() PlanResponse { return p.response() }

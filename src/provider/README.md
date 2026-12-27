@@ -1,13 +1,13 @@
 # provider
 
 qtcloud-devops 的服务端（provider）：按 `quanttide-core-toolkit` 的 provider 规范骨架，
-用 HTTP 暴露并持久化**仓库/scope/版本注册表（registry）**、**版本规划（plan）**、**代码修订（revision）**、**构建制品（artifact）**、**用例（use case）**、**发布记录（release）**、下发**契约（contract）**与**路由目录（routes）**。
+用 HTTP 暴露并持久化**仓库/scope/版本注册表（registry）**、**版本规划（plan）**、**代码修订（revision）**、**构建制品（artifact）**、**用例（use case）**、**发布记录（release）**、**审计报告（audit）**，提供**版本账本与云视图（views）**，下发**契约（contract）**与**路由目录（routes）**。
 
 ## 定位
 
-数据面服务：仓库/scope/版本注册表、版本规划、代码修订、构建制品、用例与发布记录由 provider 自己持有（`quanttide-core` 的
-`storage` 持久化，`repos` / `scopes` / `versions` / `plans` / `revisions` / `artifacts` / `use_cases` / `releases` 集合）；契约正本在云端 OSS（`qtcloud-devops-provider` 桶的 `contract.yaml`），
-由 provider 读取并解析下发，**不调用 CLI**。HTTP 骨架（路由、健康检查、优雅启停、CORS、响应封装、
+数据面服务：仓库/scope/版本注册表、版本规划、代码修订、构建制品、用例、发布记录与审计报告由 provider 自己持有（`quanttide-core` 的
+`storage` 持久化，`repos` / `scopes` / `versions` / `plans` / `revisions` / `artifacts` / `use_cases` / `releases` / `deployments` / `audits` 集合）；契约正本在云端 OSS（`qtcloud-devops-provider` 桶的 `contract.yaml`），
+由 provider 读取并解析下发，**不调用 CLI**。账本（ledger）/ 漂移（drift）/ 发布合规（release-audits）/ scope 状态（scopes）/ 部署就绪与漂移（deployments）都是基于已有记录的只读视图。HTTP 骨架（路由、健康检查、优雅启停、CORS、响应封装、
 环境变量读取）来自 `github.com/quanttide/quanttide-core-toolkit/packages/go`：
 
 - `server.App` —— `Mount` / `Healthz` / `Run`（优雅启停、超时）
@@ -18,7 +18,7 @@ qtcloud-devops 的服务端（provider）：按 `quanttide-core-toolkit` 的 pro
 > provider 全部能力不调用 CLI：发布记录、修订登记、构建制品、用例与契约均由 provider 自身持有/下发。
 
 ```
-studio Web 端 ──HTTP──▶ provider（/repos 注册表、/…/plan 版本规划、/…/revision 代码修订、/…/artifact 构建制品、/…/use-case 用例、/releases 发布记录、/contract 契约）
+studio Web 端 ──HTTP──▶ provider（/repos 注册表、/…/plan 版本规划、/…/revision 代码修订、/…/artifact 构建制品、/…/use-case 用例、/releases 发布记录、/audits 审计报告、/scopes 与 /deployments 云视图、/contract 契约）
 ```
 
 ## 运行
@@ -79,12 +79,14 @@ FC 环境变量：`QDEV_OPS_ADDR=:8080`、`QDEV_OPS_STORAGE_DRIVER=oss`、
 | `POST /repos` | 创建仓库：`{name, default_scope?, description?, url?}`（`default_scope` 缺省 `root`） |
 | `GET /repos/{repo}` | 查看仓库 |
 | `GET /repos/{repo}/scopes` | 列出仓库的 scope（按名称排序） |
-| `POST /repos/{repo}/scopes` | 创建 scope：`{name, dir?, language?, package?}` |
+| `POST /repos/{repo}/scopes` | 创建 scope：`{name, dir?, language?, package?, ci_workflow?}`（`drift` 为保留名，400） |
 | `GET /repos/{repo}/scopes/{scope}` | 查看 scope |
-| `PATCH /repos/{repo}/scopes/{scope}` | 修改 scope 元数据：`{dir?, language?, package?}`（空串清除） |
+| `PATCH /repos/{repo}/scopes/{scope}` | 修改 scope 元数据：`{dir?, language?, package?, ci_workflow?}`（空串清除） |
+| `GET /repos/{repo}/scopes/drift` | contract ↔ registry 漂移检测：比对 `dir` / `language` / `ci_workflow`，返回 `missing` / `extra` / `mismatched` |
 | `GET /repos/{repo}/scopes/{scope}/versions` | 列出 scope 的版本（按版本号排序）；支持 `?lifecycle=planned|released|yanked` 过滤 |
 | `POST /repos/{repo}/scopes/{scope}/versions` | 创建版本：`{version, lifecycle?}`（如 `v0.12.0`；`lifecycle` 缺省 `planned`） |
 | `GET /repos/{repo}/scopes/{scope}/versions/{version}` | 查看版本 |
+| `GET /repos/{repo}/scopes/{scope}/versions/{version}/ledger` | 版本账本聚合：plan / revision / artifact / use-case / release + 只读 `readiness` |
 | `GET /repos/{repo}/scopes/{scope}/plans` | 列出 scope 下所有版本的规划（按版本号排序） |
 | `GET /repos/{repo}/scopes/{scope}/versions/{version}/plan` | 读取版本规划（含 `items`、`progress`）；未创建 404 |
 | `POST /repos/{repo}/scopes/{scope}/versions/{version}/plan` | 创建版本规划：`{items?: ItemInput[]}`；已存在 409 |
@@ -114,11 +116,16 @@ FC 环境变量：`QDEV_OPS_ADDR=:8080`、`QDEV_OPS_STORAGE_DRIVER=oss`、
 | `PUT /repos/{repo}/scopes/{scope}/versions/{version}/dependencies` | 上报/覆盖登记：`{deps?: [{repo, scope, type, version?}], updated_by?}`（幂等 upsert） |
 | `DELETE /repos/{repo}/scopes/{scope}/versions/{version}/dependencies` | 删除版本依赖登记；204 |
 | `GET /repos/{repo}/scopes/{scope}/dependents` | 反向查询：谁依赖本 scope（跨 repo 全量扫描） |
-| `GET /releases` | 列出发布记录；可选 `?repo=qtcloud-devops&scope=cli&status=published` 过滤 |
-| `POST /releases` | 记录一条发布：`{repo?, version, notes?, status?}`；`repo` 缺省 `qtcloud-devops`（须已登记）；`status` 省略为 `staged`，正式版可直发 `published` |
+| `GET /releases` | 列出发布记录（发布记录正本）；可选 `?repo=qtcloud-devops&scope=cli&status=published` 过滤 |
+| `POST /releases` | 记录一条发布：`{repo?, scope?, version, notes?, status?, reported_by?}`；`repo` 缺省 `qtcloud-devops`（须已登记）；`status` 省略为 `staged`，直发 `published` 需账本四件套齐全 |
 | `GET /releases/{id}` | 单条发布记录 |
-| `POST /releases/{id}/publish` | 流转 `staged → published` |
-| `POST /releases/{id}/retire` | 流转 `published → retired` |
+| `POST /releases/{id}/publish` | 流转 `staged → published`（需账本四件套齐全，否则 409 列出缺项） |
+| `POST /releases/{id}/yank` | 流转 `published → yanked`（状态回写 registry `lifecycle`） |
+| `GET /audits` | 审计报告聚合：`{total, passed, failed, reports}`；支持 `?repo=&scope=&version=&kind=` 过滤 |
+| `POST /audits` | 上报一条审计报告：`{repo?, scope, version?, kind, passed?, items?, reported_by?}`（`kind`：`test` / `build`） |
+| `GET /release-audits` | 发布合规审计云视图：逐条 release 输出检查项（四件套 + test/build 审计 + 发布状态）与 `passed` |
+| `GET /scopes` | scope 状态云视图（?repo=）：版本 lifecycle 计数、最新版本、最新发布记录 |
+| `GET /deployments` | deploy 就绪度/漂移云视图（?repo=&scope=）：Deployment 响应 + `ready` + `drift` |
 | `GET /contract` | 下发契约 JSON（YAML 的 `scopes` 映射转为带 `name` 的有序数组；未知 YAML 键以 `warnings` 返回）；不存在 404，读取/解析失败或枚举非法 502 |
 
 注册表结构与校验见 [docs/registry.md](docs/registry.md)；发布记录结构与状态机见
@@ -128,7 +135,7 @@ FC 环境变量：`QDEV_OPS_ADDR=:8080`、`QDEV_OPS_STORAGE_DRIVER=oss`、
 [../../docs/api-references/provider/artifact.md](../../docs/api-references/provider/artifact.md)；用例（use case）设计见
 [../../docs/api-references/provider/use-case.md](../../docs/api-references/provider/use-case.md)；部署（deployment）设计见
 [../../docs/api-references/provider/deployment.md](../../docs/api-references/provider/deployment.md)；依赖（dependency）设计见
-[../../docs/api-references/provider/dependency.md](../../docs/api-references/provider/dependency.md)；契约来源、扩展字段与校验见 [docs/contract.md](docs/contract.md)；路由目录单一来源与网关生成见 [docs/routes.md](docs/routes.md)。
+[../../docs/api-references/provider/dependency.md](../../docs/api-references/provider/dependency.md)；契约来源、扩展字段与校验见 [docs/contract.md](docs/contract.md)；路由目录单一来源与网关生成见 [docs/routes.md](docs/routes.md)；账本 / 漂移 / 云视图见 [docs/views.md](docs/views.md)；审计报告与发布合规审计见 [docs/audit.md](docs/audit.md)。
 
 ## 目录
 
@@ -148,9 +155,14 @@ src/provider/
     ├── release/             发布记录（model / service / tests）
     ├── deployment/          部署登记（model / service / tests）
     ├── dependency/          跨仓库 scope 依赖登记（model / service / tests）
+    ├── readiness/           发布就绪判定（账本四件套，release / ledger 共用）
+    ├── ledger/              版本账本聚合视图（只读）
+    ├── drift/               contract ↔ registry 漂移检测视图（只读）
+    ├── audit/               审计报告 + 发布合规审计云视图
+    ├── view/                scope 状态与 deploy 就绪度/漂移云视图（只读）
     ├── contract/            契约下发（model / service / tests）
     ├── routes/              路由目录单一来源（Routes() 声明（同源挂载）与 GET /routes 导出）
-    └── versiontag/          版本标签校验与 scope 推导（release / registry 共用）
+    └── versiontag/          版本标签校验、比较与 scope 推导（release / registry / view 共用）
 ```
 
 ## 测试

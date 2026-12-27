@@ -66,7 +66,14 @@ output "apigateway_apis" {
     "POST /qtcloud-devops/releases",
     "GET /qtcloud-devops/releases/{id}",
     "POST /qtcloud-devops/releases/{id}/publish",
-    "POST /qtcloud-devops/releases/{id}/retire",
+    "POST /qtcloud-devops/releases/{id}/yank",
+    "GET /qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/ledger",
+    "GET /qtcloud-devops/repos/{repo}/scopes/drift",
+    "GET /qtcloud-devops/audits",
+    "POST /qtcloud-devops/audits",
+    "GET /qtcloud-devops/release-audits",
+    "GET /qtcloud-devops/scopes",
+    "GET /qtcloud-devops/deployments",
     "GET /qtcloud-devops/routes",
   ]
 }

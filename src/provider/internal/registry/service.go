@@ -145,10 +145,11 @@ func (s *Service) handleGetRepo(w http.ResponseWriter, r *http.Request) {
 
 // createScopeRequest 是 POST /repos/{repo}/scopes 的请求体。
 type createScopeRequest struct {
-	Name     string `json:"name"`
-	Dir      string `json:"dir"`
-	Language string `json:"language"`
-	Package  string `json:"package"`
+	Name       string `json:"name"`
+	Dir        string `json:"dir"`
+	Language   string `json:"language"`
+	Package    string `json:"package"`
+	CIWorkflow string `json:"ci_workflow"`
 }
 
 func (s *Service) handleCreateScope(w http.ResponseWriter, r *http.Request) {
@@ -164,6 +165,10 @@ func (s *Service) handleCreateScope(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(req.Name)
 	if !ValidName(name) {
 		writeError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("scope 名格式错误: %s", req.Name))
+		return
+	}
+	if name == ReservedScopeName {
+		writeError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("scope 名 %s 为保留名", name))
 		return
 	}
 	existing, err := s.findScope(repoRec.Name, name)
@@ -192,13 +197,14 @@ func (s *Service) handleCreateScope(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.now()
 	rec := Scope{
-		Repo:      repoRec.Name,
-		Name:      name,
-		Dir:       strings.TrimSpace(req.Dir),
-		Language:  lang,
-		Package:   pkg,
-		CreatedAt: now,
-		UpdatedAt: now,
+		Repo:       repoRec.Name,
+		Name:       name,
+		Dir:        strings.TrimSpace(req.Dir),
+		Language:   lang,
+		Package:    pkg,
+		CIWorkflow: strings.TrimSpace(req.CIWorkflow),
+		CreatedAt:  now,
+		UpdatedAt:  now,
 	}
 	created, err := s.scopes.Create(&rec)
 	if err != nil {
@@ -246,9 +252,10 @@ func (s *Service) handleGetScope(w http.ResponseWriter, r *http.Request) {
 // patchScopeRequest 是 PATCH /repos/{repo}/scopes/{scope} 的请求体；字段按需提供，
 // 未提供的字段保持原值，空字符串表示清空。name / repo 等不可改，出现在请求体按未知字段 400。
 type patchScopeRequest struct {
-	Dir      *string `json:"dir"`
-	Language *string `json:"language"`
-	Package  *string `json:"package"`
+	Dir        *string `json:"dir"`
+	Language   *string `json:"language"`
+	Package    *string `json:"package"`
+	CIWorkflow *string `json:"ci_workflow"`
 }
 
 func (s *Service) handlePatchScope(w http.ResponseWriter, r *http.Request) {
@@ -287,6 +294,9 @@ func (s *Service) handlePatchScope(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		scopeRec.Package = pkg
+	}
+	if req.CIWorkflow != nil {
+		scopeRec.CIWorkflow = strings.TrimSpace(*req.CIWorkflow)
 	}
 	scopeRec.UpdatedAt = s.now()
 	updated, err := s.scopes.Update(scopeRec.ID, scopeRec)
@@ -417,6 +427,70 @@ func (s *Service) FindScope(repoName, name string) (*Scope, error) {
 // FindVersion 按 repo / scope / 版本号查找版本；不存在时返回 storage.ErrNotFound。
 func (s *Service) FindVersion(repoName, scopeName, version string) (*Version, error) {
 	return s.findVersion(repoName, scopeName, version)
+}
+
+// ListRepos 返回全部仓库（按 name 升序，default_scope 已归一化）。
+func (s *Service) ListRepos() ([]*Repo, error) {
+	items, err := s.repos.List()
+	if err != nil {
+		return nil, err
+	}
+	for _, it := range items {
+		normalizeRepo(it)
+	}
+	slices.SortFunc(items, func(a, b *Repo) int { return strings.Compare(a.Name, b.Name) })
+	return items, nil
+}
+
+// ListScopes 返回仓库下全部 scope（按 name 升序）；仓库不存在返回 storage.ErrNotFound。
+func (s *Service) ListScopes(repoName string) ([]*Scope, error) {
+	if _, err := s.findRepo(repoName); err != nil {
+		return nil, err
+	}
+	items, err := s.scopes.List()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*Scope, 0)
+	for _, it := range items {
+		if it.Repo == repoName {
+			out = append(out, it)
+		}
+	}
+	slices.SortFunc(out, func(a, b *Scope) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
+}
+
+// ListVersions 返回 scope 下全部版本（按 version 升序，lifecycle 已归一化）；
+// 仓库或 scope 不存在返回 storage.ErrNotFound。
+func (s *Service) ListVersions(repoName, scopeName string) ([]*Version, error) {
+	if _, err := s.findScope(repoName, scopeName); err != nil {
+		return nil, err
+	}
+	items, err := s.versions.List()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*Version, 0)
+	for _, it := range items {
+		if it.Repo == repoName && it.Scope == scopeName {
+			it.Lifecycle = normalizeLifecycle(it.Lifecycle)
+			out = append(out, it)
+		}
+	}
+	slices.SortFunc(out, func(a, b *Version) int { return strings.Compare(a.Version, b.Version) })
+	return out, nil
+}
+
+// SetLifecycle 回写版本的 lifecycle（调用方保证枚举合法）；版本不存在返回 storage.ErrNotFound。
+func (s *Service) SetLifecycle(repoName, scopeName, version string, lifecycle Lifecycle) (*Version, error) {
+	rec, err := s.findVersion(repoName, scopeName, version)
+	if err != nil {
+		return nil, err
+	}
+	rec.Lifecycle = normalizeLifecycle(lifecycle)
+	rec.UpdatedAt = s.now()
+	return s.versions.Update(rec.ID, rec)
 }
 
 // resolveScope 解析路径上的 repo / scope（不存在时已写错误响应）。

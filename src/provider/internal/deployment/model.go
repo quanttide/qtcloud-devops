@@ -99,6 +99,9 @@ func (d *Deployment) response() DeploymentResponse {
 	}
 }
 
+// Response 返回对外响应形状（含只读 summary），供云视图等聚合视图复用。
+func (d *Deployment) Response() DeploymentResponse { return d.response() }
+
 // computeSummary 计算部署状态计数：total = len(targets)，各状态分别计数。
 func computeSummary(targets []DeploymentTarget) Summary {
 	s := Summary{Total: len(targets)}

@@ -37,15 +37,20 @@ type Repo struct {
 
 // Scope 是仓库下的一个 scope（如 cli、provider、studio）。
 type Scope struct {
-	ID        string    `json:"id"`
-	Repo      string    `json:"repo"`
-	Name      string    `json:"name"`
-	Dir       string    `json:"dir,omitempty"`
-	Language  string    `json:"language,omitempty"`
-	Package   string    `json:"package,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID         string    `json:"id"`
+	Repo       string    `json:"repo"`
+	Name       string    `json:"name"`
+	Dir        string    `json:"dir,omitempty"`
+	Language   string    `json:"language,omitempty"`
+	Package    string    `json:"package,omitempty"`
+	CIWorkflow string    `json:"ci_workflow,omitempty"` // 契约 ci_workflow 的登记副本，供漂移检测对照
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
+
+// ReservedScopeName 是保留 scope 名：`GET /repos/{repo}/scopes/drift` 是漂移检测路由，
+// 同名 scope 会被该字面路由遮蔽，创建 scope 时拒绝。
+const ReservedScopeName = "drift"
 
 // Lifecycle 是版本的生命周期状态。
 type Lifecycle string

@@ -5,14 +5,14 @@
 ## 状态机
 
 ```
-Staged → Published → Retired
+Staged → Published → Yanked
 ```
 
 | 状态 | 含义 |
 |------|------|
 | Staged | 版本已标记（预发布），等待 CI 验证 |
-| Published | 版本已正式上线（标签推送 + GitHub Release） |
-| Retired | 版本已退役，终态不可逆 |
+| Published | 版本已正式上线（标签推送 + GitHub Release；需账本四件套齐全） |
+| Yanked | 版本已撤回，终态不可逆 |
 
 ## 命令
 
@@ -33,13 +33,13 @@ qtcloud-devops release publish -v cli/v0.4.1 -y   # 跳过确认
 
 创建正式 tag + GitHub Release。正式版不需要先执行 stage。
 
-### release retire — 退役版本
+### release yank — 撤回版本
 
 ```bash
-qtcloud-devops release retire -v v1.0.0
+qtcloud-devops release yank -v v1.0.0
 ```
 
-仅允许 Published → Retired。终态操作，退役后不可逆。
+仅允许 Published → Yanked。终态操作，撤回后不可逆。
 
 ### release status — 查看发布状态
 

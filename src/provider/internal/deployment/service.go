@@ -204,6 +204,16 @@ func (s *Service) resolveVersion(w http.ResponseWriter, r *http.Request) (repoNa
 	return repoName, scopeName, version, true
 }
 
+// Find 按 (repo, scope, version) 查找部署登记；不存在返回 storage.ErrNotFound。
+func (s *Service) Find(repoName, scopeName, version string) (*Deployment, error) {
+	return s.findDeployment(repoName, scopeName, version)
+}
+
+// ListAll 返回全部部署登记（未排序；调用方按需排序）。
+func (s *Service) ListAll() ([]*Deployment, error) {
+	return s.deployments.List()
+}
+
 // findDeployment 按 (repo, scope, version) 查找部署登记；不存在返回 storage.ErrNotFound。
 func (s *Service) findDeployment(repoName, scopeName, version string) (*Deployment, error) {
 	all, err := s.deployments.List()

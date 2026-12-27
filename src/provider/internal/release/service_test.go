@@ -10,7 +10,11 @@ import (
 
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/storage"
 
+	"github.com/quanttide/qtcloud-devops/provider/internal/artifact"
+	"github.com/quanttide/qtcloud-devops/provider/internal/plan"
 	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
+	"github.com/quanttide/qtcloud-devops/provider/internal/revision"
+	"github.com/quanttide/qtcloud-devops/provider/internal/usecase"
 )
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -18,7 +22,7 @@ import (
 // ═══════════════════════════════════════════════════════════════════════
 
 func TestStatusValid(t *testing.T) {
-	for _, s := range []Status{StatusStaged, StatusPublished, StatusRetired} {
+	for _, s := range []Status{StatusStaged, StatusPublished, StatusYanked} {
 		if !s.Valid() {
 			t.Errorf("Status %q 应合法", s)
 		}
@@ -52,6 +56,10 @@ func newTestMux(t *testing.T) *http.ServeMux {
 	t.Cleanup(func() { _ = st.Close() })
 	mux := http.NewServeMux()
 	registry.NewService(st).Register(mux)
+	plan.NewService(st).Register(mux)
+	revision.NewService(st).Register(mux)
+	artifact.NewService(st).Register(mux)
+	usecase.NewService(st).Register(mux)
 	NewService(st).Register(mux)
 	return mux
 }
@@ -67,6 +75,56 @@ func seedRepo(t *testing.T, mux *http.ServeMux, body string) {
 func seedDefaultRepo(t *testing.T, mux *http.ServeMux) {
 	t.Helper()
 	seedRepo(t, mux, `{"name":"`+DefaultRepo+`"}`)
+}
+
+// seedScopeAndVersion 在 registry 登记 scope 与版本（已存在按成功处理）。
+func seedScopeAndVersion(t *testing.T, mux *http.ServeMux, repo, scope, version string) {
+	t.Helper()
+	rec := doRequest(t, mux, http.MethodPost, "/repos/"+repo+"/scopes", `{"name":"`+scope+`"}`)
+	if rec.Code != http.StatusCreated && rec.Code != http.StatusConflict {
+		t.Fatalf("POST scope = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	rec = doRequest(t, mux, http.MethodPost, "/repos/"+repo+"/scopes/"+scope+"/versions", `{"version":"`+version+`"}`)
+	if rec.Code != http.StatusCreated && rec.Code != http.StatusConflict {
+		t.Fatalf("POST version = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+}
+
+// seedLedger 为 (repo, scope, version) 补齐账本四件套（plan 完成 + revision/artifact/use-case 已登记）。
+func seedLedger(t *testing.T, mux *http.ServeMux, repo, scope, version string) {
+	t.Helper()
+	seedScopeAndVersion(t, mux, repo, scope, version)
+	base := "/repos/" + repo + "/scopes/" + scope + "/versions/" + version
+	rec := doRequest(t, mux, http.MethodPost, base+"/plan", `{"items":[{"title":"seed","done":true}]}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("seed plan = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	rec = doRequest(t, mux, http.MethodPut, base+"/revision", `{"notes":"seed"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("seed revision = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	rec = doRequest(t, mux, http.MethodPut, base+"/artifact", `{"artifacts":[{"name":"seed","digest":"sha256:seed"}]}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("seed artifact = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	rec = doRequest(t, mux, http.MethodPut, base+"/use-case", `{"cases":[{"key":"seed","title":"seed","status":"passed"}]}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("seed use-case = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+}
+
+// lifecycleOf 读取 registry 版本的 lifecycle。
+func lifecycleOf(t *testing.T, mux *http.ServeMux, repo, scope, version string) registry.Lifecycle {
+	t.Helper()
+	rec := doRequest(t, mux, http.MethodGet, "/repos/"+repo+"/scopes/"+scope+"/versions/"+version, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET version = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	var v registry.Version
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	return v.Lifecycle
 }
 
 func doRequest(t *testing.T, mux *http.ServeMux, method, path, body string) *httptest.ResponseRecorder {
@@ -148,6 +206,7 @@ func TestCreateStaged(t *testing.T) {
 func TestCreatePublishedDirect(t *testing.T) {
 	mux := newTestMux(t)
 	seedDefaultRepo(t, mux)
+	seedLedger(t, mux, DefaultRepo, registry.DefaultScopeName, "v1.0.0")
 	out := createRelease(t, mux, `{"version":"v1.0.0","status":"published"}`)
 	if out.Repo != DefaultRepo {
 		t.Errorf("Repo = %q, 期望 %q", out.Repo, DefaultRepo)
@@ -175,11 +234,11 @@ func TestCreateRejectsInvalidVersion(t *testing.T) {
 	}
 }
 
-func TestCreateRejectsRetiredStatus(t *testing.T) {
+func TestCreateRejectsYankedStatus(t *testing.T) {
 	mux := newTestMux(t)
-	rec := doRequest(t, mux, http.MethodPost, "/releases", `{"version":"v1.0.0","status":"retired"}`)
+	rec := doRequest(t, mux, http.MethodPost, "/releases", `{"version":"v1.0.0","status":"yanked"}`)
 	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("创建即 retired = %d, 期望 400", rec.Code)
+		t.Fatalf("创建即 yanked = %d, 期望 400", rec.Code)
 	}
 	if code, _ := decodeError(t, rec); code != "invalid_request" {
 		t.Errorf("错误码 = %q", code)
@@ -269,6 +328,7 @@ func TestListFilters(t *testing.T) {
 	mux := newTestMux(t)
 	seedDefaultRepo(t, mux)
 	createRelease(t, mux, `{"version":"cli/v0.1.0"}`)
+	seedLedger(t, mux, DefaultRepo, "cli", "v0.2.0")
 	createRelease(t, mux, `{"version":"cli/v0.2.0","status":"published"}`)
 	createRelease(t, mux, `{"version":"studio/v0.1.0"}`)
 
@@ -363,6 +423,7 @@ func TestPublishTransition(t *testing.T) {
 	if created.Status != StatusStaged {
 		t.Fatalf("初始状态 = %q, 期望 staged", created.Status)
 	}
+	seedLedger(t, mux, DefaultRepo, "cli", "v1.0.0-alpha.1")
 
 	rec := doRequest(t, mux, http.MethodPost, "/releases/"+created.ID+"/publish", "")
 	if rec.Code != http.StatusOK {
@@ -378,6 +439,10 @@ func TestPublishTransition(t *testing.T) {
 	if published.UpdatedAt.Before(published.CreatedAt) {
 		t.Errorf("updated_at 不应早于 created_at")
 	}
+	// 状态变更回写 registry：published → released。
+	if got := lifecycleOf(t, mux, DefaultRepo, "cli", "v1.0.0-alpha.1"); got != registry.LifecycleReleased {
+		t.Errorf("lifecycle = %q, 期望 released", got)
+	}
 
 	// 已发布不能再次 publish（只有 staged 才能流转）。
 	rec = doRequest(t, mux, http.MethodPost, "/releases/"+created.ID+"/publish", "")
@@ -386,39 +451,108 @@ func TestPublishTransition(t *testing.T) {
 	}
 }
 
-func TestRetireTransition(t *testing.T) {
+func TestYankTransition(t *testing.T) {
 	mux := newTestMux(t)
 	seedDefaultRepo(t, mux)
 	created := createRelease(t, mux, `{"version":"v1.0.0-alpha.1"}`)
+	seedLedger(t, mux, DefaultRepo, registry.DefaultScopeName, "v1.0.0-alpha.1")
 
-	// staged 不能直接 retire。
-	rec := doRequest(t, mux, http.MethodPost, "/releases/"+created.ID+"/retire", "")
+	// staged 不能直接 yank。
+	rec := doRequest(t, mux, http.MethodPost, "/releases/"+created.ID+"/yank", "")
 	if rec.Code != http.StatusConflict {
-		t.Fatalf("staged retire = %d, 期望 409", rec.Code)
+		t.Fatalf("staged yank = %d, 期望 409", rec.Code)
 	}
 	if code, msg := decodeError(t, rec); code != "conflict" || !strings.Contains(msg, "published") {
 		t.Errorf("错误 = %s: %s", code, msg)
 	}
 
 	if rec := doRequest(t, mux, http.MethodPost, "/releases/"+created.ID+"/publish", ""); rec.Code != http.StatusOK {
-		t.Fatalf("publish = %d, 期望 200", rec.Code)
+		t.Fatalf("publish = %d, 期望 200（body: %s）", rec.Code, rec.Body.String())
 	}
-	rec = doRequest(t, mux, http.MethodPost, "/releases/"+created.ID+"/retire", "")
+	rec = doRequest(t, mux, http.MethodPost, "/releases/"+created.ID+"/yank", "")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("retire = %d, 期望 200（body: %s）", rec.Code, rec.Body.String())
+		t.Fatalf("yank = %d, 期望 200（body: %s）", rec.Code, rec.Body.String())
 	}
-	var retired Release
-	if err := json.Unmarshal(rec.Body.Bytes(), &retired); err != nil {
+	var yanked Release
+	if err := json.Unmarshal(rec.Body.Bytes(), &yanked); err != nil {
 		t.Fatalf("响应不是合法 JSON: %v", err)
 	}
-	if retired.Status != StatusRetired {
-		t.Errorf("Status = %q, 期望 retired", retired.Status)
+	if yanked.Status != StatusYanked {
+		t.Errorf("Status = %q, 期望 yanked", yanked.Status)
+	}
+	if got := lifecycleOf(t, mux, DefaultRepo, registry.DefaultScopeName, "v1.0.0-alpha.1"); got != registry.LifecycleYanked {
+		t.Errorf("lifecycle = %q, 期望 yanked", got)
 	}
 
 	// 终态不可逆。
-	rec = doRequest(t, mux, http.MethodPost, "/releases/"+created.ID+"/retire", "")
+	rec = doRequest(t, mux, http.MethodPost, "/releases/"+created.ID+"/yank", "")
 	if rec.Code != http.StatusConflict {
-		t.Fatalf("重复 retire = %d, 期望 409", rec.Code)
+		t.Fatalf("重复 yank = %d, 期望 409", rec.Code)
+	}
+}
+
+func TestPublishRequiresReadiness(t *testing.T) {
+	mux := newTestMux(t)
+	seedDefaultRepo(t, mux)
+	seedScopeAndVersion(t, mux, DefaultRepo, "cli", "v2.0.0")
+	created := createRelease(t, mux, `{"version":"cli/v2.0.0"}`)
+
+	rec := doRequest(t, mux, http.MethodPost, "/releases/"+created.ID+"/publish", "")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("账本不全 publish = %d, 期望 409（body: %s）", rec.Code, rec.Body.String())
+	}
+	code, msg := decodeError(t, rec)
+	if code != "conflict" || !strings.Contains(msg, "发布就绪") || !strings.Contains(msg, "plan") {
+		t.Errorf("错误 = %s: %s", code, msg)
+	}
+
+	// plan 未完成也不算就绪。
+	base := "/repos/" + DefaultRepo + "/scopes/cli/versions/v2.0.0"
+	if rec := doRequest(t, mux, http.MethodPost, base+"/plan", `{"items":[{"title":"a"}]}`); rec.Code != http.StatusCreated {
+		t.Fatalf("seed plan = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	rec = doRequest(t, mux, http.MethodPost, "/releases/"+created.ID+"/publish", "")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("plan 未完成 publish = %d, 期望 409（body: %s）", rec.Code, rec.Body.String())
+	}
+	if code, msg := decodeError(t, rec); code != "conflict" || !strings.Contains(msg, "plan") {
+		t.Errorf("错误 = %s: %s", code, msg)
+	}
+}
+
+func TestCreatePublishedRequiresReadiness(t *testing.T) {
+	mux := newTestMux(t)
+	seedDefaultRepo(t, mux)
+	rec := doRequest(t, mux, http.MethodPost, "/releases", `{"version":"v2.0.0","status":"published"}`)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("未就绪直发 published = %d, 期望 409（body: %s）", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCreateScopeNormalizationAndReporter(t *testing.T) {
+	mux := newTestMux(t)
+	seedDefaultRepo(t, mux)
+
+	// scope + 无前缀版本：补上 scope/ 前缀。
+	rec := doRequest(t, mux, http.MethodPost, "/releases", `{"scope":"cli","version":"v0.9.0","reported_by":" ci "}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	var out Release
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	if out.Version != "cli/v0.9.0" || out.Scope != "cli" {
+		t.Errorf("version/scope = %q / %q", out.Version, out.Scope)
+	}
+	if out.ReportedBy != "ci" {
+		t.Errorf("reported_by = %q, 期望 ci", out.ReportedBy)
+	}
+
+	// 带前缀版本与 scope 冲突 → 400。
+	rec = doRequest(t, mux, http.MethodPost, "/releases", `{"scope":"studio","version":"cli/v0.9.1"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("scope 冲突 = %d, 期望 400（body: %s）", rec.Code, rec.Body.String())
 	}
 }
 

@@ -55,3 +55,59 @@ func TestIsPrerelease(t *testing.T) {
 		}
 	}
 }
+
+func TestBare(t *testing.T) {
+	cases := map[string]string{
+		"cli/v0.12.0":          "v0.12.0",
+		"v1.0.0":               "v1.0.0",
+		"provider/v0.1.0-rc.1": "v0.1.0-rc.1",
+	}
+	for in, want := range cases {
+		if got := Bare(in); got != want {
+			t.Errorf("Bare(%q) = %q, 期望 %q", in, got, want)
+		}
+	}
+}
+
+func TestReleaseVersion(t *testing.T) {
+	cases := []struct {
+		scope, version, defaultScope, want string
+	}{
+		{"cli", "v0.12.0", "root", "cli/v0.12.0"},
+		{"root", "v1.0.0", "root", "v1.0.0"},
+		{"trunk", "v1.0.0", "trunk", "v1.0.0"},
+		{"", "v1.0.0", "root", "v1.0.0"},
+	}
+	for _, c := range cases {
+		if got := ReleaseVersion(c.scope, c.version, c.defaultScope); got != c.want {
+			t.Errorf("ReleaseVersion(%q, %q, %q) = %q, 期望 %q", c.scope, c.version, c.defaultScope, got, c.want)
+		}
+	}
+}
+
+func TestCompare(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want int
+	}{
+		{"v1.0.0", "v1.0.0", 0},
+		{"v1.0.0", "v2.0.0", -1},
+		{"v1.10.0", "v1.2.0", 1},
+		{"v1.0.0-alpha.1", "v1.0.0-alpha.2", -1},
+		{"v1.0.0-alpha.2", "v1.0.0-alpha.10", -1},
+		{"v1.0.0-alpha.1", "v1.0.0", -1},
+		{"v1.0.0-beta.1", "v1.0.0-alpha.9", 1},
+		{"v1.0.0-rc.1", "v1.0.0-beta.2", 1},
+		{"cli/v0.12.0-beta.2", "cli/v0.12.0-beta.10", -1},
+		{"v1.0.0-alpha", "v1.0.0-alpha.1", -1},
+		{"bad", "v1.0.0", -1}, // 非法退化为字典序（"bad" < "v1.0.0"）
+	}
+	for _, c := range cases {
+		if got := Compare(c.a, c.b); got != c.want {
+			t.Errorf("Compare(%q, %q) = %d, 期望 %d", c.a, c.b, got, c.want)
+		}
+		if got := Compare(c.b, c.a); got != -c.want {
+			t.Errorf("Compare(%q, %q) = %d, 期望 %d", c.b, c.a, got, -c.want)
+		}
+	}
+}

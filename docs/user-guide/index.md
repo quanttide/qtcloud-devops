@@ -36,7 +36,7 @@ qtcloud-devops plan status --scope cli
 | 开发 | revision | develop 阶段的修订登记与相关 scope 的版本对位 | `qtcloud-devops develop status` 查看开发状态（v0.12.0-beta.1）；revision 上报由 `build` / `test` 阶段自动完成（v0.12.0-rc.1） |
 | 构建 | artifact | 构建制品元数据（只存元数据，不存二进制） | `qtcloud-devops build status/clean/audit` 本地视图；artifact 上报由 build 阶段自动完成（v0.12.0-rc.1） |
 | 测试 | use-case | 验收用例、验证结论与证据引用（只读计算 `summary`） | `qtcloud-devops test status/clean/audit` 本地视图；use-case 上报由 test 阶段自动完成（v0.12.0-rc.1） |
-| 发布 | release | 发布记录状态机 `staged → published → retired` | `qtcloud-devops release publish/status/audit`；发布记录写入与 `--remote` 读 provider 账本见 v0.12.0-rc.1 |
+| 发布 | release | 发布记录状态机 `staged → published → yanked` | `qtcloud-devops release publish/status/audit`；发布记录写入与 `--remote` 读 provider 账本见 v0.12.0-rc.1 |
 | 部署 | deployment | 部署目标、环境与生效状态（只读计算 `summary`） | `qtcloud-devops deploy init/status/audit` 本地部署能力；deployment 记录上报暂无 CLI 接入 |
 | 跨仓库 | dependency | 版本依赖的跨仓库 scope（`code` 直接代码库引用 / `api` API 间接引用） | `qtcloud-devops deps report/status/check`（v0.12.3 规划）；此前暂无 CLI 接入 |
 | 契约 | contract | 跨阶段规则正本：阶段命令与阈值、版本来源、scope 边界与 `ci_workflow`（见 [契约教程](contract.md)） | `qtcloud-devops contract status`（v0.12.0-beta.1 起；配置 `QTCLOUD_DEVOPS_API_BASE_URL` 时走 provider `GET /contract`） |
@@ -121,11 +121,11 @@ revision 登记（`notes` 说明做到哪，`scopes` 记录相关 scope 的版�
 
 ### Step 6：发布（release）
 
-发布记录状态机 `staged → published → retired`；`version` 带 scope 前缀（如 `cli/v0.14.0`），无前缀的 `v1.0.0` 归仓库 `default_scope`（本仓 `root`）；记录属于仓库 `repo`（缺省 `qtcloud-devops`）。
+发布记录状态机 `staged → published → yanked`；`version` 带 scope 前缀（如 `cli/v0.14.0`），无前缀的 `v1.0.0` 归仓库 `default_scope`（本仓 `root`）；记录属于仓库 `repo`（缺省 `qtcloud-devops`）。`published`（含直发）需账本四件套齐全（plan 完成 + revision / artifact / use-case 已登记）。
 
 - CLI 侧：`qtcloud-devops release publish` / `release status` / `release audit`（当前以 tag / GitHub Release 为主，见 [发布教程](release.md)）。
 - v0.12.0-rc.1 起 `release publish` 按契约 `sources.release.type` 分流：`release` 时先向 provider 登记 `staged`（`POST /releases`），再由 CI 回写 `published`；`release status` / `release audit` 支持 `--remote` 读 provider 账本。
-- 过渡期如需直接写 provider 发布记录（`POST /releases`、`POST /releases/{id}/publish`、`POST /releases/{id}/retire`），接口说明见 `src/provider/docs/release.md`。
+- 过渡期如需直接写 provider 发布记录（`POST /releases`、`POST /releases/{id}/publish`、`POST /releases/{id}/yank`），接口说明见 `src/provider/docs/release.md`。
 
 ### Step 7：部署（deploy）
 
@@ -153,6 +153,8 @@ qtcloud-devops contract status
 
 各版本记录的列表接口：`plans` / `revisions` / `artifacts` / `use-cases` / `deployments` / `dependencies`，
 均挂在 `/repos/{repo}/scopes/{scope}/` 下，按 `version` 升序返回；单版本资源是对应单数路径（`plan` / `revision` / `artifact` / `use-case` / `deployment`）或 `dependencies`。
+
+跨实体的账本与云视图：`GET /repos/{repo}/scopes/{scope}/versions/{version}/ledger`（账本 + `readiness`）、`GET /repos/{repo}/scopes/drift`（契约 ↔ registry 漂移）、`POST /audits` + `GET /audits`、`GET /release-audits`、`GET /scopes`、`GET /deployments`（字段与判定规则见 `src/provider/docs/views.md` 与 `audit.md`）。
 
 ## 文档
 

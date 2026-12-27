@@ -112,3 +112,32 @@ def create_version(
     resp = client.post(f"/repos/{repo}/scopes/{scope}/versions", {"version": version, **fields})
     assert resp.status == 201, resp.text
     return resp.json()
+
+
+def seed_scope_version(
+    client: ApiClient, version: str, scope: str = SCOPE, repo: str = REPO
+) -> None:
+    """登记 scope 与版本（已存在按成功处理）。"""
+    resp = client.post(f"/repos/{repo}/scopes", {"name": scope})
+    assert resp.status in (201, 409), resp.text
+    resp = client.post(f"/repos/{repo}/scopes/{scope}/versions", {"version": version})
+    assert resp.status in (201, 409), resp.text
+
+
+def seed_ledger(
+    client: ApiClient, version: str, scope: str = SCOPE, repo: str = REPO
+) -> None:
+    """为版本补齐账本四件套（plan 完成 + revision / artifact / use-case 已登记）。"""
+    seed_scope_version(client, version, scope, repo)
+    base = f"/repos/{repo}/scopes/{scope}/versions/{version}"
+    resp = client.post(base + "/plan", {"items": [{"title": "seed", "done": True}]})
+    assert resp.status == 201, resp.text
+    resp = client.put(base + "/revision", {"notes": "seed"})
+    assert resp.status == 201, resp.text
+    resp = client.put(base + "/artifact", {"artifacts": [{"name": "seed", "digest": "sha256:seed"}]})
+    assert resp.status == 201, resp.text
+    resp = client.put(
+        base + "/use-case",
+        {"cases": [{"key": "seed", "title": "seed", "status": "passed"}]},
+    )
+    assert resp.status == 201, resp.text

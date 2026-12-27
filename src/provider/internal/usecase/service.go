@@ -194,6 +194,11 @@ func (s *Service) resolveVersion(w http.ResponseWriter, r *http.Request) (repoNa
 	return repoName, scopeName, version, true
 }
 
+// Find 按 (repo, scope, version) 查找用例登记；不存在返回 storage.ErrNotFound。
+func (s *Service) Find(repoName, scopeName, version string) (*UseCase, error) {
+	return s.findUseCase(repoName, scopeName, version)
+}
+
 // findUseCase 按 (repo, scope, version) 查找用例登记；不存在返回 storage.ErrNotFound。
 func (s *Service) findUseCase(repoName, scopeName, version string) (*UseCase, error) {
 	all, err := s.useCases.List()

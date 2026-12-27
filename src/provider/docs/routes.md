@@ -18,7 +18,7 @@
 路径直挂，读端点（鉴权开启时也公开）。返回路由目录数组（顺序为服务注册顺序：
 
 ```
-healthz → contract → registry → plan → revision → artifact → usecase → deployment → dependency → release → routes
+healthz → contract → registry → plan → revision → artifact → usecase → deployment → dependency → release → ledger → drift → audit → view → routes
 ```）：
 
 ```json
@@ -45,7 +45,7 @@ healthz → contract → registry → plan → revision → artifact → usecase
 | `method` | HTTP 方法 |
 | `path` | provider 后端路径（网关 ServicePath） |
 | `gateway_path` | 网关对外路径（`/qtcloud-devops` + `path`） |
-| `query?` | 需要网关透传的查询参数（`GET /releases`：`repo` / `scope` / `status`；`GET .../versions`：`lifecycle`） |
+| `query?` | 需要网关透传的查询参数（`GET /releases`：`repo` / `scope` / `status`；`GET .../versions`：`lifecycle`；`GET /audits`：`repo` / `scope` / `version` / `kind`；`GET /release-audits`：`repo` / `scope`；`GET /scopes`：`repo`；`GET /deployments`：`repo` / `scope`） |
 
 ## 3. 消费方
 

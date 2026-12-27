@@ -200,6 +200,11 @@ func (s *Service) resolveVersion(w http.ResponseWriter, r *http.Request) (repoNa
 	return repoName, scopeName, version, true
 }
 
+// Find 按 (repo, scope, version) 查找构建制品登记；不存在返回 storage.ErrNotFound。
+func (s *Service) Find(repoName, scopeName, version string) (*Artifact, error) {
+	return s.findArtifact(repoName, scopeName, version)
+}
+
 // findArtifact 按 (repo, scope, version) 查找构建制品登记；不存在返回 storage.ErrNotFound。
 func (s *Service) findArtifact(repoName, scopeName, version string) (*Artifact, error) {
 	all, err := s.artifacts.List()

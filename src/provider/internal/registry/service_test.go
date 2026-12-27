@@ -2,6 +2,7 @@ package registry
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -659,5 +660,95 @@ func TestVersionLifecycleFilter(t *testing.T) {
 	}
 	if code, _ := list("?lifecycle=bogus"); code != http.StatusBadRequest {
 		t.Errorf("非法 lifecycle 过滤 = %d, 期望 400", code)
+	}
+}
+
+func TestScopeCIWorkflow(t *testing.T) {
+	mux := newTestMux(t)
+	createRepo(t, mux, "qtcloud-devops")
+	rec := doRequest(t, mux, http.MethodPost, "/repos/qtcloud-devops/scopes",
+		`{"name":"cli","dir":"src/cli","language":"rust","ci_workflow":" release-cli "}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST scope = %d, 期望 201（body: %s）", rec.Code, rec.Body.String())
+	}
+	var out Scope
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	if out.CIWorkflow != "release-cli" {
+		t.Errorf("CIWorkflow = %q, 期望 release-cli", out.CIWorkflow)
+	}
+
+	rec = doRequest(t, mux, http.MethodPatch, "/repos/qtcloud-devops/scopes/cli", `{"ci_workflow":" deploy-cli "}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH ci_workflow = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	if out.CIWorkflow != "deploy-cli" {
+		t.Errorf("PATCH 后 CIWorkflow = %q, 期望 deploy-cli", out.CIWorkflow)
+	}
+
+	rec = doRequest(t, mux, http.MethodPatch, "/repos/qtcloud-devops/scopes/cli", `{"ci_workflow":""}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH 清空 ci_workflow = %d", rec.Code)
+	}
+	out = Scope{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	if out.CIWorkflow != "" {
+		t.Errorf("清空后 CIWorkflow = %q, 期望空", out.CIWorkflow)
+	}
+}
+
+func TestCreateScopeRejectsReservedName(t *testing.T) {
+	mux := newTestMux(t)
+	createRepo(t, mux, "qtcloud-devops")
+	rec := doRequest(t, mux, http.MethodPost, "/repos/qtcloud-devops/scopes", `{"name":"drift"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("保留 scope 名 = %d, 期望 400（body: %s）", rec.Code, rec.Body.String())
+	}
+	if code, msg := decodeError(t, rec); code != "invalid_request" || !strings.Contains(msg, "保留名") {
+		t.Errorf("错误 = %s: %s", code, msg)
+	}
+}
+
+func TestSetLifecycleAndLists(t *testing.T) {
+	st, err := storage.New(storage.Config{Driver: "file", Path: t.TempDir()})
+	if err != nil {
+		t.Fatalf("初始化存储失败: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	mux := http.NewServeMux()
+	svc := NewService(st)
+	svc.Register(mux)
+	createRepo(t, mux, "qtcloud-devops")
+	createScope(t, mux, "qtcloud-devops", "cli")
+	createVersion(t, mux, "qtcloud-devops", "cli", "v1.0.0")
+
+	updated, err := svc.SetLifecycle("qtcloud-devops", "cli", "v1.0.0", LifecycleYanked)
+	if err != nil {
+		t.Fatalf("SetLifecycle: %v", err)
+	}
+	if updated.Lifecycle != LifecycleYanked {
+		t.Errorf("lifecycle = %q, 期望 yanked", updated.Lifecycle)
+	}
+	if _, err := svc.SetLifecycle("qtcloud-devops", "cli", "v9.9.9", LifecycleReleased); !errors.Is(err, storage.ErrNotFound) {
+		t.Errorf("未登记版本 SetLifecycle err = %v, 期望 ErrNotFound", err)
+	}
+
+	versions, err := svc.ListVersions("qtcloud-devops", "cli")
+	if err != nil || len(versions) != 1 || versions[0].Lifecycle != LifecycleYanked {
+		t.Errorf("ListVersions = %+v, err = %v", versions, err)
+	}
+	scopes, err := svc.ListScopes("qtcloud-devops")
+	if err != nil || len(scopes) != 1 || scopes[0].Name != "cli" {
+		t.Errorf("ListScopes = %+v, err = %v", scopes, err)
+	}
+	repos, err := svc.ListRepos()
+	if err != nil || len(repos) != 1 || repos[0].DefaultScope != DefaultScopeName {
+		t.Errorf("ListRepos = %+v, err = %v", repos, err)
 	}
 }

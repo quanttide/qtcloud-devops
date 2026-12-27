@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from support import REPO, create_repo
+from support import REPO, create_repo, seed_ledger
 
 
 def _seed_repo(provider, name: str = REPO, **fields) -> dict:
@@ -82,7 +82,7 @@ def test_create_release_validation_and_conflict(provider) -> None:
         assert resp.error_code() == "invalid_request"
 
     for body in [
-        {"version": "cli/v0.14.0", "status": "retired"},
+        {"version": "cli/v0.14.0", "status": "yanked"},
         {"version": "cli/v0.14.0", "commit": "abc"},
         {"repo": "bad name", "version": "cli/v0.14.0"},
     ]:
@@ -94,6 +94,8 @@ def test_create_release_validation_and_conflict(provider) -> None:
     assert resp.status == 400
     assert resp.error_code() == "invalid_request"
 
+    # 直接创建 published 需账本四件套齐全。
+    seed_ledger(client, "v0.14.0", scope="cli")
     resp = client.post(
         "/releases", {"version": "cli/v0.14.0", "status": "published", "notes": "首发"}
     )
@@ -110,42 +112,65 @@ def test_release_lifecycle_state_machine(provider) -> None:
     _seed_repo(provider)
     client = provider.client
     rid = client.post("/releases", {"version": "cli/v0.14.0"}).json()["id"]
+    seed_ledger(client, "v0.14.0", scope="cli")
 
-    # staged 不能直接 retire
-    resp = client.post(f"/releases/{rid}/retire")
+    # staged 不能直接 yank
+    resp = client.post(f"/releases/{rid}/yank")
     assert resp.status == 409
     assert resp.error_code() == "conflict"
 
-    # staged -> published
+    # staged -> published（需账本四件套齐全）
     resp = client.post(f"/releases/{rid}/publish")
     assert resp.status == 200
     assert resp.json()["status"] == "published"
+    assert client.get(f"/repos/{REPO}/scopes/cli/versions/v0.14.0").json()["lifecycle"] == "released"
 
     # published 不能再次 publish
     resp = client.post(f"/releases/{rid}/publish")
     assert resp.status == 409
     assert resp.error_code() == "conflict"
 
-    # published -> retired
-    resp = client.post(f"/releases/{rid}/retire")
+    # published -> yanked
+    resp = client.post(f"/releases/{rid}/yank")
     assert resp.status == 200
-    assert resp.json()["status"] == "retired"
+    assert resp.json()["status"] == "yanked"
+    assert client.get(f"/repos/{REPO}/scopes/cli/versions/v0.14.0").json()["lifecycle"] == "yanked"
 
-    # retired 是终态
-    assert client.post(f"/releases/{rid}/retire").status == 409
+    # yanked 是终态
+    assert client.post(f"/releases/{rid}/yank").status == 409
     assert client.post(f"/releases/{rid}/publish").status == 409
 
     # 不存在的记录
     missing = client.post("/releases/missing/publish")
     assert missing.status == 404
     assert missing.error_code() == "not_found"
-    assert client.post("/releases/missing/retire").status == 404
+    assert client.post("/releases/missing/yank").status == 404
+
+
+def test_publish_requires_ledger_readiness(provider) -> None:
+    _seed_repo(provider)
+    client = provider.client
+    rid = client.post("/releases", {"version": "cli/v0.13.0"}).json()["id"]
+
+    resp = client.post(f"/releases/{rid}/publish")
+    assert resp.status == 409
+    assert resp.error_code() == "conflict"
+
+    resp = client.post("/releases", {"version": "cli/v0.13.1", "status": "published"})
+    assert resp.status == 409
+    assert resp.error_code() == "conflict"
+
+    seed_ledger(client, "v0.13.0", scope="cli")
+    resp = client.post(f"/releases/{rid}/publish")
+    assert resp.status == 200
+    assert resp.json()["status"] == "published"
 
 
 def test_list_releases_filters(provider) -> None:
     _seed_repo(provider)
     client = provider.client
     a = client.post("/releases", {"version": "cli/v0.14.0"}).json()
+    seed_ledger(client, "v0.15.0", scope="cli")
     b = client.post("/releases", {"version": "cli/v0.15.0", "status": "published"}).json()
     c = client.post("/releases", {"version": "provider/v0.1.0"}).json()
 

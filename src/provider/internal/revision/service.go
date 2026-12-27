@@ -204,6 +204,11 @@ func (s *Service) resolveVersion(w http.ResponseWriter, r *http.Request) (repoNa
 	return repoName, scopeName, version, true
 }
 
+// Find 按 (repo, scope, version) 查找修订登记；不存在返回 storage.ErrNotFound。
+func (s *Service) Find(repoName, scopeName, version string) (*Revision, error) {
+	return s.findRevision(repoName, scopeName, version)
+}
+
 // findRevision 按 (repo, scope, version) 查找修订登记；不存在返回 storage.ErrNotFound。
 func (s *Service) findRevision(repoName, scopeName, version string) (*Revision, error) {
 	all, err := s.revisions.List()

@@ -373,6 +373,11 @@ func (s *Service) resolveVersion(w http.ResponseWriter, r *http.Request) (repoNa
 	return repoName, scopeName, version, true
 }
 
+// Find 按 (repo, scope, version) 查找 plan；不存在返回 storage.ErrNotFound。
+func (s *Service) Find(repoName, scopeName, version string) (*Plan, error) {
+	return s.findPlan(repoName, scopeName, version)
+}
+
 // findPlan 按 (repo, scope, version) 查找 plan；不存在返回 storage.ErrNotFound。
 func (s *Service) findPlan(repoName, scopeName, version string) (*Plan, error) {
 	all, err := s.plans.List()

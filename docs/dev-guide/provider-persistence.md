@@ -17,8 +17,10 @@
 | UseCase | `use_cases` | `use_cases/<id>.json` | `repo.Collection[UseCase]` | `cases` |
 | Deployment | `deployments` | `deployments/<id>.json` | `repo.Collection[Deployment]` | `targets` |
 | Dependency | `dependencies` | `dependencies/<id>.json` | `repo.Collection[Dependency]` | `deps` |
+| Audit | `audits` | `audits/<id>.json` | `repo.Collection[Report]` | `items` |
 
 - `Dependency` 的 `dependents` 反向视图与 `code` 成环检测均扫描 `dependencies` 集合（全量量小，不建二级索引）。
+- 账本（ledger）、漂移（drift）、发布合规（release-audits）、scope 状态（scopes）、部署就绪/漂移（deployments）均为只读聚合视图，不新增集合；发布就绪规则唯一实现位于 `internal/readiness`（release / ledger 共用）。
 
 ## 2. 路由装配与网关
 
@@ -29,13 +31,13 @@
   不再手工维护路由清单；`manifests/terraform/outputs.tf` 的 `apigateway_apis` 审计清单由
   `go test ./internal/handler`（`TestRouteCatalogMatchesTerraformOutputs`）校验，不一致会列出差异。
 - 新增路由：在对应服务 `Routes()` 加一项 → 更新 `manifests/terraform/outputs.tf` → `go test ./...` →
-  部署 provider → 运行 `scripts/api-gateway/deploy.sh`（当前共 47 条网关路由）。
+  部署 provider → 运行 `scripts/api-gateway/deploy.sh`（当前共 54 条网关路由）。
 
 ## 3. 校验实现口径
 
 - JSON 请求体上限 1 MiB，解码用 `DisallowUnknownFields`（未知字段 400）。
 - 名称校验复用 `registry.ValidName`；版本标签校验与预发布 / scope 推导复用 `versiontag`
-  （`Validate` / `IsPrerelease` / `ScopeOf`，release 与 registry 共用；registry 的版本号不带 scope 前缀）。
+  （`Validate` / `IsPrerelease` / `ScopeOf` / `Bare` / `ReleaseVersion` / `Compare`，release / registry / view 共用；registry 的版本号不带 scope 前缀）。
 - provider 自己读写 `quanttide-core` storage，不调用 CLI；不拉取 git、不调云厂商 API、不做扫描（各实体差异见对应 API 文档）。
 
 ## 4. 术语与文档同步
