@@ -22,7 +22,7 @@ qtcloud-devops plan status --scope cli
 ```
 
 - `qtcloud-devops` CLI 是接入 provider 的统一入口：CLI 内部调用 provider HTTP API（`GET /contract`、`/repos/...`、`/releases...`），用户与 CI 直接使用 CLI 命令即可。
-- `QTCLOUD_DEVOPS_API_BASE_URL` 指向线上网关或本地 provider；`GET` 遇 502 / 503 / 504 与网络错误自动重试，写请求不自动重试（网关 504 超时后 FC 可能已处理完成，重试会重复写入）。
+- `QTCLOUD_DEVOPS_API_BASE_URL` 指向线上网关或本地 provider；`GET` 遇 502 / 503 / 504 与网络错误自动重试，写请求不自动重试（网关 504 超时后 FC 可能已处理完成，重试会重复写入）；需要重试时给写请求带 `Idempotency-Key` 请求头：去重窗口（默认 24h）内同键同请求重放首次响应（响应头 `Idempotent-Replayed: true`，不重复写入），同键不同请求返回 409，5xx 不缓存（见 `src/provider/docs/idempotency.md`）。
 - 写操作需要登录：令牌解析优先级 `QTCLOUD_DEVOPS_TOKEN` 环境变量 → 本地凭据文件（0600，与 `qtcloud-auth` CLI 共用）；未登录时写请求被 provider 拒绝（401），CLI 提示先 `auth login`；读请求保持公开。详见 [认证教程](auth.md)。
 - provider HTTP 接口的模型与校验见 [Provider API 参考](../api-references/provider/plan.md) 及 `src/provider/docs/`（`registry.md` / `release.md` / `contract.md`），用于接口设计与排查。
 
@@ -126,6 +126,7 @@ revision 登记（`notes` 说明做到哪，`scopes` 记录相关 scope 的版�
 - CLI 侧：`qtcloud-devops release publish` / `release status` / `release audit`（当前以 tag / GitHub Release 为主，见 [发布教程](release.md)）。
 - v0.12.0-beta.5 起 `release publish` 按契约 `sources.release.type` 分流：`release` 时先向 provider 登记 `staged`（`POST /releases`），再由 CI 回写 `published`；`release status` / `release audit` 支持 `--remote` 读 provider 账本。
 - v0.12.0-beta.5 起 `release status` / `release audit` 以 provider 账本为正本（`tag` 回退 git tag / GitHub Release），发布门禁接入账本 `readiness`。
+- provider 自身发版：`deploy-provider` 在部署并验证 `/healthz` 后用 `scripts/ci/provider-writeback.sh` 回写本次发布事实（artifact 的 ACR digest、revision、use-case 能力快照与 release 状态）；需 workflow secret `QTCLOUD_DEVOPS_TOKEN`，缺失时跳过并 warning（见 [CI 回写 provider](../dev-guide/ci-writeback.md)）。
 - 过渡期如需直接写 provider 发布记录（`POST /releases`、`POST /releases/{id}/publish`、`POST /releases/{id}/yank`），接口说明见 `src/provider/docs/release.md`。
 
 ### Step 7：部署（deploy）

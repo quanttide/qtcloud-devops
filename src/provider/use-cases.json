@@ -1,0 +1,169 @@
+{
+  "cases": [
+    {
+      "key": "provider.healthz",
+      "title": "GET /healthz 返回 status=ok 与当前版本号",
+      "group": "platform",
+      "status": "passed",
+      "criteria": {
+        "given": ["provider 已部署并监听 /healthz"],
+        "when": ["请求 GET /healthz"],
+        "then": ["返回 200 且 status 为 ok", "version 与本次发布版本号一致"]
+      }
+    },
+    {
+      "key": "provider.contract",
+      "title": "GET /contract 下发契约 JSON，scopes 映射转为带 name 的有序数组",
+      "group": "platform",
+      "status": "passed",
+      "criteria": {
+        "given": ["持久层存在契约对象（contract.yaml）"],
+        "when": ["请求 GET /contract"],
+        "then": ["返回 200 且包含 stages / platform / sources / scopes", "未知 YAML 键以 warnings 返回"]
+      }
+    },
+    {
+      "key": "provider.routes",
+      "title": "GET /routes 导出路由目录，与网关脚本、Terraform 审计清单同源",
+      "group": "platform",
+      "status": "passed",
+      "criteria": {
+        "given": ["各服务声明自己的路由表"],
+        "when": ["请求 GET /routes"],
+        "then": ["返回 name / method / path / gateway_path / query", "与 manifests/terraform/outputs.tf 的 apigateway_apis 一致（测试校验）"]
+      }
+    },
+    {
+      "key": "provider.registry",
+      "title": "登记 仓库 → scope → 版本 并可回读、修改 scope 元数据与按 lifecycle 过滤",
+      "group": "model",
+      "status": "passed",
+      "criteria": {
+        "given": ["provider 存储可用"],
+        "when": ["依次 POST /repos、/repos/{repo}/scopes、/repos/{repo}/scopes/{scope}/versions 并回读"],
+        "then": ["重复登记返回 409", "PATCH scope 可更新 dir / language / package / ci_workflow", "GET versions?lifecycle= 按生命周期过滤"]
+      }
+    },
+    {
+      "key": "provider.plan",
+      "title": "版本规划按版本锚定：创建 / 追加 / 修改 / 完成 / 清理 / 删除，progress 只读重算",
+      "group": "model",
+      "status": "passed",
+      "criteria": {
+        "given": ["版本已在 registry 登记"],
+        "when": ["通过 /plan、/plan/items、/plan/clean 等端点维护条目"],
+        "then": ["同一版本至多一个 plan，重复创建 409", "每个条目可带 category 与 use_case_keys（校验能力存在）", "响应 progress 由 done/total 实时计算"]
+      }
+    },
+    {
+      "key": "provider.revision",
+      "title": "代码修订登记按版本锚定，PUT 整份幂等 upsert",
+      "group": "model",
+      "status": "passed",
+      "criteria": {
+        "given": ["版本已在 registry 登记"],
+        "when": ["PUT /repos/{repo}/scopes/{scope}/versions/{version}/revision"],
+        "then": ["首次上报 201，覆盖上报 200 且保留 id / created_at", "响应 scopes 恒为数组"]
+      }
+    },
+    {
+      "key": "provider.artifact",
+      "title": "构建制品登记只存元数据（name / digest 必填），PUT 整份幂等 upsert",
+      "group": "model",
+      "status": "passed",
+      "criteria": {
+        "given": ["版本已在 registry 登记"],
+        "when": ["PUT /repos/{repo}/scopes/{scope}/versions/{version}/artifact"],
+        "then": ["不存二进制、不校验 digest 与文件一致", "首次 201，覆盖 200 且保留 id / created_at"]
+      }
+    },
+    {
+      "key": "provider.use-case",
+      "title": "用例能力快照按版本锚定：key 点分命名空间、group 分组、criteria 判定规则、status 验证结论",
+      "group": "model",
+      "status": "passed",
+      "criteria": {
+        "given": ["版本已在 registry 登记"],
+        "when": ["PUT /repos/{repo}/scopes/{scope}/versions/{version}/use-case 整份上报"],
+        "then": ["非法 key 格式 400", "提供 criteria 时至少一条 then", "响应附带只读 summary（total / planned / passed / failed / skipped）"]
+      }
+    },
+    {
+      "key": "provider.use-case-catalog",
+      "title": "能力全貌 catalog 按 key 跨版本聚合：最新状态与证据、覆盖版本、缺口与不一致 warnings",
+      "group": "model",
+      "status": "passed",
+      "criteria": {
+        "given": ["scope 下多个版本已登记 use-case 快照"],
+        "when": ["请求 GET /repos/{repo}/scopes/{scope}/use-cases/catalog"],
+        "then": ["capabilities 按最新覆盖版本的顺序排列", "missing_versions 列出有快照但缺该 key 的版本", "同 key 跨版本 title / group / criteria 不一致记入 warnings"]
+      }
+    },
+    {
+      "key": "provider.deployment",
+      "title": "部署登记记录目标、环境与生效状态（pending / deployed / failed / retired）",
+      "group": "model",
+      "status": "passed",
+      "criteria": {
+        "given": ["版本已在 registry 登记"],
+        "when": ["PUT /repos/{repo}/scopes/{scope}/versions/{version}/deployment 上报目标清单"],
+        "then": ["同一 Deployment 内目标 name 唯一", "响应附带只读 summary 计数"]
+      }
+    },
+    {
+      "key": "provider.dependency",
+      "title": "跨仓库 scope 依赖登记（code / api），支持正向与反向 dependents 查询",
+      "group": "model",
+      "status": "passed",
+      "criteria": {
+        "given": ["源与目标 scope / 版本均已登记"],
+        "when": ["PUT /repos/{repo}/scopes/{scope}/versions/{version}/dependencies"],
+        "then": ["code 边成环被拒绝（400）", "自依赖被拒绝", "GET .../dependents 返回反向依赖"]
+      }
+    },
+    {
+      "key": "provider.release",
+      "title": "发布记录状态机 staged → published → yanked，状态变更回写 registry Version.lifecycle",
+      "group": "lifecycle",
+      "status": "passed",
+      "criteria": {
+        "given": ["版本已在 registry 登记，且存在对应发布记录"],
+        "when": ["POST /releases/{id}/publish 或 /yank"],
+        "then": ["published 需账本四件套齐全（plan 完成 + revision / artifact / use-case 已登记），不满足 409 并列缺项", "yanked 为终态不可逆", "lifecycle 按 staged→planned / published→released / yanked→yanked 回写"]
+      }
+    },
+    {
+      "key": "provider.ledger",
+      "title": "版本账本一次返回 plan / revision / artifact / use-case / release 与只读 readiness",
+      "group": "lifecycle",
+      "status": "passed",
+      "criteria": {
+        "given": ["版本已在 registry 登记"],
+        "when": ["请求 GET /repos/{repo}/scopes/{scope}/versions/{version}/ledger"],
+        "then": ["缺少的记录以 null 返回", "readiness 只看四件套并列出缺项"]
+      }
+    },
+    {
+      "key": "provider.write-auth",
+      "title": "写端点（POST / PUT / PATCH / DELETE）需 qtcloud-auth Bearer 令牌，读端点公开",
+      "group": "security",
+      "status": "passed",
+      "criteria": {
+        "given": ["QDEV_OPS_AUTH_ENABLED=true"],
+        "when": ["不带或带无效令牌调用写端点"],
+        "then": ["返回 401 且错误体为 {\"error\":{\"code\",\"message\"}}", "GET / HEAD / OPTIONS 不鉴权", "鉴权开启时 reported_by 由令牌身份推导"]
+      }
+    },
+    {
+      "key": "provider.idempotency",
+      "title": "写请求带 Idempotency-Key 时按幂等键去重与重放，同键不同请求返回 409",
+      "group": "reliability",
+      "status": "passed",
+      "criteria": {
+        "given": ["QDEV_OPS_IDEMPOTENCY_TTL 大于 0（默认 24h）"],
+        "when": ["去重窗口内以相同 Idempotency-Key 重复同一写请求"],
+        "then": ["重放首次响应并带 Idempotent-Replayed: true，不重复写入", "同键不同方法 / 路径 / 请求体返回 409 conflict", "5xx 响应不缓存（重试可重新执行）"]
+      }
+    }
+  ]
+}

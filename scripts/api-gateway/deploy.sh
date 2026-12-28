@@ -13,6 +13,7 @@
 #
 # 鉴权头必须显式透传：API 网关默认不透传 Authorization，需声明 RequestParameter
 # (Location=HEAD) 并用 ServiceParametersMap 映射到后端同名头，否则 provider 收不到凭据。
+# 幂等键 `Idempotency-Key` 同理：不透传则写请求的幂等键在网关层就丢了。
 # 查询参数同理：需要声明 RequestParameter (Location=QUERY) 并映射，否则网关会丢掉
 # ?repo=...&scope=...&status=...（发布记录列表过滤）与 ?lifecycle=...（版本列表过滤）。
 #
@@ -78,9 +79,10 @@ build_params() {
 import json, sys
 req, svc, mapping = [], [], []
 if sys.argv[1] == "1":
-    req.append({"ApiParameterName":"Authorization","Location":"HEAD","ParameterType":"String","Required":"OPTIONAL","DefaultValue":""})
-    svc.append({"ServiceParameterName":"Authorization","Location":"HEAD","ParameterType":"STRING","ParameterCatalog":"REQUEST"})
-    mapping.append({"ServiceParameterName":"Authorization","RequestParameterName":"Authorization"})
+    for header in ["Authorization", "Idempotency-Key"]:
+        req.append({"ApiParameterName":header,"Location":"HEAD","ParameterType":"String","Required":"OPTIONAL","DefaultValue":""})
+        svc.append({"ServiceParameterName":header,"Location":"HEAD","ParameterType":"STRING","ParameterCatalog":"REQUEST"})
+        mapping.append({"ServiceParameterName":header,"RequestParameterName":header})
 for name in [x for x in sys.argv[2].split(",") if x]:
     req.append({"ApiParameterName":name,"Location":"QUERY","ParameterType":"String","Required":"OPTIONAL","DefaultValue":""})
     svc.append({"ServiceParameterName":name,"Location":"QUERY","ParameterType":"STRING","ParameterCatalog":"REQUEST"})

@@ -18,6 +18,7 @@
 | Deployment | `deployments` | `deployments/<id>.json` | `repo.Collection[Deployment]` | `targets` |
 | Dependency | `dependencies` | `dependencies/<id>.json` | `repo.Collection[Dependency]` | `deps` |
 | Audit | `audits` | `audits/<id>.json` | `repo.Collection[Report]` | `items` |
+| Idempotency | `idempotency` | `idempotency/<sha256(key)>.json` | `repo.Collection[Record]`（`Get / Put / Delete`，ID 由幂等键哈希给定） | — |
 
 - `Dependency` 的 `dependents` 反向视图与 `code` 成环检测均扫描 `dependencies` 集合（全量量小，不建二级索引）。
 - 账本（ledger）、漂移（drift）、发布合规（release-audits）、scope 状态（scopes）、部署就绪/漂移（deployments）均为只读聚合视图，不新增集合；发布就绪规则唯一实现位于 `internal/readiness`（release / ledger 共用）。
@@ -27,6 +28,8 @@
 - 每个服务用 `Routes() []routes.Route` 声明路由表（ApiName / 方法 / 路径 / 查询参数 / Handler），
   `Register(*http.ServeMux)` 由同一路由表驱动（`internal/routes.Register`）；`handler.NewApp` 用
   `server.App.Mount` 挂载各服务并聚合路由表，同时注册 `GET /routes` 导出目录（单一来源，见 `src/provider/docs/routes.md`）。
+- 中间件顺序：`CORS` → 写鉴权（`QDEV_OPS_AUTH_ENABLED`）→ 幂等（`internal/idempotency`，写方法带 `Idempotency-Key` 时去重与重放，见 `src/provider/docs/idempotency.md`）→ 路由；
+  CORS 白名单放行 `Authorization` / `Content-Type` / `If-Match` / `Idempotency-Key`。
 - `scripts/api-gateway/deploy.sh` 运行时从 provider `GET /routes` 读取路由目录生成网关登记项，
   不再手工维护路由清单；`manifests/terraform/outputs.tf` 的 `apigateway_apis` 审计清单由
   `go test ./internal/handler`（`TestRouteCatalogMatchesTerraformOutputs`）校验，不一致会列出差异。
@@ -35,7 +38,7 @@
 
 ## 3. 校验实现口径
 
-- JSON 请求体上限 1 MiB，解码用 `DisallowUnknownFields`（未知字段 400）。
+- JSON 请求体上限 1 MiB，解码用 `DisallowUnknownFields`（未知字段 400）；幂等记录也只看 1 MiB 内的请求体（超过则跳过幂等）。
 - 名称校验复用 `registry.ValidName`；版本标签校验与预发布 / scope 推导复用 `versiontag`
   （`Validate` / `IsPrerelease` / `ScopeOf` / `Bare` / `ReleaseVersion` / `Compare`，release / registry / view 共用；registry 的版本号不带 scope 前缀）。
 - provider 自己读写 `quanttide-core` storage，不调用 CLI；不拉取 git、不调云厂商 API、不做扫描（各实体差异见对应 API 文档）。

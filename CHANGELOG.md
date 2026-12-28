@@ -4,6 +4,8 @@
 
 ### Added
 
+- provider 写端点幂等支持：`POST` / `PUT` / `PATCH` / `DELETE` 带 `Idempotency-Key` 头时按幂等键去重与重放（去重窗口 `QDEV_OPS_IDEMPOTENCY_TTL` 默认 24h；同键同请求重放首次响应并带 `Idempotent-Replayed: true`，同键不同请求 409，5xx 不缓存；记录存 `idempotency` 集合，ID 为幂等键 SHA-256）；中间件顺序 CORS → 写鉴权 → 幂等，CORS 白名单放行该头，`scripts/api-gateway/deploy.sh` 同步透传 `Idempotency-Key`（需重跑脚本刷网关配置生效）；设计文档 `src/provider/docs/idempotency.md`
+- `deploy-provider` CI 回写 provider：新增 `scripts/ci/provider-writeback.sh`，部署并验证 `/healthz` 后上报 artifact（ACR digest）、revision（CHANGELOG 版本段）、use-case（`src/provider/use-cases.json` 能力快照，15 条 provider 能力）与 release 状态（确保 staged 记录并 publish，账本未就绪 409 只 warning）；workflow 输出版本镜像 digest 供回写，secret `QTCLOUD_DEVOPS_TOKEN` 缺失时跳过并 warning；文档 `docs/dev-guide/ci-writeback.md`
 - provider 接入系统级 API 网关：`api.quanttide.com/qtcloud-devops` 下登记 55 条 `/qtcloud-devops/*` 路由（新 `scripts/api-gateway/deploy.sh` 幂等脚本，透传 `Authorization` 与 `repo`/`scope`/`status`/`lifecycle`/`version`/`kind` 查询参数；路由目录由 provider `GET /routes` 单一来源生成）；`manifests/terraform/outputs.tf` 记录 `apigateway_domain` 与 `apigateway_apis` 审计清单（由测试校验）
 - `use-case` 能力清单精确化：`key` 定为跨版本稳定能力标识（点分命名空间，provider 校验格式）；条目新增可选 `group` 与 `criteria`（`given` / `when` / `then`，至少一条 `then`）；`cases` 顺序即优先级并落库保留，每版本记录按能力清单快照（缺项 = 未验证，旧记录缺字段兼容读取）
 - `GET /repos/{repo}/scopes/{scope}/use-cases/catalog`：跨版本能力全貌（按 `key` 聚合最新状态与证据、覆盖版本、`missing_versions` 缺口与同 key 跨版本不一致的 `warnings`）

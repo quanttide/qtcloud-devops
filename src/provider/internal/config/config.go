@@ -43,6 +43,10 @@ type Config struct {
 	AuthTimeout time.Duration
 	// 令牌校验结果缓存时长（QDEV_OPS_AUTH_CACHE_TTL，默认 5m）；<=0 关闭缓存。
 	AuthCacheTTL time.Duration
+
+	// 写端点幂等键去重窗口（QDEV_OPS_IDEMPOTENCY_TTL，默认 24h）；<=0 关闭幂等。
+	// 开启后写请求带 Idempotency-Key 头时按幂等键去重与重放（见 docs/idempotency.md）。
+	IdempotencyTTL time.Duration
 }
 
 // Warnings 返回启动期配置告警（如鉴权配置缺失），由 main 打印。
@@ -72,6 +76,7 @@ func Load() *Config {
 		AuthIssuer:         env.BaseURL("QDEV_OPS_AUTH_ISSUER", "https://api.quanttide.com/qtcloud-auth"),
 		AuthTimeout:        env.Duration("QDEV_OPS_AUTH_TIMEOUT", 10*time.Second),
 		AuthCacheTTL:       env.Duration("QDEV_OPS_AUTH_CACHE_TTL", 5*time.Minute),
+		IdempotencyTTL:     env.Duration("QDEV_OPS_IDEMPOTENCY_TTL", 24*time.Hour),
 	}
 }
 

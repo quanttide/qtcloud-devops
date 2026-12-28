@@ -42,6 +42,7 @@ project:
     - title: 开发指南
       children:
         - file: dev-guide/provider-persistence.md
+        - file: dev-guide/ci-writeback.md
         - file: dev-guide/governance-triangle.md
         - file: dev-guide/dependency-data-flow.md
         - file: dev-guide/plan-migration.md

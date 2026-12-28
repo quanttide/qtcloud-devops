@@ -421,3 +421,89 @@ func TestAuthIdentityDerivesReportedBy(t *testing.T) {
 		t.Errorf("修改条目的 reported_by = %q, 期望 alice", plan.ReportedBy)
 	}
 }
+
+// doIdempotentRequest 发一个带 Idempotency-Key 的写请求（key 为空时不带）。
+func doIdempotentRequest(h http.Handler, method, path, body, key string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if key != "" {
+		req.Header.Set("Idempotency-Key", key)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+// TestIdempotencyKeyReplaysPlanItemCreate 验证写端点幂等：同键同请求重放原响应，
+// 同键不同请求 409，未带幂等键不参与去重。
+func TestIdempotencyKeyReplaysPlanItemCreate(t *testing.T) {
+	h := newTestAppWithConfig(t, func(cfg *config.Config) {
+		cfg.IdempotencyTTL = time.Hour
+	})
+
+	for _, step := range []struct{ method, path, body string }{
+		{http.MethodPost, "/repos", `{"name":"qtcloud-devops"}`},
+		{http.MethodPost, "/repos/qtcloud-devops/scopes", `{"name":"cli","dir":"src/cli","language":"rust"}`},
+		{http.MethodPost, "/repos/qtcloud-devops/scopes/cli/versions", `{"version":"v0.14.0"}`},
+	} {
+		if rec := doIdempotentRequest(h, step.method, step.path, step.body, ""); rec.Code != http.StatusCreated {
+			t.Fatalf("%s %s = %d, 期望 201（body: %s）", step.method, step.path, rec.Code, rec.Body.String())
+		}
+	}
+
+	planPath := "/repos/qtcloud-devops/scopes/cli/versions/v0.14.0/plan"
+	if rec := doIdempotentRequest(h, http.MethodPost, planPath, `{}`, ""); rec.Code != http.StatusCreated {
+		t.Fatalf("POST plan = %d, 期望 201（body: %s）", rec.Code, rec.Body.String())
+	}
+
+	itemsPath := planPath + "/items"
+	first := doIdempotentRequest(h, http.MethodPost, itemsPath, `{"title":"接入幂等"}`, "item-1")
+	second := doIdempotentRequest(h, http.MethodPost, itemsPath, `{"title":"接入幂等"}`, "item-1")
+	if first.Code != http.StatusCreated || second.Code != http.StatusCreated {
+		t.Fatalf("POST items 状态码 = %d / %d, 期望 201 / 201", first.Code, second.Code)
+	}
+	if first.Body.String() != second.Body.String() {
+		t.Errorf("重放响应体不一致：%q vs %q", first.Body.String(), second.Body.String())
+	}
+	if got := second.Header().Get("Idempotent-Replayed"); got != "true" {
+		t.Errorf("重放响应 Idempotent-Replayed = %q, 期望 true", got)
+	}
+
+	// 同键不同请求：409 conflict，不再写入第二条。
+	reuse := doIdempotentRequest(h, http.MethodPost, itemsPath, `{"title":"另一个条目"}`, "item-1")
+	if reuse.Code != http.StatusConflict {
+		t.Fatalf("同键不同请求 = %d, 期望 409（body: %s）", reuse.Code, reuse.Body.String())
+	}
+	if code, _ := decodeAuthError(t, reuse); code != "conflict" {
+		t.Errorf("错误码 = %q, 期望 conflict", code)
+	}
+
+	// 回读 plan：只有 1 条（重放与冲突都没有重复写入）。
+	list := doIdempotentRequest(h, http.MethodGet, planPath, "", "")
+	var plan struct {
+		Items []struct {
+			Title string `json:"title"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(list.Body.Bytes(), &plan); err != nil {
+		t.Fatalf("plan 响应不是合法 JSON: %v", err)
+	}
+	if len(plan.Items) != 1 {
+		t.Fatalf("plan 条目数 = %d, 期望 1", len(plan.Items))
+	}
+
+	// 换用新幂等键可正常新增。
+	third := doIdempotentRequest(h, http.MethodPost, itemsPath, `{"title":"另一个条目"}`, "item-2")
+	if third.Code != http.StatusCreated {
+		t.Fatalf("新幂等键 POST items = %d, 期望 201（body: %s）", third.Code, third.Body.String())
+	}
+
+	// 浏览器跨源预检需放行 Idempotency-Key 请求头。
+	preflight := httptest.NewRequest(http.MethodOptions, planPath, nil)
+	preflight.Header.Set("Origin", "https://studio.example.com")
+	preflight.Header.Set("Access-Control-Request-Method", "POST")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, preflight)
+	if got := rec.Header().Get("Access-Control-Allow-Headers"); !strings.Contains(got, "Idempotency-Key") {
+		t.Errorf("Access-Control-Allow-Headers = %q, 应包含 Idempotency-Key", got)
+	}
+}

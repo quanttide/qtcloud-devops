@@ -38,6 +38,7 @@ go run ./cmd/server
 #   QDEV_OPS_AUTH_ISSUER       身份云基址（默认 https://api.quanttide.com/qtcloud-auth；校验走 {issuer}/userinfo）
 #   QDEV_OPS_AUTH_TIMEOUT      令牌校验请求超时（默认 10s）
 #   QDEV_OPS_AUTH_CACHE_TTL    校验成功结果缓存时长（默认 5m；<=0 关闭）
+#   QDEV_OPS_IDEMPOTENCY_TTL   写端点幂等键去重窗口（默认 24h；<=0 关闭幂等）
 ```
 
 生产走 OSS 驱动：
@@ -54,14 +55,17 @@ go run ./cmd/server
 `go vet/test` 与版本/CHANGELOG 对齐校验 → Docker 多阶段构建（`Dockerfile`）→ 镜像推 ACR
 （`quanttide/qtcloud-devops-provider`，不可变 tag `<版本>-<短 commit>`）→
 `terraform apply`（`manifests/terraform/provider.tf`，FC 3.0 `custom-container` + HTTP 触发器）→
-回读 `/healthz`。前置：ACR 仓库由主账号创建（PUBLIC，FC 免凭证直拉）；
+回读 `/healthz` → CI 回写 provider（`scripts/ci/provider-writeback.sh`：artifact digest / revision /
+use-case 能力快照 / release published，需 workflow secret `QTCLOUD_DEVOPS_TOKEN`，缺失时跳过并 warning）。
+前置：ACR 仓库由主账号创建（PUBLIC，FC 免凭证直拉）；
 数据桶 `qtcloud-devops-provider` 只存运行时数据（契约 / 发布记录 / 注册表），代码走 ACR 不进桶。
 
 FC 环境变量：`QDEV_OPS_ADDR=:8080`、`QDEV_OPS_STORAGE_DRIVER=oss`、
 `QDEV_OPS_STORAGE_PATH=qtcloud-devops-provider`、`QDEV_OPS_AUTH_ENABLED=true`、
 `QDEV_OPS_AUTH_ISSUER=https://api.quanttide.com/qtcloud-auth`、`QTCLOUD_OSS_*`（凭证由 workflow secrets 经 `TF_VAR_*` 注入）。
 
-写端点鉴权（Bearer 令牌、错误体、身份推导）详见 `docs/auth.md`。
+写端点鉴权（Bearer 令牌、错误体、身份推导）详见 `docs/auth.md`；CI 回写流程与能力快照约定见
+[../../docs/dev-guide/ci-writeback.md](../../docs/dev-guide/ci-writeback.md)。
 
 ## API
 
@@ -70,6 +74,10 @@ FC 环境变量：`QDEV_OPS_ADDR=:8080`、`QDEV_OPS_STORAGE_DRIVER=oss`、
 `scripts/api-gateway/deploy.sh` 动态读取后登记并发布到 `RELEASE`；FC HTTP 触发器只是直连入口，不对外依赖）。
 
 路径直挂，**不带 `/api` 前缀**（生态约定，对齐各 provider）。
+
+写方法（`POST` / `PUT` / `PATCH` / `DELETE`）可带 `Idempotency-Key` 请求头做幂等去重：去重窗口（默认 24h）内同键同请求
+重放首次响应（带 `Idempotent-Replayed: true`、不重复执行），同键不同请求返回 409 conflict，5xx 不缓存；
+读方法不参与。详见 [docs/idempotency.md](docs/idempotency.md)（网关脚本已透传该头）。
 
 | 端点 | 说明 |
 |------|------|
@@ -136,7 +144,7 @@ FC 环境变量：`QDEV_OPS_ADDR=:8080`、`QDEV_OPS_STORAGE_DRIVER=oss`、
 [../../docs/api-references/provider/artifact.md](../../docs/api-references/provider/artifact.md)；用例（use case）设计见
 [../../docs/api-references/provider/use-case.md](../../docs/api-references/provider/use-case.md)；部署（deployment）设计见
 [../../docs/api-references/provider/deployment.md](../../docs/api-references/provider/deployment.md)；依赖（dependency）设计见
-[../../docs/api-references/provider/dependency.md](../../docs/api-references/provider/dependency.md)；契约来源、扩展字段与校验见 [docs/contract.md](docs/contract.md)；路由目录单一来源与网关生成见 [docs/routes.md](docs/routes.md)；账本 / 漂移 / 云视图见 [docs/views.md](docs/views.md)；审计报告与发布合规审计见 [docs/audit.md](docs/audit.md)。
+[../../docs/api-references/provider/dependency.md](../../docs/api-references/provider/dependency.md)；契约来源、扩展字段与校验见 [docs/contract.md](docs/contract.md)；路由目录单一来源与网关生成见 [docs/routes.md](docs/routes.md)；写端点幂等键见 [docs/idempotency.md](docs/idempotency.md)；账本 / 漂移 / 云视图见 [docs/views.md](docs/views.md)；审计报告与发布合规审计见 [docs/audit.md](docs/audit.md)。
 
 ## 目录
 
@@ -148,6 +156,7 @@ src/provider/
     ├── config/config.go     环境变量（core config）
     ├── version/version.go   版本常量
     ├── handler/router.go    NewApp：server.App + CORS + /healthz + 各资源路由
+    ├── idempotency/         写端点幂等键去重（Idempotency-Key 中间件 + tests）
     ├── registry/            仓库 / scope / 版本注册表（model / service / tests）
     ├── plan/                版本规划（model / service / tests）
     ├── revision/            代码修订登记（model / service / tests）

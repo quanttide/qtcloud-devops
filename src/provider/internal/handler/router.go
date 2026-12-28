@@ -17,6 +17,7 @@ import (
 	"github.com/quanttide/qtcloud-devops/provider/internal/dependency"
 	"github.com/quanttide/qtcloud-devops/provider/internal/deployment"
 	"github.com/quanttide/qtcloud-devops/provider/internal/drift"
+	"github.com/quanttide/qtcloud-devops/provider/internal/idempotency"
 	"github.com/quanttide/qtcloud-devops/provider/internal/ledger"
 	"github.com/quanttide/qtcloud-devops/provider/internal/plan"
 	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
@@ -40,10 +41,17 @@ type routeService interface {
 // + GET /routes（聚合各服务路由表后的路由目录，供网关脚本与 Terraform 审计清单生成/校验）。
 func NewApp(cfg *config.Config, st storage.Storage) *server.App {
 	app := server.New()
-	app.Use(httpx.CORS{AllowedOrigins: cfg.AllowedOrigins}.Middleware)
+	app.Use(httpx.CORS{
+		AllowedOrigins: cfg.AllowedOrigins,
+		AllowHeaders:   []string{"Authorization", "Content-Type", "If-Match", idempotency.Header},
+	}.Middleware)
 	if cfg.AuthEnabled {
 		verifier := auth.NewUserInfoVerifier(cfg.AuthIssuer, cfg.AuthTimeout, cfg.AuthCacheTTL)
 		app.Use(auth.RequireWriteAuth(verifier))
+	}
+	if cfg.IdempotencyTTL > 0 {
+		// 幂等中间件在鉴权内层：重放前也须先通过写鉴权。
+		app.Use(idempotency.New(st, cfg.IdempotencyTTL).Wrap)
 	}
 	app.Healthz(func() map[string]any {
 		return map[string]any{

@@ -1,12 +1,14 @@
 # 部署 provider：推送 provider/v* tag 时先过质量门禁与版本对齐，再构建镜像推 ACR，
-# 最后 Terraform apply 到阿里云 FC，回读 /healthz。
+# 最后 Terraform apply 到阿里云 FC，回读 /healthz，并把本次发布事实回写 provider
+# （artifact digest / revision / use-case / release published，脚本 scripts/ci/provider-writeback.sh）。
 #
 # 前置条件：
 #   - ACR 个人版仓库 quanttide/qtcloud-devops-provider 已由主账号创建（PUBLIC，FC 免凭证直拉）；
 #     本 workflow 不创建仓库（CI 的 RAM 用户无 ACR 管理权限）
 #   - OSS 状态桶 quanttide-terraform-state 已存在；provider 数据桶 qtcloud-devops-provider 已存在
 # 所需 secrets（org 级）：ALIYUN_ACCESS_KEY_ID / ALIYUN_ACCESS_KEY_SECRET /
-#   ALIYUN_ACR_USERNAME / ALIYUN_ACR_PASSWORD / ALIYUN_ACR_REGISTRY
+#   ALIYUN_ACR_USERNAME / ALIYUN_ACR_PASSWORD / ALIYUN_ACR_REGISTRY /
+#   QTCLOUD_DEVOPS_TOKEN（qtcloud-auth 令牌，provider 写端点鉴权；缺失时跳过回写并 warning）
 #
 # 镜像 tag 用 <版本>-<短 commit>，不复用同一串：FC 对同一 tag 不重拉镜像，
 # 同版本重发会停在老镜像上。
@@ -72,6 +74,9 @@ jobs:
     name: Build & Push Image
     runs-on: ubuntu-latest
     needs: [quality-gate, version-gate]
+    outputs:
+      # 镜像 digest 供 deploy 阶段的 provider 回写（artifact）使用。
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -94,6 +99,7 @@ jobs:
           password: ${{ secrets.ALIYUN_ACR_PASSWORD }}
 
       - name: Build and Push
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: src/provider
@@ -118,6 +124,8 @@ jobs:
       # provider 运行时访问数据桶的 AK/SK（注入 FC 环境变量）
       TF_VAR_oss_access_key_id: ${{ secrets.ALIYUN_ACCESS_KEY_ID }}
       TF_VAR_oss_access_key_secret: ${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}
+      # 回写 provider 的写鉴权令牌（缺失时回写步骤跳过并 warning）
+      QTCLOUD_DEVOPS_TOKEN: ${{ secrets.QTCLOUD_DEVOPS_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -160,9 +168,28 @@ jobs:
         run: |
           URL=$(terraform output -raw provider_http_url)
           echo "qtcloud-devops provider 地址：$URL"
+          echo "PROVIDER_URL=$URL" >> "$GITHUB_ENV"
           for i in $(seq 1 10); do
             if curl -fsS -m 30 "$URL/healthz"; then exit 0; fi
             sleep 15
           done
           echo "✗ /healthz 无响应，函数未起来"
           exit 1
+
+      - name: Provider Writeback
+        if: env.QTCLOUD_DEVOPS_TOKEN != ''
+        env:
+          ACCESS_TOKEN: ${{ secrets.QTCLOUD_DEVOPS_TOKEN }}
+          DIGEST: ${{ needs.build-image.outputs.digest }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          IDEMPOTENCY_SCOPE: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          export VERSION="${GITHUB_REF_NAME#provider/}"
+          # TF_VAR_image 由前一个步骤写入 GITHUB_ENV（ACR 不可变 tag 全名）
+          export IMAGE="$TF_VAR_image"
+          bash scripts/ci/provider-writeback.sh
+
+      - name: Provider Writeback Skipped
+        if: env.QTCLOUD_DEVOPS_TOKEN == ''
+        run: |
+          echo "::warning::未配置 QTCLOUD_DEVOPS_TOKEN secret，跳过 provider 回写（artifact / revision / use-case / release）"
