@@ -17,41 +17,63 @@ import (
 //	无权限   → 403 {"error":{"code":"forbidden","message":"..."}}
 //	认证服务不可用 → 503 {"error":{"code":"auth_unavailable","message":"..."}}
 func RequireWriteAuth(verifier Verifier) func(http.Handler) http.Handler {
+	return wrapAuth(verifier, false)
+}
+
+// RequireAuth 拦截所有方法（含 GET / HEAD / OPTIONS）的请求，其余语义同 RequireWriteAuth。
+// 用于按次计费的读端点（如 LLM 生成的 ROADMAP/TODO Markdown）。
+func RequireAuth(verifier Verifier) func(http.Handler) http.Handler {
+	return wrapAuth(verifier, true)
+}
+
+func wrapAuth(verifier Verifier, allMethods bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if isSafeMethod(r.Method) || verifier == nil {
+			if verifier == nil || (!allMethods && isSafeMethod(r.Method)) {
 				next.ServeHTTP(w, r)
 				return
 			}
-			token := bearerToken(r.Header.Get("Authorization"))
-			if token == "" {
-				w.Header().Set("WWW-Authenticate", "Bearer")
-				writeAuthError(w, http.StatusUnauthorized, "unauthorized", "缺少访问令牌")
+			authenticated, ok := EnsureAuth(verifier, w, r)
+			if !ok {
 				return
 			}
-			identity, err := verifier.Verify(r.Context(), token)
-			if err != nil {
-				var verifyErr *VerifyError
-				if errors.As(err, &verifyErr) {
-					switch verifyErr.Kind {
-					case KindForbidden:
-						writeAuthError(w, http.StatusForbidden, "forbidden", verifyErr.Message)
-					case KindUnavailable:
-						writeAuthError(w, http.StatusServiceUnavailable, "auth_unavailable", verifyErr.Message)
-					default:
-						w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
-						writeAuthError(w, http.StatusUnauthorized, "invalid_token", verifyErr.Message)
-					}
-					return
-				}
-				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
-				writeAuthError(w, http.StatusUnauthorized, "invalid_token", "令牌无效或已过期")
-				return
-			}
-			ctx := WithIdentity(r.Context(), identity)
-			next.ServeHTTP(w, r.WithContext(ctx))
+			next.ServeHTTP(w, authenticated)
 		})
 	}
+}
+
+// EnsureAuth 校验请求的 Bearer 令牌并把身份注入请求上下文；失败时已写响应。
+// verifier 为 nil 表示鉴权未启用，直接放行。
+func EnsureAuth(verifier Verifier, w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+	if verifier == nil {
+		return r, true
+	}
+	token := bearerToken(r.Header.Get("Authorization"))
+	if token == "" {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		writeAuthError(w, http.StatusUnauthorized, "unauthorized", "缺少访问令牌")
+		return nil, false
+	}
+	identity, err := verifier.Verify(r.Context(), token)
+	if err != nil {
+		var verifyErr *VerifyError
+		if errors.As(err, &verifyErr) {
+			switch verifyErr.Kind {
+			case KindForbidden:
+				writeAuthError(w, http.StatusForbidden, "forbidden", verifyErr.Message)
+			case KindUnavailable:
+				writeAuthError(w, http.StatusServiceUnavailable, "auth_unavailable", verifyErr.Message)
+			default:
+				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+				writeAuthError(w, http.StatusUnauthorized, "invalid_token", verifyErr.Message)
+			}
+			return nil, false
+		}
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+		writeAuthError(w, http.StatusUnauthorized, "invalid_token", "令牌无效或已过期")
+		return nil, false
+	}
+	return r.WithContext(WithIdentity(r.Context(), identity)), true
 }
 
 func isSafeMethod(method string) bool {

@@ -41,6 +41,10 @@ resource "alicloud_fcv3_function" "provider" {
     QTCLOUD_OSS_ENDPOINT          = var.oss_endpoint
     QTCLOUD_OSS_ACCESS_KEY_ID     = var.oss_access_key_id
     QTCLOUD_OSS_ACCESS_KEY_SECRET = var.oss_access_key_secret
+    # LLM（DeepSeek）：ROADMAP/TODO Markdown 导出/导入；未配置 LLM_API_KEY 时相关端点返回 503
+    LLM_API_KEY  = var.llm_api_key
+    LLM_BASE_URL = var.llm_base_url != "" ? var.llm_base_url : "https://api.deepseek.com"
+    LLM_MODEL    = var.llm_model != "" ? var.llm_model : "deepseek-v4-flash"
   }
 
   tags = {

@@ -56,6 +56,17 @@
       }
     },
     {
+      "key": "provider.plan-roadmap-todo-export",
+      "title": "ROADMAP / TODO Markdown 导出由 DeepSeek 按我们的格式生成，LLM 端点需登录",
+      "group": "model",
+      "status": "passed",
+      "criteria": {
+        "given": ["scope 下已有版本 plan（正式版本为 ROADMAP，某正式版下预发布版本为 TODO）", "LLM_API_KEY / DEEPSEEK_API_KEY 已配置"],
+        "when": ["GET /repos/{repo}/scopes/{scope}/roadmap 或 GET /repos/{repo}/scopes/{scope}/versions/{version}/todo"],
+        "then": ["无令牌返回 401；有效令牌返回 text/markdown（?format=json 返回含 markdown 字段的 JSON）；未配置 LLM 返回 503 llm_unavailable；调用失败返回 502 llm_error", "无对应 plan 时返回 200 空文档（# ROADMAP / # TODO）且不调用 LLM", "TODO 的 {version} 为预发布版本返回 400 invalid_request"]
+      }
+    },
+    {
       "key": "provider.revision",
       "title": "代码修订登记按版本锚定，PUT 整份幂等 upsert",
       "group": "model",

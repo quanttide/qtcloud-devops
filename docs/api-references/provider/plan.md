@@ -103,6 +103,8 @@
 | `PATCH` | `/repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}` | 200 | 修改条目：`{title?, category?, use_case_keys?, done?}` |
 | `DELETE` | `/repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}` | 200 | 删除条目 |
 | `POST` | `/repos/{repo}/scopes/{scope}/versions/{version}/plan/clean` | 200 | 删除所有 `done=true` 的条目 |
+| `GET` | `/repos/{repo}/scopes/{scope}/roadmap` | 200 | 导出 ROADMAP Markdown（scope 下正式版本计划集合，DeepSeek 生成）；`?format=json` 返回 `{"markdown":"..."}`；需登录 |
+| `GET` | `/repos/{repo}/scopes/{scope}/versions/{version}/todo` | 200 | 导出 TODO Markdown（该正式版下预发布版本计划集合，DeepSeek 生成）；错误与鉴权同 ROADMAP 导出 |
 
 语义约定：
 
@@ -132,8 +134,11 @@
 |------|------|------|
 | 400 | `invalid_request` | 请求体不是合法 JSON / 含未知字段；`title` 为空；`category` 非法；`use_case_keys` 含空项或引用了同 scope 未登记的能力 |
 | 404 | `not_found` | 仓库 / scope / 版本不存在；plan 不存在；条目不存在 |
+| 401 | `unauthorized` / `invalid_token` | LLM 导出端点（含 GET）缺少或无效 Bearer 令牌 |
 | 409 | `conflict` | 创建时该版本已存在 plan |
 | 500 | `internal_error` | 存储读写失败等 |
+| 502 | `llm_error` | 调用 DeepSeek 失败或返回空/不可用内容 |
+| 503 | `llm_unavailable` | LLM 未配置（`LLM_API_KEY` / `DEEPSEEK_API_KEY` 未设置） |
 
 ## 4. 校验与约定
 
@@ -156,7 +161,31 @@
   按 scope 跨版本并集校验（不要求被引用的 key 在当前版本 use-case 快照中）。
 - 时间戳统一 UTC；任何条目增删改都会刷新对应条目的 `updated_at` 与所属 plan 的 `updated_at`。
 
-## 5. 示例
+## 5. ROADMAP / TODO Markdown 导出（LLM）
+
+- **ROADMAP**：scope 下正式版本（`prerelease=false`）的计划集合。
+- **TODO**：某个正式版（路径 `{version}`）下预发布版本（`v{version}-alpha|beta|rc.N`）的计划集合。
+- 两种文档均由 provider 调用 DeepSeek 按我们的 Markdown 格式生成（不使用本地 ROADMAP 解析器）；
+  provider plan 仍是唯一正本，Markdown 是派生产物。
+
+### 5.1 接口与响应
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| `GET` | `/repos/{repo}/scopes/{scope}/roadmap` | 读取 scope 下 `prerelease=false` 且已有 plan 的版本，按语义化版本降序交 LLM 生成；无正式版本 plan 时返回 `200` 空文档 `# ROADMAP` 且不调用 LLM |
+| `GET` | `/repos/{repo}/scopes/{scope}/versions/{version}/todo` | `{version}` 须为已登记正式版（预发布版本返回 `400 invalid_request`、不存在 `404 not_found`）；聚合其下已有 plan 的预发布版本按语义化版本升序；无预发布 plan 时返回 `200` 空文档 `# TODO` 且不调用 LLM |
+
+- 响应默认 `text/markdown; charset=utf-8` 正文；`?format=json` 返回 `{"markdown":"..."}`。
+- 鉴权：两个端点（含 GET 导出）按次计费，需 Bearer 登录令牌（未登录 `401 unauthorized`、无效 `401 invalid_token`），
+  与其它公开读端点不同。
+- 格式：一级标题 `# ROADMAP` / `# TODO`；每个版本 `## [<version>]`；分类标题
+  `### Added` / `### Changed` / `### Fixed` / `### Removed` / `### Deprecated` / `### Security`（无分类条目归 `### Uncategorized`）；
+  条目 `- [ ] <title>` / `- [x] <title>`；带 `use_case_keys` 的条目行尾追加 `<!-- use_case_keys: k1, k2 -->`。
+- LLM 配置：`LLM_API_KEY`（回退 `DEEPSEEK_API_KEY`）、`LLM_BASE_URL`（默认 `https://api.deepseek.com`）、
+  `LLM_MODEL`（默认 `deepseek-v4-flash`）、`QDEV_OPS_LLM_TIMEOUT`（默认 30s）；未配置时启动告警且端点返回
+  `503 llm_unavailable`；调用失败或返回空内容返回 `502 llm_error`。
+
+## 6. 示例
 
 ```bash
 # 前置：registry 已登记 repo/scope/version（v0.14.0）
@@ -186,4 +215,12 @@ curl -X POST localhost:8080/repos/qtcloud-devops/scopes/cli/versions/v0.14.0-rc.
 
 # 查看 scope 下所有版本规划进度
 curl localhost:8080/repos/qtcloud-devops/scopes/cli/plans
+
+# 导出 ROADMAP（LLM 端点需登录；省略 ?format=json 时返回 text/markdown）
+curl -H 'Authorization: Bearer <token>' \
+  localhost:8080/repos/qtcloud-devops/scopes/cli/roadmap
+
+# 导出某正式版下预发布版本计划 TODO
+curl -H 'Authorization: Bearer <token>' \
+  localhost:8080/repos/qtcloud-devops/scopes/cli/versions/v0.14.0/todo
 ```

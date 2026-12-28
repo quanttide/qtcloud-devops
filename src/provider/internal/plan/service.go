@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,26 +16,47 @@ import (
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/storage"
 
 	"github.com/quanttide/qtcloud-devops/provider/internal/auth"
+	"github.com/quanttide/qtcloud-devops/provider/internal/llm"
 	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
 	"github.com/quanttide/qtcloud-devops/provider/internal/routes"
 	"github.com/quanttide/qtcloud-devops/provider/internal/usecase"
 )
 
-// Service 是版本规划的读写服务。
-type Service struct {
-	plans    *repo.Collection[Plan]
-	registry *registry.Service
-	useCases *usecase.Service
-	now      func() time.Time
+// LLMClient 是 ROADMAP/TODO Markdown 导出/导入使用的 LLM 客户端接口。
+type LLMClient interface {
+	Configured() bool
+	Complete(ctx context.Context, messages []llm.Message, opts llm.Options) (string, error)
 }
 
-// NewService 构造服务，规划存于 storage 的 plans 集合。
-func NewService(st storage.Storage) *Service {
+// Options 是 plan 服务的可选依赖：LLM 客户端与按路由鉴权校验器。
+type Options struct {
+	LLM      LLMClient
+	Verifier auth.Verifier
+}
+
+// Service 是版本规划的读写服务。
+type Service struct {
+	plans     *repo.Collection[Plan]
+	registry  *registry.Service
+	useCases  *usecase.Service
+	llmClient LLMClient
+	verifier  auth.Verifier
+	now       func() time.Time
+}
+
+// NewService 构造服务，规划存于 storage 的 plans 集合；options 提供 LLM 与鉴权校验器。
+func NewService(st storage.Storage, options ...Options) *Service {
+	var opt Options
+	if len(options) > 0 {
+		opt = options[0]
+	}
 	return &Service{
-		plans:    repo.NewCollection[Plan](st, Collection),
-		registry: registry.NewService(st),
-		useCases: usecase.NewService(st),
-		now:      func() time.Time { return time.Now().UTC() },
+		plans:     repo.NewCollection[Plan](st, Collection),
+		registry:  registry.NewService(st),
+		useCases:  usecase.NewService(st),
+		llmClient: opt.LLM,
+		verifier:  opt.Verifier,
+		now:       func() time.Time { return time.Now().UTC() },
 	}
 }
 
@@ -48,6 +70,8 @@ func NewService(st storage.Storage) *Service {
 //	PATCH  /repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id} 修改条目
 //	DELETE /repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id} 删除条目
 //	POST   /repos/{repo}/scopes/{scope}/versions/{version}/plan/clean           清理已完成条目
+//	GET    /repos/{repo}/scopes/{scope}/roadmap                                导出 ROADMAP Markdown（正式版本计划）
+//	GET    /repos/{repo}/scopes/{scope}/versions/{version}/todo               导出 TODO Markdown（该正式版下预发布版本计划）
 func (s *Service) Routes() []routes.Route {
 	return []routes.Route{
 		{Name: "qtcloud-devops-repo-scope-plans", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/plans", Handler: s.handleListPlans},
@@ -58,6 +82,8 @@ func (s *Service) Routes() []routes.Route {
 		{Name: "qtcloud-devops-repo-scope-version-plan-item-patch", Method: "PATCH", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}", Handler: s.handlePatchItem},
 		{Name: "qtcloud-devops-repo-scope-version-plan-item-delete", Method: "DELETE", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}", Handler: s.handleDeleteItem},
 		{Name: "qtcloud-devops-repo-scope-version-plan-clean", Method: "POST", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/plan/clean", Handler: s.handleClean},
+		{Name: "qtcloud-devops-repo-scope-roadmap", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/roadmap", Query: []string{"format"}, Handler: s.handleRoadmapExport},
+		{Name: "qtcloud-devops-repo-scope-version-todo", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/todo", Query: []string{"format"}, Handler: s.handleTodoExport},
 	}
 }
 

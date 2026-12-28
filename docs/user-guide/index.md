@@ -92,6 +92,7 @@ qtcloud-devops plan show -v v0.14.0 --scope cli
 ```
 
 - `--json` 原样输出 provider 的 Plan / Plan[]，便于 CI 与 AI Agent 消费。
+- ROADMAP / TODO Markdown 导出（DeepSeek 生成）：`GET /repos/{repo}/scopes/{scope}/roadmap` 与 `GET /repos/{repo}/scopes/{scope}/versions/{version}/todo`（provider v0.1.0-beta.6 起，需登录，见 [版本规划教程](plan.md)）。
 - 详见 [版本规划教程](plan.md) 与 [plan CLI 参考](../api-references/cli/plan.md)。
 
 ### Step 3：开发（develop）

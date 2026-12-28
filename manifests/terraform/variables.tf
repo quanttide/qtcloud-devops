@@ -61,3 +61,24 @@ variable "fc_timeout" {
   type        = number
   default     = 60
 }
+
+# ---- LLM（DeepSeek）：ROADMAP/TODO Markdown 导出/导入 ----
+
+variable "llm_api_key" {
+  description = "DeepSeek API Key（provider LLM_API_KEY；未配置时 ROADMAP/TODO Markdown 端点返回 503）"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "llm_base_url" {
+  description = "DeepSeek API 基址（provider LLM_BASE_URL；空时回落 https://api.deepseek.com）"
+  type        = string
+  default     = ""
+}
+
+variable "llm_model" {
+  description = "DeepSeek 模型（provider LLM_MODEL；空时回落 deepseek-v4-flash）"
+  type        = string
+  default     = ""
+}

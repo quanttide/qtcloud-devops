@@ -39,6 +39,10 @@ go run ./cmd/server
 #   QDEV_OPS_AUTH_TIMEOUT      令牌校验请求超时（默认 10s）
 #   QDEV_OPS_AUTH_CACHE_TTL    校验成功结果缓存时长（默认 5m；<=0 关闭）
 #   QDEV_OPS_IDEMPOTENCY_TTL   写端点幂等键去重窗口（默认 24h；<=0 关闭幂等）
+#   LLM_API_KEY / DEEPSEEK_API_KEY  DeepSeek API Key（ROADMAP/TODO Markdown 接口；未配置时启动告警、接口 503）
+#   LLM_BASE_URL               DeepSeek API 基址（默认 https://api.deepseek.com）
+#   LLM_MODEL                  DeepSeek 模型（默认 deepseek-v4-flash）
+#   QDEV_OPS_LLM_TIMEOUT       单次 LLM 调用超时（默认 30s）
 ```
 
 生产走 OSS 驱动：
@@ -62,7 +66,8 @@ use-case 能力快照 / release published，需 workflow secret `QTCLOUD_DEVOPS_
 
 FC 环境变量：`QDEV_OPS_ADDR=:8080`、`QDEV_OPS_STORAGE_DRIVER=oss`、
 `QDEV_OPS_STORAGE_PATH=qtcloud-devops-provider`、`QDEV_OPS_AUTH_ENABLED=true`、
-`QDEV_OPS_AUTH_ISSUER=https://api.quanttide.com/qtcloud-auth`、`QTCLOUD_OSS_*`（凭证由 workflow secrets 经 `TF_VAR_*` 注入）。
+`QDEV_OPS_AUTH_ISSUER=https://api.quanttide.com/qtcloud-auth`、`QTCLOUD_OSS_*`（凭证由 workflow secrets 经 `TF_VAR_*` 注入）、
+`LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`（DeepSeek 配置，由 `deploy-provider` secrets `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` 经 `TF_VAR_*` 注入；缺失时启动告警、ROADMAP/TODO 端点返回 503）。
 
 写端点鉴权（Bearer 令牌、错误体、身份推导）详见 `docs/auth.md`；CI 回写流程与能力快照约定见
 [../../docs/dev-guide/ci-writeback.md](../../docs/dev-guide/ci-writeback.md)。
@@ -103,6 +108,8 @@ FC 环境变量：`QDEV_OPS_ADDR=:8080`、`QDEV_OPS_STORAGE_DRIVER=oss`、
 | `PATCH /repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}` | 修改条目：`{title?, category?, use_case_keys?, done?}` |
 | `DELETE /repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}` | 删除条目 |
 | `POST /repos/{repo}/scopes/{scope}/versions/{version}/plan/clean` | 清理所有 `done=true` 的条目 |
+| `GET /repos/{repo}/scopes/{scope}/roadmap` | 导出 ROADMAP Markdown（scope 下正式版本计划集合，DeepSeek 生成；需登录；`?format=json` 返回 `{"markdown":"..."}`） |
+| `GET /repos/{repo}/scopes/{scope}/versions/{version}/todo` | 导出 TODO Markdown（某正式版下预发布版本计划集合，DeepSeek 生成；需登录；`?format=json`） |
 | `GET /repos/{repo}/scopes/{scope}/revisions` | 列出 scope 下所有版本的 Revision（按版本号排序） |
 | `GET /repos/{repo}/scopes/{scope}/versions/{version}/revision` | 读取版本 Revision；未登记 404 |
 | `PUT /repos/{repo}/scopes/{scope}/versions/{version}/revision` | 上报/覆盖登记：`{notes?, scopes?, reported_by?}`（幂等 upsert） |

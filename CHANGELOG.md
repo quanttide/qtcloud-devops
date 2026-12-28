@@ -4,6 +4,7 @@
 
 ### Added
 
+- provider ROADMAP/TODO Markdown 导出（LLM，v0.1.0-beta.6）：`GET /repos/{repo}/scopes/{scope}/roadmap` 与 `GET /repos/{repo}/scopes/{scope}/versions/{version}/todo` 由 DeepSeek 按我们的格式生成（`# ROADMAP`/`# TODO`、`## [版本]`、分类标题与 `- [ ]`/`- [x]`）；LLM 端点（含导出 GET）需 Bearer 令牌；无对应 plan 返回空文档不调用 LLM；未配置 `LLM_API_KEY`/`DEEPSEEK_API_KEY` 返回 503 `llm_unavailable`、调用失败返回 502 `llm_error`；新增 `internal/llm` 与 `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` / `QDEV_OPS_LLM_TIMEOUT` 配置（默认 DeepSeek），FC 环境变量经 Terraform 注入
 - CLI 阶段产出上报 provider（v0.12.0-beta.4）：新增 `build report` / `test report`（`--file` 读取 provider PUT 请求体形状 JSON），分别上报 artifact 与 use-case 能力快照，并在阶段完成时自动上报 revision（失败仅告警）；`stage::report` 模块封装路径、版本规范化与请求模型
 - CLI 构建 / 测试审计自动上报（v0.12.0-beta.4）：`build audit` / `test audit` 在存在 qtcloud-auth 登录令牌时自动 `POST /audits` 上报检查项（失败仅告警）；`build audit` 新增 `--summary` 按 scope 聚合 `cargo check` 警告（逐 scope 运行 cargo check）
 - CLI 契约查询方法（v0.12.0-beta.4）：`Contract::scopes_by_language()`、`shared_dependencies()`（跨 scope 公共依赖）、`version_consistency()`（跨 scope tag 与配置版本一致性）；`contract status` 在线时同步 registry `Scope.package` 与本地清单包名（不一致 `PATCH /repos/{repo}/scopes/{scope}`，失败仅告警）

@@ -19,6 +19,7 @@ import (
 	"github.com/quanttide/qtcloud-devops/provider/internal/drift"
 	"github.com/quanttide/qtcloud-devops/provider/internal/idempotency"
 	"github.com/quanttide/qtcloud-devops/provider/internal/ledger"
+	"github.com/quanttide/qtcloud-devops/provider/internal/llm"
 	"github.com/quanttide/qtcloud-devops/provider/internal/plan"
 	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
 	"github.com/quanttide/qtcloud-devops/provider/internal/release"
@@ -45,8 +46,9 @@ func NewApp(cfg *config.Config, st storage.Storage) *server.App {
 		AllowedOrigins: cfg.AllowedOrigins,
 		AllowHeaders:   []string{"Authorization", "Content-Type", "If-Match", idempotency.Header},
 	}.Middleware)
+	var verifier auth.Verifier
 	if cfg.AuthEnabled {
-		verifier := auth.NewUserInfoVerifier(cfg.AuthIssuer, cfg.AuthTimeout, cfg.AuthCacheTTL)
+		verifier = auth.NewUserInfoVerifier(cfg.AuthIssuer, cfg.AuthTimeout, cfg.AuthCacheTTL)
 		app.Use(auth.RequireWriteAuth(verifier))
 	}
 	if cfg.IdempotencyTTL > 0 {
@@ -60,11 +62,18 @@ func NewApp(cfg *config.Config, st storage.Storage) *server.App {
 		}
 	})
 
+	llmClient := llm.New(llm.Config{
+		BaseURL: cfg.LLMBaseURL,
+		APIKey:  cfg.LLMAPIKey,
+		Model:   cfg.LLMModel,
+		Timeout: cfg.LLMTimeout,
+	})
+
 	// 路由表顺序即 GET /routes 与网关审计清单的顺序。
 	services := []routeService{
 		contract.NewService(st, cfg.ContractKey),
 		registry.NewService(st),
-		plan.NewService(st),
+		plan.NewService(st, plan.Options{LLM: llmClient, Verifier: verifier}),
 		revision.NewService(st),
 		artifact.NewService(st),
 		usecase.NewService(st),

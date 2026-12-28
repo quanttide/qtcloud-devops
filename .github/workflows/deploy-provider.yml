@@ -126,6 +126,10 @@ jobs:
       TF_VAR_oss_access_key_secret: ${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}
       # 回写 provider 的写鉴权令牌（缺失时回写步骤跳过并 warning）
       QTCLOUD_DEVOPS_TOKEN: ${{ secrets.QTCLOUD_DEVOPS_TOKEN }}
+      # LLM（DeepSeek）配置：ROADMAP/TODO Markdown 接口；secret 缺失时为空，provider 启动告警、接口 503
+      TF_VAR_llm_api_key: ${{ secrets.LLM_API_KEY }}
+      TF_VAR_llm_base_url: ${{ secrets.LLM_BASE_URL }}
+      TF_VAR_llm_model: ${{ secrets.LLM_MODEL }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5

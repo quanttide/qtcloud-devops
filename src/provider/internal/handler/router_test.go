@@ -340,6 +340,42 @@ func TestAuthWriteRequiresTokenAndReadsPublic(t *testing.T) {
 	}
 }
 
+func TestAuthLLMEndpointsRequireToken(t *testing.T) {
+	h := newAuthTestApp(t, func(w http.ResponseWriter, token string) {
+		if token == "good-token" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"sub":"u1","preferred_username":"alice"}`))
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"invalid_token"}`))
+	})
+
+	// 其它读端点保持公开：无令牌命中 404（而非 401）。
+	rec := doAuthRequest(h, http.MethodGet, "/repos/missing/scopes/cli/plans", "", "")
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("无令牌 GET plans = %d, 期望 404（读端点公开）", rec.Code)
+	}
+
+	// LLM 导出端点（含 GET）无令牌 401；有效令牌放行。
+	for _, path := range []string{
+		"/repos/qtcloud-devops/scopes/cli/roadmap",
+		"/repos/qtcloud-devops/scopes/cli/versions/v0.14.0/todo",
+	} {
+		rec := doAuthRequest(h, http.MethodGet, path, "", "")
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("无令牌 GET %s = %d, 期望 401（body: %s）", path, rec.Code, rec.Body.String())
+		}
+		if code, _ := decodeAuthError(t, rec); code != "unauthorized" {
+			t.Errorf("错误码 = %q, 期望 unauthorized", code)
+		}
+		rec = doAuthRequest(h, http.MethodGet, path, "", "good-token")
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("带令牌 GET %s = %d, 期望 404（仓库不存在；body: %s）", path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 func TestAuthForbiddenAndUnavailable(t *testing.T) {
 	t.Run("forbidden", func(t *testing.T) {
 		h := newAuthTestApp(t, func(w http.ResponseWriter, _ string) {

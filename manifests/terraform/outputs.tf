@@ -41,6 +41,8 @@ output "apigateway_apis" {
     "PATCH /qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}",
     "DELETE /qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}",
     "POST /qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/plan/clean",
+    "GET /qtcloud-devops/repos/{repo}/scopes/{scope}/roadmap",
+    "GET /qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/todo",
     "GET /qtcloud-devops/repos/{repo}/scopes/{scope}/revisions",
     "GET /qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/revision",
     "PUT /qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/revision",
