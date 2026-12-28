@@ -104,7 +104,9 @@
 | `DELETE` | `/repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}` | 200 | 删除条目 |
 | `POST` | `/repos/{repo}/scopes/{scope}/versions/{version}/plan/clean` | 200 | 删除所有 `done=true` 的条目 |
 | `GET` | `/repos/{repo}/scopes/{scope}/roadmap` | 200 | 导出 ROADMAP Markdown（scope 下正式版本计划集合，DeepSeek 生成）；`?format=json` 返回 `{"markdown":"..."}`；需登录 |
+| `PUT` | `/repos/{repo}/scopes/{scope}/roadmap` | 200 | 读取 ROADMAP Markdown（`{markdown}`）：DeepSeek 语义解析并导入正式版本计划，返回更新后的 `PlanResponse[]` |
 | `GET` | `/repos/{repo}/scopes/{scope}/versions/{version}/todo` | 200 | 导出 TODO Markdown（该正式版下预发布版本计划集合，DeepSeek 生成）；错误与鉴权同 ROADMAP 导出 |
+| `PUT` | `/repos/{repo}/scopes/{scope}/versions/{version}/todo` | 200 | 读取 TODO Markdown（`{markdown}`）：解析并导入该正式版下预发布版本计划，返回更新后的 `PlanResponse[]` |
 
 语义约定：
 
@@ -132,7 +134,7 @@
 
 | HTTP | code | 场景 |
 |------|------|------|
-| 400 | `invalid_request` | 请求体不是合法 JSON / 含未知字段；`title` 为空；`category` 非法；`use_case_keys` 含空项或引用了同 scope 未登记的能力 |
+| 400 | `invalid_request` | 请求体不是合法 JSON / 含未知字段；`title` 为空；`category` 非法；`use_case_keys` 含空项或引用了同 scope 未登记的能力；Markdown 读取解析出的版本不在允许范围或条目校验失败 |
 | 404 | `not_found` | 仓库 / scope / 版本不存在；plan 不存在；条目不存在 |
 | 401 | `unauthorized` / `invalid_token` | LLM 导出端点（含 GET）缺少或无效 Bearer 令牌 |
 | 409 | `conflict` | 创建时该版本已存在 plan |
@@ -161,14 +163,14 @@
   按 scope 跨版本并集校验（不要求被引用的 key 在当前版本 use-case 快照中）。
 - 时间戳统一 UTC；任何条目增删改都会刷新对应条目的 `updated_at` 与所属 plan 的 `updated_at`。
 
-## 5. ROADMAP / TODO Markdown 导出（LLM）
+## 5. ROADMAP / TODO Markdown（LLM 导出与读取）
 
 - **ROADMAP**：scope 下正式版本（`prerelease=false`）的计划集合。
 - **TODO**：某个正式版（路径 `{version}`）下预发布版本（`v{version}-alpha|beta|rc.N`）的计划集合。
-- 两种文档均由 provider 调用 DeepSeek 按我们的 Markdown 格式生成（不使用本地 ROADMAP 解析器）；
-  provider plan 仍是唯一正本，Markdown 是派生产物。
+- 两种文档的导出（plan → Markdown）与读取导入（Markdown → plan）均由 provider 调用 DeepSeek 完成，
+  不使用旧 `quanttide-devops` 的 ROADMAP 解析器；provider plan 仍是唯一正本，Markdown 是导出/迁移视图。
 
-### 5.1 接口与响应
+### 5.1 导出（plan → Markdown）
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
@@ -184,6 +186,24 @@
 - LLM 配置：`LLM_API_KEY`（回退 `DEEPSEEK_API_KEY`）、`LLM_BASE_URL`（默认 `https://api.deepseek.com`）、
   `LLM_MODEL`（默认 `deepseek-v4-flash`）、`QDEV_OPS_LLM_TIMEOUT`（默认 30s）；未配置时启动告警且端点返回
   `503 llm_unavailable`；调用失败或返回空内容返回 `502 llm_error`。
+
+### 5.2 读取（Markdown → plan 导入）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| `PUT` | `/repos/{repo}/scopes/{scope}/roadmap` | 请求 `{"markdown":"..."}`；DeepSeek 语义解析为我们的 plan 格式；仅接受已登记正式版本；对 Markdown 中出现的版本整体替换该版本 plan 的 `items`（plan 不存在则创建，未出现版本不变）；返回更新后的 `PlanResponse[]`（按 version 升序） |
+| `PUT` | `/repos/{repo}/scopes/{scope}/versions/{version}/todo` | `{version}` 须为已登记正式版（预发布版本 400）；解析为属于该正式版的预发布版本（`v{version}-alpha|beta|rc.N`）计划，范围外版本 400；语义同 ROADMAP 读取 |
+
+- 请求体上限 1 MiB，未知字段 400；`markdown` trim 后为空返回 `400 invalid_request`。
+- 版本校验：解析出的版本须在允许范围内且已登记（ROADMAP：`prerelease=false`；TODO：该正式版下预发布版本）；
+  出现未知/范围外版本返回 `400 invalid_request` 并列出问题版本；任何校验失败不写入。
+- 条目校验：`title` trim 后非空；`category` 为空或六类枚举（大小写归一化）；`done` 为布尔；
+  出现 `use_case_keys` 时逐项按同 scope 已登记能力校验；任一条不合法返回 `400 invalid_request` 并标明版本与条目序号。
+- LLM 输出强制 JSON（`response_format: json_object`）：非法 JSON、缺少 `versions` 字段或必填字段
+  （`version` / `items` / `title` / `done`）返回 `502 llm_error`；未解析出任何版本或版本无条目返回 `400 invalid_request`。
+- 写入：按版本整体替换 items（plan 已存在保留 id / created_at，刷新 `updated_at` 与 `reported_by`；
+  plan 不存在则创建）；未出现在 Markdown 的版本保持不变；响应 `200` 返回更新后的 `PlanResponse[]`（按 version 升序）。
+- 鉴权：`PUT` 走写鉴权（未登录 `401`），支持 `Idempotency-Key` 幂等去重与重放。
 
 ## 6. 示例
 
@@ -223,4 +243,14 @@ curl -H 'Authorization: Bearer <token>' \
 # 导出某正式版下预发布版本计划 TODO
 curl -H 'Authorization: Bearer <token>' \
   localhost:8080/repos/qtcloud-devops/scopes/cli/versions/v0.14.0/todo
+
+# 读取 ROADMAP Markdown：LLM 解析语义并整体替换对应正式版本 plan 条目
+curl -X PUT -H 'Authorization: Bearer <token>' -H 'Content-Type: application/json' \
+  localhost:8080/repos/qtcloud-devops/scopes/cli/roadmap \
+  -d '{"markdown":"# ROADMAP"}'
+
+# 读取 TODO Markdown：导入某正式版下预发布版本计划
+curl -X PUT -H 'Authorization: Bearer <token>' -H 'Content-Type: application/json' \
+  localhost:8080/repos/qtcloud-devops/scopes/cli/versions/v0.14.0/todo \
+  -d '{"markdown":"# TODO"}'
 ```

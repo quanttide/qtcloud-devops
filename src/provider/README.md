@@ -109,7 +109,9 @@ FC 环境变量：`QDEV_OPS_ADDR=:8080`、`QDEV_OPS_STORAGE_DRIVER=oss`、
 | `DELETE /repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}` | 删除条目 |
 | `POST /repos/{repo}/scopes/{scope}/versions/{version}/plan/clean` | 清理所有 `done=true` 的条目 |
 | `GET /repos/{repo}/scopes/{scope}/roadmap` | 导出 ROADMAP Markdown（scope 下正式版本计划集合，DeepSeek 生成；需登录；`?format=json` 返回 `{"markdown":"..."}`） |
+| `PUT /repos/{repo}/scopes/{scope}/roadmap` | 读取 ROADMAP Markdown：`{markdown}`，DeepSeek 语义解析并导入正式版本计划，返回更新后的 `PlanResponse[]` |
 | `GET /repos/{repo}/scopes/{scope}/versions/{version}/todo` | 导出 TODO Markdown（某正式版下预发布版本计划集合，DeepSeek 生成；需登录；`?format=json`） |
+| `PUT /repos/{repo}/scopes/{scope}/versions/{version}/todo` | 读取 TODO Markdown：`{markdown}`，DeepSeek 解析并导入该正式版下预发布版本计划，返回更新后的 `PlanResponse[]` |
 | `GET /repos/{repo}/scopes/{scope}/revisions` | 列出 scope 下所有版本的 Revision（按版本号排序） |
 | `GET /repos/{repo}/scopes/{scope}/versions/{version}/revision` | 读取版本 Revision；未登记 404 |
 | `PUT /repos/{repo}/scopes/{scope}/versions/{version}/revision` | 上报/覆盖登记：`{notes?, scopes?, reported_by?}`（幂等 upsert） |

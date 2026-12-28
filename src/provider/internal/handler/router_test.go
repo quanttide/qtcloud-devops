@@ -376,6 +376,106 @@ func TestAuthLLMEndpointsRequireToken(t *testing.T) {
 	}
 }
 
+func TestLLMRoadmapImportAuthAndIdempotency(t *testing.T) {
+	userinfo := startUserInfo(t, func(w http.ResponseWriter, token string) {
+		if token == "good-token" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"sub":"u1","preferred_username":"alice"}`))
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"invalid_token"}`))
+	})
+	llmCalls := 0
+	deepseek := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		llmCalls++
+		if r.URL.Path != "/chat/completions" || r.Header.Get("Authorization") != "Bearer sk-test" {
+			t.Errorf("DeepSeek 请求不符: path=%q auth=%q", r.URL.Path, r.Header.Get("Authorization"))
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"versions\":[{\"version\":\"v0.14.0\",\"items\":[{\"title\":\"导入条目\",\"category\":\"added\",\"done\":false}]}]}"}}]}`))
+	}))
+	defer deepseek.Close()
+
+	h := newTestAppWithConfig(t, func(cfg *config.Config) {
+		cfg.AuthEnabled = true
+		cfg.AuthIssuer = userinfo.URL
+		cfg.AuthTimeout = 2 * time.Second
+		cfg.AuthCacheTTL = time.Minute
+		cfg.IdempotencyTTL = time.Hour
+		cfg.LLMAPIKey = "sk-test"
+		cfg.LLMBaseURL = deepseek.URL
+		cfg.LLMModel = "deepseek-v4-flash"
+		cfg.LLMTimeout = 2 * time.Second
+	})
+	for _, step := range []struct{ method, path, body string }{
+		{http.MethodPost, "/repos", `{"name":"qtcloud-devops"}`},
+		{http.MethodPost, "/repos/qtcloud-devops/scopes", `{"name":"cli","dir":"src/cli","language":"rust"}`},
+		{http.MethodPost, "/repos/qtcloud-devops/scopes/cli/versions", `{"version":"v0.14.0"}`},
+	} {
+		rec := doAuthRequest(h, step.method, step.path, step.body, "good-token")
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("准备数据 %s %s = %d（body: %s）", step.method, step.path, rec.Code, rec.Body.String())
+		}
+	}
+
+	put := func(token, idem, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPut, "/repos/qtcloud-devops/scopes/cli/roadmap", strings.NewReader(body))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		if idem != "" {
+			req.Header.Set("Idempotency-Key", idem)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 无令牌：401，不调用 LLM。
+	rec := put("", "", `{"markdown":"# ROADMAP"}`)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("无令牌 PUT roadmap = %d, 期望 401（body: %s）", rec.Code, rec.Body.String())
+	}
+	if llmCalls != 0 {
+		t.Errorf("无令牌不应调用 LLM，次数 = %d", llmCalls)
+	}
+
+	// 带令牌 + Idempotency-Key：首次执行，重放同键同请求不重复调用 LLM。
+	rec = put("good-token", "roadmap-1", `{"markdown":"# ROADMAP"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT roadmap = %d, 期望 200（body: %s）", rec.Code, rec.Body.String())
+	}
+	firstBody := rec.Body.String()
+	if !strings.Contains(firstBody, `"reported_by":"alice"`) {
+		t.Errorf("导入结果应带 reported_by=alice：%s", firstBody)
+	}
+	if llmCalls != 1 {
+		t.Fatalf("LLM 调用次数 = %d, 期望 1", llmCalls)
+	}
+	replay := put("good-token", "roadmap-1", `{"markdown":"# ROADMAP"}`)
+	if replay.Code != http.StatusOK {
+		t.Fatalf("重放 PUT roadmap = %d, 期望 200", replay.Code)
+	}
+	if replay.Header().Get("Idempotent-Replayed") != "true" {
+		t.Errorf("重放应带 Idempotent-Replayed: true，得到 %q", replay.Header().Get("Idempotent-Replayed"))
+	}
+	if replay.Body.String() != firstBody {
+		t.Errorf("重放应返回首次响应体")
+	}
+	if llmCalls != 1 {
+		t.Errorf("幂等重放不应再次调用 LLM，次数 = %d", llmCalls)
+	}
+
+	// 同键不同请求体：409 conflict。
+	conflict := put("good-token", "roadmap-1", `{"markdown":"# ROADMAP\n\n## [v0.14.0]"}`)
+	if conflict.Code != http.StatusConflict {
+		t.Errorf("同键不同请求 = %d, 期望 409（body: %s）", conflict.Code, conflict.Body.String())
+	}
+	if llmCalls != 1 {
+		t.Errorf("conflict 不应调用 LLM，次数 = %d", llmCalls)
+	}
+}
+
 func TestAuthForbiddenAndUnavailable(t *testing.T) {
 	t.Run("forbidden", func(t *testing.T) {
 		h := newAuthTestApp(t, func(w http.ResponseWriter, _ string) {

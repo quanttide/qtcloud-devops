@@ -67,6 +67,17 @@
       }
     },
     {
+      "key": "provider.plan-roadmap-todo-import",
+      "title": "ROADMAP / TODO Markdown 读取由 DeepSeek 语义解析为 plan，校验通过后按版本整体替换 items",
+      "group": "model",
+      "status": "passed",
+      "criteria": {
+        "given": ["scope 下已登记版本（ROADMAP 为正式版，TODO 为某正式版下预发布版本）", "markdown 请求体非空", "LLM_API_KEY / DEEPSEEK_API_KEY 已配置"],
+        "when": ["PUT /repos/{repo}/scopes/{scope}/roadmap 或 PUT /repos/{repo}/scopes/{scope}/versions/{version}/todo"],
+        "then": ["校验通过后按版本整体替换 items（plan 不存在则创建，未出现版本不变），返回更新后的 PlanResponse[]", "未知或范围外版本、空条目、非法 category / title / use_case_keys 返回 400 invalid_request 且不写入", "LLM 输出非法 JSON 或缺必填字段返回 502 llm_error，未配置 LLM 返回 503 llm_unavailable", "未登录返回 401，支持 Idempotency-Key 幂等"]
+      }
+    },
+    {
       "key": "provider.revision",
       "title": "代码修订登记按版本锚定，PUT 整份幂等 upsert",
       "group": "model",

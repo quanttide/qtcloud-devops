@@ -70,7 +70,9 @@ func TestRoutesEndpointExportsCatalog(t *testing.T) {
 		"GET /repos",
 		"GET /releases",
 		"GET /repos/{repo}/scopes/{scope}/roadmap",
+		"PUT /repos/{repo}/scopes/{scope}/roadmap",
 		"GET /repos/{repo}/scopes/{scope}/versions/{version}/todo",
+		"PUT /repos/{repo}/scopes/{scope}/versions/{version}/todo",
 	} {
 		if _, ok := byPath[want]; !ok {
 			t.Errorf("路由目录缺少 %s", want)

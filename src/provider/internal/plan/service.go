@@ -71,7 +71,9 @@ func NewService(st storage.Storage, options ...Options) *Service {
 //	DELETE /repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id} 删除条目
 //	POST   /repos/{repo}/scopes/{scope}/versions/{version}/plan/clean           清理已完成条目
 //	GET    /repos/{repo}/scopes/{scope}/roadmap                                导出 ROADMAP Markdown（正式版本计划）
+//	PUT    /repos/{repo}/scopes/{scope}/roadmap                                读取 ROADMAP Markdown（LLM 解析并导入正式版本计划）
 //	GET    /repos/{repo}/scopes/{scope}/versions/{version}/todo               导出 TODO Markdown（该正式版下预发布版本计划）
+//	PUT    /repos/{repo}/scopes/{scope}/versions/{version}/todo               读取 TODO Markdown（LLM 解析并导入该正式版下预发布版本计划）
 func (s *Service) Routes() []routes.Route {
 	return []routes.Route{
 		{Name: "qtcloud-devops-repo-scope-plans", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/plans", Handler: s.handleListPlans},
@@ -83,7 +85,9 @@ func (s *Service) Routes() []routes.Route {
 		{Name: "qtcloud-devops-repo-scope-version-plan-item-delete", Method: "DELETE", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}", Handler: s.handleDeleteItem},
 		{Name: "qtcloud-devops-repo-scope-version-plan-clean", Method: "POST", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/plan/clean", Handler: s.handleClean},
 		{Name: "qtcloud-devops-repo-scope-roadmap", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/roadmap", Query: []string{"format"}, Handler: s.handleRoadmapExport},
+		{Name: "qtcloud-devops-repo-scope-roadmap-put", Method: "PUT", Path: "/repos/{repo}/scopes/{scope}/roadmap", Handler: s.handleRoadmapImport},
 		{Name: "qtcloud-devops-repo-scope-version-todo", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/todo", Query: []string{"format"}, Handler: s.handleTodoExport},
+		{Name: "qtcloud-devops-repo-scope-version-todo-put", Method: "PUT", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/todo", Handler: s.handleTodoImport},
 	}
 }
 
@@ -471,21 +475,18 @@ func applyReportedBy(p *Plan, r *http.Request) {
 	}
 }
 
-// normalizeUseCaseKeys 校验并规范化 use_case_keys：trim、拒绝空项、去重（保留首次出现顺序），
+// normalizeAndValidateUseCaseKeys 纯校验 use_case_keys：trim、拒绝空项、去重（保留首次出现顺序），
 // 并校验每个 key 均为同 scope 已登记 use case 的能力（跨版本并集）。
-// 输入非法写 400；存储错误写 500。空输入返回 nil。
-func (s *Service) normalizeUseCaseKeys(w http.ResponseWriter, repoName, scopeName string, keys []string) ([]string, bool) {
+func normalizeAndValidateUseCaseKeys(keys []string, known map[string]struct{}) ([]string, error) {
 	if len(keys) == 0 {
-		return nil, true
+		return nil, nil
 	}
 	out := make([]string, 0, len(keys))
 	seen := make(map[string]struct{}, len(keys))
 	for i, k := range keys {
 		k = strings.TrimSpace(k)
 		if k == "" {
-			writeError(w, http.StatusBadRequest, "invalid_request",
-				fmt.Sprintf("use_case_keys 第 %d 项不能为空", i+1))
-			return nil, false
+			return nil, fmt.Errorf("use_case_keys 第 %d 项不能为空", i+1)
 		}
 		if _, dup := seen[k]; dup {
 			continue
@@ -493,17 +494,29 @@ func (s *Service) normalizeUseCaseKeys(w http.ResponseWriter, repoName, scopeNam
 		seen[k] = struct{}{}
 		out = append(out, k)
 	}
+	for _, k := range out {
+		if _, ok := known[k]; !ok {
+			return nil, fmt.Errorf("use_case_keys 引用了未知能力: %s（同 scope 的 use case 未登记该 key）", k)
+		}
+	}
+	return out, nil
+}
+
+// normalizeUseCaseKeys 校验并规范化 use_case_keys；输入非法写 400，存储错误写 500。
+// 空输入返回 nil。
+func (s *Service) normalizeUseCaseKeys(w http.ResponseWriter, repoName, scopeName string, keys []string) ([]string, bool) {
+	if len(keys) == 0 {
+		return nil, true
+	}
 	known, err := s.useCases.KnownKeys(repoName, scopeName)
 	if err != nil {
 		writeInternalError(w, err)
 		return nil, false
 	}
-	for _, k := range out {
-		if _, ok := known[k]; !ok {
-			writeError(w, http.StatusBadRequest, "invalid_request",
-				fmt.Sprintf("use_case_keys 引用了未知能力: %s（同 scope 的 use case 未登记该 key）", k))
-			return nil, false
-		}
+	out, err := normalizeAndValidateUseCaseKeys(keys, known)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return nil, false
 	}
 	return out, true
 }
