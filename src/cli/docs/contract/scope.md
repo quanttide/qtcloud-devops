@@ -122,5 +122,10 @@ scopes:
     test_threshold: 90
     release:
       changelog: CHANGELOG.md
+      trigger:
+        status: staged
     ci_workflow: release-cli
 ```
+
+- `release` 覆盖全局 `stages.release`：`changelog` / `pre_publish` / `trigger` 按字段浅覆盖（scope 有值用 scope，无值用全局；`trigger.status` 缺省 `published`）。
+- `contract status` 会对比 registry `Scope.package` 与本地清单包名，不一致时 `PATCH /repos/{repo}/scopes/{scope}` 同步（需登录；失败仅告警）。

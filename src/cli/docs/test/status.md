@@ -16,7 +16,7 @@ qtcloud-devops test clean        清理缓存的测试结果
 
 | 来源 | 字段 | 用途 |
 |------|------|------|
-| `contract.stages.test.threshold` | `f64` | 全局默认覆盖率阈值（默认 70.0） |
+| `contract.stages.test.threshold` | `f64` | 全局默认覆盖率阈值（默认 80.0） |
 | `scope.test_threshold` | `Option<f64>` | scope 级阈值覆盖 |
 | `contract::scope_test_threshold()` | `f64` | scope 有值用 scope，无值用全局 |
 
@@ -54,7 +54,7 @@ qtcloud-devops test clean        清理缓存的测试结果
 
 ```
 scope.test_threshold? → Some → 使用 scope 级（如 90%）
-                      → None → 使用 stages.test.threshold（全局默认 70%）
+                      → None → 使用 stages.test.threshold（全局默认 80%）
 ```
 
 ## 覆盖率解析

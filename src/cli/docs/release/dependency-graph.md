@@ -2,7 +2,7 @@
 
 > 模块文件：`src/cli/src/release/`
 > 子模块：`mod.rs`（核心 util）、`audit.rs`、`status.rs`、`detect.rs`、`publish.rs`
-> 外部依赖：`src/cli/src/source/changelog.rs`、`crate::contract`、`quanttide-devops` toolkit
+> 外部依赖：`src/cli/src/source/changelog/`、`crate::contract`、`crate::stage`、`crate::source::git::tag`（原 quanttide-devops toolkit 已于 v0.12.0-beta.3 内化到本 crate）
 
 ## 模块文件一览
 
@@ -33,11 +33,11 @@ pub normalize_version(version) → String
 pub precheck_version_changelog(version, changelog_path) → Vec<String>
   ├─ 调用: validate_version
   ├─ 调用: normalize_version
-  └─ 依赖: quanttide_devops::source::changelog::Changelog::from_path
+  └─ 依赖: crate::source::changelog::Changelog::from_path
 
 pub extract_notes(version, changelog_path) → Option<String>
   ├─ 调用: normalize_version
-  └─ 依赖: quanttide_devops::source::changelog::Changelog::from_path
+  └─ 依赖: crate::source::changelog::Changelog::from_path
 
 pub confirm_release(version, yes) → bool
   └─ 系统: stdin 读用户输入（yes 时跳过）
@@ -56,7 +56,7 @@ pub load_scopes_map(repo_path) → HashMap<String, String>
   └─ 委托: crate::contract::load_scopes
 
 pub get_latest_tags_by_scope(repo_path) → Vec<(String, String)>
-  └─ 依赖: quanttide_devops::source::git_tag::{GixTagSource, TagSource, parse_semver_tag}
+  └─ 依赖: crate::source::git::tag::{GixTagSource, TagSource, parse_semver_tag}
 
 pub resolve_scope_dir(version, repo_path) → PathBuf
   └─ 委托: crate::contract::load_scopes
@@ -131,15 +131,15 @@ flowchart LR
 ### `status.rs` — 发布状态
 
 ```
-pub use ReleaseState          ← 从 toolkit 重导出
-pub use ReleaseStatus         ← 从 toolkit 重导出
+pub use ReleaseState          ← 从 crate::stage::release 重导出
+pub use ReleaseStatus         ← 从 crate::stage::release 重导出
 
 pub collect_all(repo_path) → Vec<ReleaseState>
   ├─ 调用: super::load_scopes_map
   ├─ 调用: super::get_latest_tags_by_scope
   ├─ 调用: super::resolve_scope_dir
   ├─ 调用: super::normalize_version
-  ├─ 依赖: Changelog::from_path (toolkit)
+  ├─ 依赖: Changelog::from_path (crate::source::changelog)
   └─ 调用: count_unreleased_in_dir (private)
 
 pub status(repo_path)
@@ -427,9 +427,9 @@ flowchart LR
     end
 
     subgraph external[外部]
-        toolkit[quanttide-devops toolkit]
+        stage_module[crate::stage]
         contract_module[crate::contract]
-        changelog_module[source/changelog.rs]
+        changelog_module[source/changelog/]
     end
 
     audit -->|委托| contract_module
@@ -456,7 +456,7 @@ flowchart LR
     execute_release --> create_release
     execute_release --> rollback_tag
 
-    mod_rs -.-> toolkit
+    mod_rs -.-> stage_module
     mod_rs -.-> contract_module
     ensure_changelog -.-> changelog_module
 ```
@@ -467,7 +467,7 @@ release 模块依赖以下外部接口（非 `crate::` 前缀）：
 
 | 外部来源 | 使用的函数/类型 |
 |----------|----------------|
-| `quanttide-devops` toolkit | `Changelog::from_path`、`GixTagSource`、`TagSource`、`parse_semver_tag`、`ReleaseState`、`ReleaseStatus` |
+| `crate::stage` / `crate::source` | `Changelog::from_path`、`GixTagSource`、`TagSource`、`parse_semver_tag`、`ReleaseState`、`ReleaseStatus`（已内化） |
 | `crate::contract` | `validate_version`、`normalize_version`、`load`、`load_scopes`、`read_config_versions`、`detect_languages` |
 | `crate::source::changelog` | `ensure_changelog`、`ChangelogError` |
 | `quanttide_agent` | `LLM::complete`、`Settings`、`CompleteOptions` |

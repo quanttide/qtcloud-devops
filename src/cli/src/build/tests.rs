@@ -21,7 +21,7 @@ fn test_print_scope_all_ok() {
         lang: &contract::Language::Rust,
         c: &c,
         vs: &vs,
-        release: &release,
+        release,
     });
     assert!(s.contains("✅"), "一致状态应显示 ✅");
 }
@@ -42,7 +42,7 @@ fn test_print_scope_version_inconsistent() {
         lang: &contract::Language::Rust,
         c: &c,
         vs: &vs,
-        release: &release,
+        release,
     });
     assert!(s.contains("配置不一致"), "应显示不一致");
 }
@@ -63,7 +63,7 @@ fn test_print_scope_tag_without_config() {
         lang: &contract::Language::Rust,
         c: &c,
         vs: &vs,
-        release: &release,
+        release,
     });
     assert!(s.contains("无配置文件"), "有 tag 无配置应提示无配置文件");
 }
@@ -84,7 +84,7 @@ fn test_print_scope_config_without_tag() {
         lang: &contract::Language::Rust,
         c: &c,
         vs: &vs,
-        release: &release,
+        release,
     });
     assert!(s.contains("有配置版本"), "有配置无 tag 应提示");
 }
@@ -105,7 +105,7 @@ fn test_print_scope_no_release() {
         lang: &contract::Language::Rust,
         c: &c,
         vs: &vs,
-        release: &release,
+        release,
     });
     assert!(s.contains("暂无发布"), "无 tag 无配置应显示暂无发布");
 }

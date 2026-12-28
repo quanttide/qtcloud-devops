@@ -23,7 +23,7 @@ qtcloud-devops contract status
 QTCLOUD_DEVOPS_API_BASE_URL=http://localhost:8080 qtcloud-devops contract status
 ```
 
-- `qtcloud-devops contract status` 的「来源」行展示本次使用的来源：`provider GET /contract（在线）` / `本地缓存（provider 不可达）` / `按仓库结构自动推断`（未配置 `QTCLOUD_DEVOPS_API_BASE_URL` 时不访问网络，直接按仓库结构自动推断）。
+- `qtcloud-devops contract status` 的「来源」行展示本次使用的来源：`provider GET /contract（在线）` / `本地缓存（provider 不可达）` / `按仓库结构自动推断`（未配置 `QTCLOUD_DEVOPS_API_BASE_URL` 时不访问网络，直接按仓库结构自动推断）；`Stages.release` 行展示 `trigger`（缺省 `published`），`Sources` 行展示 `release`（缺省 `tag`）；在线读取时还会对比 registry `Scope.package` 与本地清单包名，不一致时 `PATCH /repos/{repo}/scopes/{scope}` 同步（失败仅告警）。
 - 底层接口为 `GET /contract`（线上网关 `https://api.quanttide.com/qtcloud-devops/contract`，`/qtcloud-devops/*` 转发到 provider 根路径）；CLI 内部调用它，接口设计见 `src/provider/docs/contract.md`。
 - 正本在云端 OSS：桶 `qtcloud-devops-provider`，对象键 `contract.yaml`（由 `QDEV_OPS_CONTRACT_KEY` 指定）。
   本地 / CI 用 `file` 驱动时读取 `<QDEV_OPS_STORAGE_PATH>/contract.yaml`（默认 `data/contract.yaml`）。
@@ -144,7 +144,7 @@ YAML 中每个键名即为 `scopes[].name`（与 registry 的 scope 名一致，
 | `test_threshold` | 可选；覆盖全局 `stages.test.threshold` |
 | `ci_workflow` | 可选；该 scope 的 CI workflow 名（如 `release-cli`）；省略时按 `build-{scope}` 推导 |
 
-覆盖语义为**浅覆盖**：scope 有值用 scope 的，没有则用全局，不做深度合并（如只覆盖 `changelog` 时 `pre_publish` 仍走全局）。默认值由消费方（CLI）补齐：`stages.test.threshold` 默认 `70`，`stages.release.changelog` 默认 `CHANGELOG.md`，`sources.release.type` 默认 `tag`；provider 不补默认值，但会校验枚举值（`sources.release.type` / `release.trigger.status`，非法返回 502）并把未知 YAML 键收进 `warnings`。
+覆盖语义为**浅覆盖**：scope 每个字段有值用 scope 的，没有则用全局，不做深度合并（如只覆盖 `changelog` 时 `pre_publish` / `trigger` 仍走全局）。默认值由消费方（CLI）补齐：`stages.test.threshold` 默认 `80`，`stages.release.changelog` 默认 `CHANGELOG.md`，`stages.release.trigger.status` 默认 `published`（scope 级 `release.trigger` 可覆盖），`sources.release.type` 默认 `tag`；provider 不补默认值，但会校验枚举值（`sources.release.type` / `release.trigger.status`，非法返回 502）并把未知 YAML 键收进 `warnings`。
 
 ## 更新契约
 
@@ -175,7 +175,8 @@ provider `GET /contract` 的错误：
 ## 消费方（当前落地状态）
 
 - provider：只负责读取与下发 `GET /contract`，不消费契约内容、不调 CLI。
-- CLI：配置了 `QTCLOUD_DEVOPS_API_BASE_URL` 时，`contract::load` 优先请求 provider `GET /contract`（在线）；失败回退本地缓存（`$XDG_CACHE_HOME/qtcloud-devops/contract.json`，可用 `QTCLOUD_DEVOPS_CACHE_DIR` 覆盖目录），再失败按仓库结构自动推断；未配置时直接按仓库结构自动推断（不访问网络）。`qtcloud-devops contract status` 的「来源」行展示本次使用的来源；`ci_workflow`、`test_threshold`、`release.*` 等字段已按上述口径被 CLI 使用。
+- CLI：配置了 `QTCLOUD_DEVOPS_API_BASE_URL` 时，`contract::load` 优先请求 provider `GET /contract`（在线）；失败回退本地缓存（`$XDG_CACHE_HOME/qtcloud-devops/contract.json`，可用 `QTCLOUD_DEVOPS_CACHE_DIR` 覆盖目录），再失败按仓库结构自动推断；未配置时直接按仓库结构自动推断（不访问网络）。`qtcloud-devops contract status` 的「来源」行展示本次使用的来源；`ci_workflow`、`test_threshold`、`release.*`、`sources.release` 等字段已按上述口径被 CLI 使用；契约模型补默认值并提供查询方法 `scopes_by_language()` / `shared_dependencies()` / `version_consistency()`；`contract status` 同步 registry `Scope.package` 与本地清单包名（`Cargo.toml` / `pyproject.toml` / `go.mod` / `pubspec.yaml` / `package.json`）。
+- `Scope.package` 同步范围：契约中能从本地清单读到包名的 scope（`name` 与 registry 一致时比对；不一致 `PATCH` 更新 `package`；registry 未登记跳过）；`package` 唯一性由 provider 按 `language` 校验（同语言冲突返回 409，CLI 只告警）。
 - CI：仓库 `.github/workflows` 目前尚未读取契约，触发条件仍是 tag（`cli/*`、`provider/**` 等）与路径过滤。
 
 ## 相关

@@ -1,7 +1,19 @@
 use std::path::{Path, PathBuf};
 
 use crate::contract;
+use crate::stage::report::{
+    auto_report_client, config_provider_version, send_audit, AuditItem, AuditReportBody,
+    REPORTED_BY_CLI,
+};
 use crate::test::{is_io_fn, AuditReport};
+
+/// 单 scope 测试审计结果（含可上报 provider 的检查项）。
+struct TestAuditOutcome {
+    scope: String,
+    dir: PathBuf,
+    report: AuditReport,
+    items: Vec<AuditItem>,
+}
 
 /// 质量审计：扫描测试质量并对照门禁评估。
 pub fn audit(
@@ -34,6 +46,7 @@ pub fn audit(
     println!("测试质量审计\n{}", "-".repeat(50));
     let mut all_met = true;
     let mut total_tests = 0u32;
+    let mut outcomes: Vec<TestAuditOutcome> = Vec::new();
     for (name, dir) in &scope_dirs {
         let report = scan_scope(dir, c, name)?;
         print_scope_audit(name, &report, verbose);
@@ -42,6 +55,13 @@ pub fn audit(
         if !report.gates_met {
             all_met = false;
         }
+        let items = audit_items(&report);
+        outcomes.push(TestAuditOutcome {
+            scope: name.clone(),
+            dir: dir.clone(),
+            report,
+            items,
+        });
     }
 
     println!("\n{}", "-".repeat(50));
@@ -50,10 +70,78 @@ pub fn audit(
     } else {
         println!("  测试总数: {}", total_tests);
     }
+    report_test_audits(repo_path, &outcomes);
     if !all_met {
         return Err("门禁未达标，请补充测试覆盖".into());
     }
     Ok(())
+}
+
+/// 把测试审计报告转换为 provider 审计检查项。
+pub(crate) fn audit_items(report: &AuditReport) -> Vec<AuditItem> {
+    let fn_pct = if report.total_pub_fns == 0 {
+        100.0
+    } else {
+        report.tested_pub_fns as f64 / report.total_pub_fns as f64 * 100.0
+    };
+    let err_pct = if report.error_variants == 0 {
+        100.0
+    } else {
+        report.tested_variants as f64 / report.error_variants as f64 * 100.0
+    };
+    vec![
+        AuditItem::new(
+            "test_count",
+            true,
+            format!("测试函数: {}", report.total_tests),
+        ),
+        AuditItem::new(
+            "fn_coverage",
+            fn_gate_ok(report),
+            format!(
+                "{:.0}% ({}/{}, 纯函数 {})",
+                fn_pct, report.tested_pub_fns, report.total_pub_fns, report.pure_pub_fns
+            ),
+        ),
+        AuditItem::new(
+            "error_coverage",
+            error_gate_ok(report),
+            format!(
+                "{:.0}% ({}/{})",
+                err_pct, report.tested_variants, report.error_variants
+            ),
+        ),
+        AuditItem::new(
+            "line_coverage",
+            coverage_gate_ok(report),
+            format!(
+                "{:.1}% (阈值 {}%)",
+                report.coverage_pct, report.coverage_threshold
+            ),
+        ),
+    ]
+}
+
+fn report_test_audits(repo_path: &Path, outcomes: &[TestAuditOutcome]) {
+    let Some(client) = auto_report_client() else {
+        return;
+    };
+    let repo = crate::plan::resolve_repo(None, repo_path);
+    for o in outcomes {
+        let version = config_provider_version(&o.dir);
+        let body = AuditReportBody {
+            repo: repo.clone(),
+            scope: o.scope.clone(),
+            version,
+            kind: "test".into(),
+            passed: o.report.gates_met,
+            items: o.items.clone(),
+            reported_by: Some(REPORTED_BY_CLI.into()),
+        };
+        if let Err(e) = send_audit(&client, &body) {
+            eprintln!("  ⚠ 上报测试审计结果失败（{}）: {}", o.scope, e);
+        }
+    }
 }
 
 /// 扫描单个 scope 的测试质量。
@@ -168,13 +256,21 @@ fn evaluate_gates(
     let coverage = crate::test::coverage::collect_coverage(dir, &lang, threshold);
     report.coverage_pct = coverage.percentage;
 
-    let fn_ok = report.total_pub_fns == 0
-        || report.tested_pub_fns as f64 / report.total_pub_fns as f64 >= 0.5;
-    let err_ok = report.error_variants == 0
-        || report.tested_variants as f64 / report.error_variants as f64 >= 0.5;
-    let cov_ok = report.coverage_pct == 0.0 || report.coverage_pct >= report.coverage_threshold;
-    report.gates_met = fn_ok && err_ok && cov_ok;
+    report.gates_met = fn_gate_ok(&report) && error_gate_ok(&report) && coverage_gate_ok(&report);
     report
+}
+
+fn fn_gate_ok(report: &AuditReport) -> bool {
+    report.total_pub_fns == 0 || report.tested_pub_fns as f64 / report.total_pub_fns as f64 >= 0.5
+}
+
+fn error_gate_ok(report: &AuditReport) -> bool {
+    report.error_variants == 0
+        || report.tested_variants as f64 / report.error_variants as f64 >= 0.5
+}
+
+fn coverage_gate_ok(report: &AuditReport) -> bool {
+    report.coverage_pct == 0.0 || report.coverage_pct >= report.coverage_threshold
 }
 
 /// 收集目录下所有 .rs 文件（排除 target/）。
@@ -495,4 +591,54 @@ fn is_declaration_only(content: &str) -> bool {
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn report() -> AuditReport {
+        AuditReport {
+            total_tests: 10,
+            total_pub_fns: 4,
+            pure_pub_fns: 2,
+            tested_pub_fns: 3,
+            error_variants: 2,
+            tested_variants: 2,
+            uncovered_fns: vec![],
+            uncovered_variants: vec![],
+            coverage_pct: 85.0,
+            coverage_threshold: 80.0,
+            gates_met: true,
+        }
+    }
+
+    #[test]
+    fn test_audit_items_all_pass() {
+        let items = audit_items(&report());
+        assert_eq!(items.len(), 4);
+        assert_eq!(items[0].name, "test_count");
+        assert!(items.iter().all(|i| i.passed));
+    }
+
+    #[test]
+    fn test_audit_items_gates_fail() {
+        let mut r = report();
+        r.tested_pub_fns = 1;
+        r.tested_variants = 0;
+        r.coverage_pct = 50.0;
+        let items = audit_items(&r);
+        assert_eq!(items[0].name, "test_count");
+        assert!(!items[1].passed);
+        assert!(!items[2].passed);
+        assert!(!items[3].passed);
+    }
+
+    #[test]
+    fn test_gates_zero_denominator_pass() {
+        let r = AuditReport::default();
+        assert!(fn_gate_ok(&r));
+        assert!(error_gate_ok(&r));
+        assert!(coverage_gate_ok(&r));
+    }
 }

@@ -6,9 +6,9 @@ pub(crate) mod audit;
 pub(crate) mod clean;
 pub(crate) mod status;
 
-pub use audit::audit;
+pub use crate::stage::build::CiRun;
+pub use audit::{audit, audit_with};
 pub use clean::clean;
-pub use quanttide_devops::stage::build::CiRun;
 pub use status::status;
 
 pub(crate) struct ScopeInfo<'a> {
@@ -17,7 +17,7 @@ pub(crate) struct ScopeInfo<'a> {
     lang: &'a contract::Language,
     c: &'a contract::Contract,
     vs: &'a contract::VersionState,
-    release: &'a contract::StageRelease,
+    release: contract::StageRelease,
 }
 
 /// 检查工作区是否有未提交变更。

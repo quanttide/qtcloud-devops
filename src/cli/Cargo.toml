@@ -21,12 +21,12 @@ path = "src/main.rs"
 clap = { version = "4", features = ["derive"] }
 gix = { version = "0.69", features = ["default", "serde"] }
 git2 = "0.19"
-quanttide-devops = "0.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-jiff = "0.1"
+jiff = "0.2"
 thiserror = "2"
 semver = "1"
+parse-changelog = { version = "0.6", default-features = false }
 ureq = "2"
 quanttide-agent = "0.1"
 
@@ -34,6 +34,7 @@ pyo3 = { version = "0.23", features = ["extension-module"], optional = true }
 
 [dev-dependencies]
 tempfile = "3"
+serde_yaml = "0.9"
 
 [profile.coverage]
 inherits = "test"

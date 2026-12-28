@@ -22,16 +22,18 @@ status（看数据）→ audit（对照标准做评价）→ 按生命周期执�
 | `qtcloud-devops status` | 聚合概览：contract → doctor → build → test → release |
 | `qtcloud-devops audit` | 概览审计：聚合 build / test / release 审计 |
 | `qtcloud-devops doctor status` | 环境诊断：检查 git/gh/cargo/python 等工具链 |
-| `qtcloud-devops contract status` | 查看契约配置与状态（配置 `QTCLOUD_DEVOPS_API_BASE_URL` 时走 provider `GET /contract`，未配置时按仓库结构自动推断） |
+| `qtcloud-devops contract status` | 查看契约配置与状态（配置 `QTCLOUD_DEVOPS_API_BASE_URL` 时走 provider `GET /contract`，未配置时按仓库结构自动推断）；在线时同步 registry `Scope.package` 与本地清单包名 |
 | `qtcloud-devops develop status` | 查看开发阶段状态（scope、配置版本、工作区） |
 | `qtcloud-devops auth <login\|status\|logout>` | 身份认证：qtcloud-auth 设备码登录 / 查看身份与令牌有效期 / 退出（不打印令牌明文） |
 | `qtcloud-devops plan <status\|show\|init\|add\|update\|done\|reopen\|remove\|clean\|delete>` | 版本规划（provider plan API，默认线上网关；读公开，写需登录；504 自动重试） |
 | `qtcloud-devops build status` | 查看构建状态（编译、依赖、版本一致性） |
 | `qtcloud-devops build clean` | 清理构建产物（target/、dist/ 等） |
-| `qtcloud-devops build audit` | 构建审计：检查编译器配置、CI 工作流、依赖声明 |
+| `qtcloud-devops build audit [--summary]` | 构建审计：检查编译器配置、CI 工作流、依赖声明；`--summary` 按 scope 聚合 `cargo check` 警告 |
+| `qtcloud-devops build report --file <json>` | 上报构建制品（artifact）到 provider，成功后自动上报阶段完成 revision |
 | `qtcloud-devops test status` | 查看测试状态（通过数、失败数、覆盖率） |
 | `qtcloud-devops test clean` | 清理本地测试产物（覆盖率报告等） |
-| `qtcloud-devops test audit` | 质量审计：扫描测试覆盖率、错误变体覆盖、门禁达标情况 |
+| `qtcloud-devops test audit` | 质量审计：扫描测试覆盖率、错误变体覆盖、门禁达标情况（有令牌时自动上报 `POST /audits`） |
+| `qtcloud-devops test report --file <json>` | 上报用例能力清单快照（use-case）到 provider，成功后自动上报阶段完成 revision |
 | `qtcloud-devops release status` | 查看发布状态（tag、CHANGELOG、GitHub Release） |
 | `qtcloud-devops release audit [--scope <scope>]` | 发布合规审计：遍历历史 tag/Release/CHANGELOG 对账 |
 | `qtcloud-devops release publish` | 发布版本：校验 CHANGELOG → 创建 tag → 推送远端 → 创建 GitHub Release |
@@ -39,7 +41,7 @@ status（看数据）→ audit（对照标准做评价）→ 按生命周期执�
 | `qtcloud-devops deploy status [--scope <scope>]` | 部署就绪度六项检查 |
 | `qtcloud-devops deploy audit [--scope <scope>]` | 部署配置一致性/漂移审计 |
 
-`status` / `audit` / `doctor status` / `contract status` / `deploy status` 为读操作；`clean` 与各 `publish` / `init` 为写入操作。
+`status` / `audit` / `doctor status` / `deploy status` 为读操作（`contract status` 在线时会同步 package）；`clean`、`report`、各 `publish` / `init` 为写入操作。
 
 ## status — 看数据
 
@@ -69,7 +71,7 @@ status（看数据）→ audit（对照标准做评价）→ 按生命周期执�
 ### 必查项
 
 - **gix-first**：是否有新增的 `std::process::Command::new("git")`？读操作必须用 gix
-- **重复检测**：新函数是否与 toolkit 已有 API 重复？（如 `normalize_version`、`detect_language`）
+- **重复检测**：新函数是否与 `crate::contract` / `crate::source` / `crate::stage` 已有 API 重复？（如 `normalize_version`、`detect_language`）
 - **依赖审查**：是否有不必要的新依赖？是否可用已有依赖替代？
 - **path/registry**：本地 path 依赖是否已切回 crates.io registry？
 - **错误处理**：使用自定义错误类型而非 `String`？实现了 `Display` + `Error` + `From`？
@@ -139,9 +141,10 @@ status（看数据）→ audit（对照标准做评价）→ 按生命周期执�
 |------|------|
 | `qtcloud-devops build status` | 查看构建状态（编译、依赖、版本一致性） |
 | `qtcloud-devops build clean` | 清理构建产物（target/、dist/ 等） |
-| `qtcloud-devops build audit` | 构建审计：检查编译器配置、CI 工作流、依赖声明 |
+| `qtcloud-devops build audit [--summary]` | 构建审计：检查编译器配置、CI 工作流、依赖声明；`--summary` 按 scope 聚合 `cargo check` 警告 |
+| `qtcloud-devops build report --file <json>` | 上报 artifact 元数据（请求体同 `PUT .../artifact`：`artifacts: [{name, kind, digest, location, size}]`），成功后自动上报阶段完成 revision（失败仅告警） |
 
-`build status` 和 `build audit` 是读操作，`build clean` 是写入操作。
+`build audit` / `build report` 在有 qtcloud-auth 令牌时会自动上报 provider（`POST /audits` / `PUT .../artifact` + `PUT .../revision`），失败仅告警；`build status` / `build audit` 读操作，`build clean` / `build report` 写操作。
 
 ## 测试 test
 
@@ -173,7 +176,9 @@ qtcloud-devops doctor status
 qtcloud-devops test audit
 ```
 
-对照契约质量门禁检查：函数覆盖率、错误变体覆盖、门禁达标情况。输出 ✅/❌。
+对照契约质量门禁检查：函数覆盖率、错误变体覆盖、门禁达标情况。输出 ✅/❌；有令牌时自动把审计报告上报 provider（`POST /audits`，失败仅告警）。
+
+需要人工维护能力快照时用 `qtcloud-devops test report -v <版本> --file use-cases.json`（请求体同 `PUT .../use-case`：`cases: [{key, title, group, status, criteria, evidence}]`），成功后自动上报阶段完成 revision。
 
 ### 4. 检查结果
 

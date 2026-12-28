@@ -104,20 +104,22 @@ qtcloud-devops develop status
 
 revision 登记（`notes` 说明做到哪，`scopes` 记录相关 scope 的版本对位）：
 
-- v0.12.0-beta.4 起，由 CLI 在 `build` / `test` 阶段完成时自动上报 provider（有 qtcloud-auth 登录令牌时自动，失败仅告警）。
+- v0.12.0-beta.4 起，由 `qtcloud-devops build report` / `test report` 在阶段完成时自动上报 provider（`PUT .../revision`，失败仅告警，不阻断阶段产出）。
 - 当前版本（v0.12.0-beta.1）CLI 尚未提供 revision 子命令；过渡期用 provider API（`PUT /repos/{repo}/scopes/{scope}/versions/{version}/revision`），字段与校验见 [代码修订 API 参考](../api-references/provider/revision.md)。
 
 跨仓库依赖另行上报 dependency（`PUT .../dependencies`，`type` 为 `code` / `api`），CLI 接入（`qtcloud-devops deps report`）规划于 v0.12.0-beta.9；过渡期见 [依赖关系 API 参考](../api-references/provider/dependency.md)。详见 [开发阶段教程](develop.md)。
 
 ### Step 4：构建（build）
 
-- 本地视图：`qtcloud-devops build status` / `build clean` / `build audit`。
-- CI 构建后上报 artifact 元数据（`name` / `digest` 必填；只存元数据与引用，不存二进制）：v0.12.0-beta.4 起由 build 阶段（CLI / CI）自动上报 provider；过渡期用 provider API（`PUT .../artifact`），字段见 [构建制品 API 参考](../api-references/provider/artifact.md)。
+- 本地视图：`qtcloud-devops build status` / `build clean` / `build audit`（`build audit --summary` 按 scope 聚合 `cargo check` 警告）。
+- 上报 artifact 元数据：`qtcloud-devops build report -v <版本> --file artifacts.json`（`name` / `digest` 必填；只存元数据与引用，不存二进制；请求体形状同 `PUT .../artifact`），成功后自动上报阶段完成 revision（失败仅告警）；字段见 [构建制品 API 参考](../api-references/provider/artifact.md)。
+- 有 qtcloud-auth 登录令牌时，`build audit` 完成后自动把审计报告上报 provider（`POST /audits`，失败仅告警）；本地命令只负责产出与提交。
 
 ### Step 5：测试（test）
 
 - 本地视图：`qtcloud-devops test status` / `test clean` / `test audit`（测试状态、覆盖率与质量审计）。
-- CI / agent 上报 use-case 能力清单快照（`key` 点分命名空间、`group` 分组、`criteria` 判定规则、`status`：`planned` / `passed` / `failed` / `skipped`、`evidence` 证据引用）：v0.12.0-beta.4 起由 test 阶段自动上报 provider；过渡期用 provider API（`PUT .../use-case`），读取时响应附带只读 `summary`；scope 能力全貌由 `GET .../use-cases/catalog` 按 `key` 跨版本聚合（最新状态、覆盖版本与缺口、`warnings`），字段见 [用例 API 参考](../api-references/provider/use-case.md)。
+- 上报 use-case 能力清单快照：`qtcloud-devops test report -v <版本> --file use-cases.json`（请求体形状同 `PUT .../use-case`：`key` 点分命名空间、`group` 分组、`criteria` 判定规则、`status`：`planned` / `passed` / `failed` / `skipped`、`evidence` 证据引用），成功后自动上报阶段完成 revision（失败仅告警）；读取时响应附带只读 `summary`，scope 能力全貌由 `GET .../use-cases/catalog` 按 `key` 跨版本聚合，字段见 [用例 API 参考](../api-references/provider/use-case.md)。
+- 有 qtcloud-auth 登录令牌时，`test audit` 完成后自动把审计报告上报 provider（`POST /audits`，失败仅告警）；本地命令只负责产出与提交。
 
 ### Step 6：发布（release）
 
@@ -143,7 +145,7 @@ qtcloud-devops plan clean -v v0.14.0 --scope cli
 qtcloud-devops plan delete -v v0.14.0 --scope cli -y
 
 # 契约：读取契约（配置 QTCLOUD_DEVOPS_API_BASE_URL 时从 provider GET /contract 在线读取，
-# 失败回退本地缓存 / 自动推断）
+# 失败回退本地缓存 / 自动推断）；在线时同步 registry Scope.package 与本地清单包名
 qtcloud-devops contract status
 ```
 

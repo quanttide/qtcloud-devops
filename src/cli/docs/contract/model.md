@@ -18,10 +18,12 @@ pub struct Contract {
 ```rust
 pub struct Stage {
     pub build: StageBuild,     // command: Option<String>
-    pub test: StageTest,       // command, threshold (default: 70.0)
-    pub release: StageRelease, // changelog (default: "CHANGELOG.md"), pre_publish
+    pub test: StageTest,       // command, threshold (default: 80.0)
+    pub release: StageRelease, // changelog (default: "CHANGELOG.md"), pre_publish, trigger
 }
 ```
+
+`ReleaseTrigger`：`status: TriggerStatus`（`Staged` / `Published`，缺省 `Published`）；scope 级 `release.trigger` 可覆盖全局。
 
 ## Platform（载体）
 
@@ -38,10 +40,13 @@ pub struct Platform {
 ```rust
 pub struct Source {
     pub version: VersionSource,  // source_type: SourceType, path: Option<String>
+    pub release: ReleaseSource,  // source_type: ReleaseSourceType（Tag / Release，缺省 Tag）
 }
 ```
 
 `SourceType`：`Cargo`、`Pyproject`、`TagOnly`、`Pubspec`、`PackageJson`、`Auto`（默认）。
+
+`ReleaseSourceType`：`Tag`（Git tag，默认）、`Release`（provider 发布记录）。
 
 ## Scope（上下文）
 

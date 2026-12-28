@@ -4,6 +4,9 @@
 
 ### Added
 
+- CLI 阶段产出上报 provider（v0.12.0-beta.4）：新增 `build report` / `test report`（`--file` 读取 provider PUT 请求体形状 JSON），分别上报 artifact 与 use-case 能力快照，并在阶段完成时自动上报 revision（失败仅告警）；`stage::report` 模块封装路径、版本规范化与请求模型
+- CLI 构建 / 测试审计自动上报（v0.12.0-beta.4）：`build audit` / `test audit` 在存在 qtcloud-auth 登录令牌时自动 `POST /audits` 上报检查项（失败仅告警）；`build audit` 新增 `--summary` 按 scope 聚合 `cargo check` 警告（逐 scope 运行 cargo check）
+- CLI 契约查询方法（v0.12.0-beta.4）：`Contract::scopes_by_language()`、`shared_dependencies()`（跨 scope 公共依赖）、`version_consistency()`（跨 scope tag 与配置版本一致性）；`contract status` 在线时同步 registry `Scope.package` 与本地清单包名（不一致 `PATCH /repos/{repo}/scopes/{scope}`，失败仅告警）
 - provider 写端点幂等支持：`POST` / `PUT` / `PATCH` / `DELETE` 带 `Idempotency-Key` 头时按幂等键去重与重放（去重窗口 `QDEV_OPS_IDEMPOTENCY_TTL` 默认 24h；同键同请求重放首次响应并带 `Idempotent-Replayed: true`，同键不同请求 409，5xx 不缓存；记录存 `idempotency` 集合，ID 为幂等键 SHA-256）；中间件顺序 CORS → 写鉴权 → 幂等，CORS 白名单放行该头，`scripts/api-gateway/deploy.sh` 同步透传 `Idempotency-Key`（需重跑脚本刷网关配置生效）；设计文档 `src/provider/docs/idempotency.md`
 - `deploy-provider` CI 回写 provider：新增 `scripts/ci/provider-writeback.sh`，部署并验证 `/healthz` 后上报 artifact（ACR digest）、revision（CHANGELOG 版本段）、use-case（`src/provider/use-cases.json` 能力快照，15 条 provider 能力）与 release 状态（确保 staged 记录并 publish，账本未就绪 409 只 warning）；workflow 输出版本镜像 digest 供回写，secret `QTCLOUD_DEVOPS_TOKEN` 缺失时跳过并 warning；文档 `docs/dev-guide/ci-writeback.md`
 - provider 接入系统级 API 网关：`api.quanttide.com/qtcloud-devops` 下登记 55 条 `/qtcloud-devops/*` 路由（新 `scripts/api-gateway/deploy.sh` 幂等脚本，透传 `Authorization` 与 `repo`/`scope`/`status`/`lifecycle`/`version`/`kind` 查询参数；路由目录由 provider `GET /routes` 单一来源生成）；`manifests/terraform/outputs.tf` 记录 `apigateway_domain` 与 `apigateway_apis` 审计清单（由测试校验）
@@ -14,6 +17,8 @@
 
 ### Changed
 
+- CLI 契约模型对齐 provider 契约扩展（v0.12.0-beta.4）：新增 `sources.release`（`type: tag | release`，缺省 `tag`）与 `stages.release.trigger`（`status: staged | published`，缺省 `published`，scope 级浅覆盖）；`Scope.release` 改为按字段浅覆盖全局（`changelog` / `pre_publish` / `trigger`），`contract status` 展示 trigger 与 release 两项；`docs/user-guide/contract.md` 与 `src/cli/docs/contract/*` 同步（含 `test.threshold` 缺省 80）
+- cli 拆除 `quanttide-devops` toolkit 依赖（v0.12.0-beta.3）：契约模型（`Contract` / `Stage` / `Platform` / `Source` / `Scope` 与默认值、scope 覆盖、`resolve_language`、版本一致性工具）、`source`（`changelog` / `config_file` / `git::tag` / `git::repo`）与 `stage`（`build` / `test` / `release` 状态类型）内化到 CLI 自有模块（`src/cli/src/contract/`、`source/`、`stage/`），移除 `src/cli/Cargo.toml` 的 `quanttide-devops` 依赖与全部 `quanttide_devops::` 引用；`parse-changelog` 显式声明、`jiff` 对齐 0.2、`serde_yaml` 仅作测试依赖；`cargo test` 全绿（unit 489 + 集成 + doctest）
 - 四条重复技能移出本仓：`assets/skills/qtcloud-devops-{commit,submodule,release,review}` 与 `src/cli/skills/` 残留删除，内容收归 qtcloud-github 仓 `assets/skills/`（`qtcloud-github-commit`、`-submodule`、`-release`、`-audit`）
 
 ### Fixed

@@ -4,7 +4,7 @@
 
 发布管理：版本检测、CHANGELOG 管理、git tag 创建、GitHub Release 创建。对应 DevOps 生命周期中的 **Release** 阶段。
 
-CLI 只负责编排与调 LLM；CHANGELOG 的结构与落位规则（版本段插入位置、空段回填、`## Unreleased` 搬运、分类标题归整、按路径收提交）归工具箱 `quanttide-devops`（0.5 起），本仓不再重复实现。
+CLI 只负责编排与调 LLM；CHANGELOG 的结构与落位规则（版本段插入位置、空段回填、`## Unreleased` 搬运、分类标题归整、按路径收提交）在 `src/cli/src/source/changelog/rules.rs`（v0.12.0-beta.3 起内化自 `quanttide-devops` toolkit 0.5，本仓不再依赖 toolkit）。
 
 ## 命令
 
@@ -204,7 +204,7 @@ pub enum DetectError {
 // status
 pub fn status(repo_path: &Path)
 pub fn collect_all(repo_path: &Path) -> Vec<ReleaseState>
-pub use quanttide_devops::stage::release::{ReleaseState, ReleaseStatus}
+pub use crate::stage::release::{ReleaseState, ReleaseStatus}
 
 // changelog (位于 crate::source::changelog)
 pub fn ensure_changelog(repo_path: &Path, scope_dir: &Path, version: &str)

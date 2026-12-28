@@ -14,7 +14,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use quanttide_devops::source::changelog::Changelog;
+use crate::source::changelog::Changelog;
 
 use crate::contract;
 

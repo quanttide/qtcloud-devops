@@ -1,7 +1,13 @@
 use std::process::Command;
 
 fn cli() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_qtcloud-devops"))
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_qtcloud-devops"));
+    // 测试默认隔离本地凭据与令牌环境变量，避免自动上报/写请求打到线上。
+    cmd.env_remove("QTCLOUD_DEVOPS_TOKEN").env(
+        "QTCLOUD_CREDENTIALS",
+        "/nonexistent/quanttide/credentials.json",
+    );
+    cmd
 }
 
 #[test]
@@ -858,4 +864,239 @@ fn test_cli_plan_write_sends_token_from_env_then_file() {
         requests[1].header("authorization"),
         Some("Bearer qtpat_file")
     );
+}
+
+// ── 阶段产出上报 / 审计上报 ──────────────────────────────────
+
+#[test]
+fn test_cli_build_report_reports_artifact_and_revision() {
+    let (base, handle) = spawn_mock_http(3, |req| match (req.method.as_str(), req.path.as_str()) {
+        ("GET", "/contract") => (
+            404,
+            r#"{"error":{"code":"not_found","message":"契约不存在"}}"#.to_string(),
+        ),
+        ("PUT", "/repos/r/scopes/cli/versions/v0.12.0-beta.4/artifact") => (201, "{}".to_string()),
+        ("PUT", "/repos/r/scopes/cli/versions/v0.12.0-beta.4/revision") => (200, "{}".to_string()),
+        _ => (
+            404,
+            r#"{"error":{"code":"not_found","message":"unexpected"}}"#.to_string(),
+        ),
+    });
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join("src/cli")).unwrap();
+    std::fs::write(
+        d.path().join("src/cli/Cargo.toml"),
+        "[package]\nname = \"cli\"\nversion = \"0.12.0-beta.4\"\n",
+    )
+    .unwrap();
+    let file = d.path().join("artifacts.json");
+    std::fs::write(
+        &file,
+        r#"{"artifacts":[{"name":"cli-linux","kind":"binary","digest":"sha256:abc"}]}"#,
+    )
+    .unwrap();
+    let output = cli()
+        .args([
+            "build",
+            "report",
+            "--repo",
+            "r",
+            "--scope",
+            "cli",
+            "-v",
+            "v0.12.0-beta.4",
+            "--file",
+            file.to_str().unwrap(),
+        ])
+        .current_dir(d.path())
+        .env("QTCLOUD_DEVOPS_API_BASE_URL", &base)
+        .env("QTCLOUD_DEVOPS_CACHE_DIR", d.path().join("cache"))
+        .env("QTCLOUD_CREDENTIALS", d.path().join("missing.json"))
+        .env("QTCLOUD_DEVOPS_TOKEN", "qtpat_test")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("已上报 artifact"), "{stdout}");
+    assert!(
+        stdout.contains("已上报 build 阶段完成 revision"),
+        "{stdout}"
+    );
+
+    let requests = handle.join().unwrap();
+    assert_eq!(
+        requests.len(),
+        3,
+        "expected contract probe + artifact + revision"
+    );
+    assert_eq!(requests[0].path, "/contract");
+    assert_eq!(requests[1].method, "PUT");
+    assert_eq!(
+        requests[1].path,
+        "/repos/r/scopes/cli/versions/v0.12.0-beta.4/artifact"
+    );
+    assert_eq!(
+        requests[1].header("authorization"),
+        Some("Bearer qtpat_test")
+    );
+    assert!(
+        requests[1].body.contains("cli-linux"),
+        "{}",
+        requests[1].body
+    );
+    assert_eq!(
+        requests[2].path,
+        "/repos/r/scopes/cli/versions/v0.12.0-beta.4/revision"
+    );
+    assert!(requests[2].body.contains("build 阶段完成"));
+}
+
+#[test]
+fn test_cli_test_report_reports_use_case_and_revision() {
+    let (base, handle) = spawn_mock_http(3, |req| match (req.method.as_str(), req.path.as_str()) {
+        ("GET", "/contract") => (
+            404,
+            r#"{"error":{"code":"not_found","message":"契约不存在"}}"#.to_string(),
+        ),
+        ("PUT", "/repos/r/scopes/cli/versions/v0.1.0/use-case") => (201, "{}".to_string()),
+        ("PUT", "/repos/r/scopes/cli/versions/v0.1.0/revision") => (200, "{}".to_string()),
+        _ => (
+            404,
+            r#"{"error":{"code":"not_found","message":"unexpected"}}"#.to_string(),
+        ),
+    });
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("use-cases.json");
+    std::fs::write(
+        &file,
+        r#"{"cases":[{"key":"plan.show","title":"查看规划","status":"passed"}]}"#,
+    )
+    .unwrap();
+    let output = cli()
+        .args([
+            "test",
+            "report",
+            "--repo",
+            "r",
+            "--scope",
+            "cli",
+            "-v",
+            "v0.1.0",
+            "--file",
+            file.to_str().unwrap(),
+        ])
+        .current_dir(d.path())
+        .env("QTCLOUD_DEVOPS_API_BASE_URL", &base)
+        .env("QTCLOUD_DEVOPS_CACHE_DIR", d.path().join("cache"))
+        .env("QTCLOUD_CREDENTIALS", d.path().join("missing.json"))
+        .env("QTCLOUD_DEVOPS_TOKEN", "qtpat_test")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("已上报 use-case"), "{stdout}");
+    assert!(stdout.contains("已上报 test 阶段完成 revision"), "{stdout}");
+    let requests = handle.join().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(
+        requests[1].path,
+        "/repos/r/scopes/cli/versions/v0.1.0/use-case"
+    );
+    assert!(requests[1].body.contains("plan.show"));
+    assert_eq!(
+        requests[2].path,
+        "/repos/r/scopes/cli/versions/v0.1.0/revision"
+    );
+    assert!(requests[2].body.contains("test 阶段完成"));
+}
+
+#[test]
+fn test_cli_build_audit_auto_reports_when_token_present() {
+    let (base, handle) = spawn_mock_http(2, |req| match (req.method.as_str(), req.path.as_str()) {
+        ("GET", "/contract") => (
+            404,
+            r#"{"error":{"code":"not_found","message":"契约不存在"}}"#.to_string(),
+        ),
+        ("POST", "/audits") => (201, "{}".to_string()),
+        _ => (
+            404,
+            r#"{"error":{"code":"not_found","message":"unexpected"}}"#.to_string(),
+        ),
+    });
+    let d = tempfile::tempdir().unwrap();
+    let output = cli()
+        .args(["build", "audit"])
+        .current_dir(d.path())
+        .env("QTCLOUD_DEVOPS_API_BASE_URL", &base)
+        .env("QTCLOUD_DEVOPS_CACHE_DIR", d.path().join("cache"))
+        .env("QTCLOUD_CREDENTIALS", d.path().join("missing.json"))
+        .env("QTCLOUD_DEVOPS_TOKEN", "qtpat_test")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let requests = handle.join().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].method, "POST");
+    assert_eq!(requests[1].path, "/audits");
+    assert_eq!(
+        requests[1].header("authorization"),
+        Some("Bearer qtpat_test")
+    );
+    assert!(
+        requests[1].body.contains("\"kind\":\"build\""),
+        "{}",
+        requests[1].body
+    );
+    assert!(requests[1].body.contains("compiler"));
+}
+
+#[test]
+fn test_cli_test_audit_auto_reports_when_token_present() {
+    let (base, handle) = spawn_mock_http(2, |req| match (req.method.as_str(), req.path.as_str()) {
+        ("GET", "/contract") => (
+            404,
+            r#"{"error":{"code":"not_found","message":"契约不存在"}}"#.to_string(),
+        ),
+        ("POST", "/audits") => (201, "{}".to_string()),
+        _ => (
+            404,
+            r#"{"error":{"code":"not_found","message":"unexpected"}}"#.to_string(),
+        ),
+    });
+    let d = tempfile::tempdir().unwrap();
+    let output = cli()
+        .args(["test", "audit"])
+        .current_dir(d.path())
+        .env("QTCLOUD_DEVOPS_API_BASE_URL", &base)
+        .env("QTCLOUD_DEVOPS_CACHE_DIR", d.path().join("cache"))
+        .env("QTCLOUD_CREDENTIALS", d.path().join("missing.json"))
+        .env("QTCLOUD_DEVOPS_TOKEN", "qtpat_test")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let requests = handle.join().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].path, "/audits");
+    assert!(
+        requests[1].body.contains("\"kind\":\"test\""),
+        "{}",
+        requests[1].body
+    );
+    assert!(requests[1].body.contains("fn_coverage"));
 }

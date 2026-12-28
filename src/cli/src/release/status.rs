@@ -3,16 +3,14 @@
 //! 提供查看仓库当前发布状态的能力：按 scope（组件）列出最新标签、
 //! 未发布提交数、CHANGELOG 版本一致性和发布生命周期阶段。
 //!
-//! 状态枚举 [`ReleaseStatus`] 和状态快照 [`ReleaseState`] 由
-//! `quanttide-devops` 工具箱 0.3.1 提供。本模块的 [`collect_all`]
-//! 组合 scope 配置、git 标签、CHANGELOG 检查等逻辑，产出各 scope 的
-//! [`ReleaseState`] 快照。
-//!
-//! 使用示例见 `quanttide-devops` 工具箱 `examples/release.rs`。
+//! 状态枚举 [`ReleaseStatus`] 和状态快照 [`ReleaseState`] 定义在
+//! `crate::stage::release`（v0.12.0-beta.3 起内化自 quanttide-devops toolkit）。
+//! 本模块的 [`collect_all`] 组合 scope 配置、git 标签、CHANGELOG 检查等逻辑，
+//! 产出各 scope 的 [`ReleaseState`] 快照。
 
 use std::path::Path;
 
-pub use quanttide_devops::stage::release::{ReleaseState, ReleaseStatus};
+pub use crate::stage::release::{ReleaseState, ReleaseStatus};
 
 /// 收集仓库中所有 scope 的发布状态。
 pub fn collect_all(repo_path: &Path) -> Vec<ReleaseState> {
@@ -81,7 +79,7 @@ fn check_changelog_consistency(changelog_path: &Path, tag: &str) -> Option<bool>
     if !changelog_path.exists() {
         return Some(false);
     }
-    match quanttide_devops::source::changelog::Changelog::from_path(changelog_path) {
+    match crate::source::changelog::Changelog::from_path(changelog_path) {
         Ok(cl) => {
             let ver = super::normalize_version(tag);
             Some(cl.contains_version(&ver))

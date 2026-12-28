@@ -79,7 +79,16 @@ enum BuildAction {
     /// 清理构建产物（target/、dist/ 等）
     Clean,
     /// 构建审计：检查编译器配置、CI 工作流、依赖声明
-    Audit,
+    Audit {
+        /// 按 scope 聚合 cargo check 警告（输出汇总）
+        #[arg(long)]
+        summary: bool,
+    },
+    /// 上报构建制品（artifact）并完成阶段 revision
+    Report {
+        #[command(flatten)]
+        report: StageReportArgs,
+    },
 }
 
 #[derive(Subcommand)]
@@ -96,6 +105,11 @@ enum TestAction {
         /// 展示每个未覆盖函数详情
         #[arg(long, short = 'v')]
         verbose: bool,
+    },
+    /// 上报用例能力清单快照（use-case）并完成阶段 revision
+    Report {
+        #[command(flatten)]
+        report: StageReportArgs,
     },
 }
 
@@ -137,6 +151,32 @@ struct VersionArgs {
     /// 版本号，如 v0.14.0、v0.14.0-rc.1；也接受 scope/v0.14.0
     #[arg(short = 'v', long = "version")]
     version: String,
+}
+
+#[derive(Args)]
+struct StageReportArgs {
+    /// 上报内容 JSON 文件（provider PUT 请求体形状）；`-` 表示从 stdin 读取
+    #[arg(long)]
+    file: String,
+    /// 版本号，省略时读当前 scope 清单文件的配置版本
+    #[arg(short = 'v', long = "version")]
+    version: Option<String>,
+    /// scope 名（省略时按当前目录自动匹配契约 scope）
+    #[arg(long)]
+    scope: Option<String>,
+    /// 仓库名（省略时从 git 远程推断，回退为仓库根目录名）
+    #[arg(long)]
+    repo: Option<String>,
+    /// 阶段完成 revision 的说明（可选）
+    #[arg(long)]
+    notes: Option<String>,
+}
+
+/// 阶段上报类型（build: artifact；test: use-case）。
+#[derive(Clone, Copy)]
+enum StageKind {
+    Build,
+    Test,
 }
 
 #[derive(Subcommand)]
@@ -370,10 +410,11 @@ fn run_build(action: BuildAction) -> Result<(), String> {
             qtcloud_devops_cli::build::clean(&repo_path());
             Ok(())
         }
-        BuildAction::Audit => {
-            qtcloud_devops_cli::build::audit(&repo_path());
+        BuildAction::Audit { summary } => {
+            qtcloud_devops_cli::build::audit_with(&repo_path(), summary);
             Ok(())
         }
+        BuildAction::Report { report } => run_stage_report(report, StageKind::Build),
     }
 }
 
@@ -393,7 +434,92 @@ fn run_test(action: TestAction) -> Result<(), String> {
             qtcloud_devops_cli::test::audit(&repo_path(), &c, all, verbose)
                 .map_err(|e| e.to_string())
         }
+        TestAction::Report { report } => run_stage_report(report, StageKind::Test),
     }
+}
+
+fn run_stage_report(report: StageReportArgs, kind: StageKind) -> Result<(), String> {
+    use qtcloud_devops_cli::stage::report::{
+        load_report_file, resolve_stage_target, send_artifact, send_revision, send_use_case,
+        ArtifactReportBody, ScopeVersionRef, UseCaseReportBody,
+    };
+    let rp = repo_path();
+    let cwd = std::env::current_dir().unwrap_or_else(|_| rp.clone());
+    let target = resolve_stage_target(
+        report.repo.as_deref(),
+        report.scope.as_deref(),
+        report.version.as_deref(),
+        &cwd,
+        &rp,
+    )?;
+    let client = ProviderClient::from_env();
+    let (stage_label, summary_line, notes) = match kind {
+        StageKind::Build => {
+            let body: ArtifactReportBody = load_report_file(&report.file)?;
+            let count = body.artifacts.len();
+            send_artifact(
+                &client,
+                &target.repo,
+                &target.scope,
+                &target.version,
+                &body.artifacts,
+            )
+            .map_err(|e| e.to_string())?;
+            let summary = format!(
+                "已上报 artifact: {}/{} {}（{} 个制品）",
+                target.repo, target.scope, target.version, count
+            );
+            let stage = "build";
+            let notes = report
+                .notes
+                .clone()
+                .unwrap_or_else(|| format!("build 阶段完成：上报 {} 个制品", count));
+            (stage, summary, notes)
+        }
+        StageKind::Test => {
+            let body: UseCaseReportBody = load_report_file(&report.file)?;
+            let count = body.cases.len();
+            send_use_case(
+                &client,
+                &target.repo,
+                &target.scope,
+                &target.version,
+                &body.cases,
+            )
+            .map_err(|e| e.to_string())?;
+            let summary = format!(
+                "已上报 use-case: {}/{} {}（{} 条用例）",
+                target.repo, target.scope, target.version, count
+            );
+            let stage = "test";
+            let notes = report
+                .notes
+                .clone()
+                .unwrap_or_else(|| format!("test 阶段完成：上报 {} 条用例", count));
+            (stage, summary, notes)
+        }
+    };
+    println!("{}", summary_line);
+    // 阶段完成时顺带上报 revision；失败只告警，不阻断已完成的阶段产出上报。
+    let scopes = vec![ScopeVersionRef {
+        scope: target.scope.clone(),
+        version: Some(target.version.clone()),
+    }];
+    match send_revision(
+        &client,
+        &target.repo,
+        &target.scope,
+        &target.version,
+        &notes,
+        &scopes,
+    ) {
+        Ok(()) => println!(
+            "已上报 {} 阶段完成 revision: {}/{}",
+            stage_label, target.repo, target.scope
+        ),
+        Err(e) => eprintln!("  ⚠ 上报阶段完成 revision 失败: {}", e),
+    }
+    Ok(())
 }
 
 fn run_develop(action: DevelopAction) -> Result<(), String> {
@@ -982,8 +1108,8 @@ fn run_help() -> Result<(), String> {
     println!("Development lifecycle (stages):");
     println!("  build → test → release → deploy");
     println!();
-    println!("  build status / clean / audit");
-    println!("  test  status / clean / audit");
+    println!("  build status / clean / audit / report");
+    println!("  test  status / clean / audit / report");
     println!("  develop status");
     println!(
         "  plan  status / show / init / add / update / done / reopen / remove / clean / delete"

@@ -7,13 +7,13 @@
 | 组 | 说明 |
 |------|------|
 | `auth` | 身份认证（login / status / logout，对接 qtcloud-auth 设备授权） |
-| `build` | 构建状态（status / clean / audit） |
-| `test` | 测试状态（status / clean / audit） |
+| `build` | 构建状态与上报（status / clean / audit / report） |
+| `test` | 测试状态与上报（status / clean / audit / report） |
 | `develop` | 开发阶段状态（status） |
 | `plan` | 版本规划管理（status / show / init / add / update / done / reopen / remove / clean / delete） |
 | `release` | 发布管理（audit / publish / status） |
 | `deploy` | 部署能力（init / status / audit） |
-| `contract` | 契约状态（status） |
+| `contract` | 契约状态（status；在线时同步 registry `Scope.package`） |
 
 ## 快速开始
 

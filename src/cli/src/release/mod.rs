@@ -23,9 +23,7 @@ pub use status::{collect_all, status, ReleaseState, ReleaseStatus};
 // 业务逻辑（保留在 mod.rs）
 // ═══════════════════════════════════════════════════════════════════════
 
-use quanttide_devops::source::git::tag::{
-    filter_latest_tag, filter_tags_by_scope, GixTagSource, TagSource,
-};
+use crate::source::git::tag::{filter_latest_tag, filter_tags_by_scope, GixTagSource, TagSource};
 use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -62,7 +60,7 @@ pub fn precheck_version_changelog(version: &str, changelog_path: &Path) -> Vec<S
     }
     if changelog_path.exists() {
         let ver = normalize_version(version);
-        if let Ok(cl) = quanttide_devops::source::changelog::Changelog::from_path(changelog_path) {
+        if let Ok(cl) = crate::source::changelog::Changelog::from_path(changelog_path) {
             match cl.release_notes(&ver) {
                 None => errors.push(format!("CHANGELOG.md 未找到 {} 版本记录", ver)),
                 Some(notes) if notes.trim().is_empty() => {
@@ -79,7 +77,7 @@ pub fn precheck_version_changelog(version: &str, changelog_path: &Path) -> Vec<S
 
 pub fn extract_notes(version: &str, changelog_path: &Path) -> Option<String> {
     let ver = crate::contract::normalize_version(version);
-    let cl = quanttide_devops::source::changelog::Changelog::from_path(changelog_path).ok()?;
+    let cl = crate::source::changelog::Changelog::from_path(changelog_path).ok()?;
     cl.release_notes(&ver).map(|s| s.to_string())
 }
 

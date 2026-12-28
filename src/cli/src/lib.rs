@@ -7,6 +7,7 @@ pub mod plan;
 pub mod platform;
 pub mod provider;
 pub mod source;
+pub mod stage;
 
 pub mod deploy;
 pub mod release;

@@ -347,6 +347,12 @@ impl ProviderClient {
         self.request("PATCH", path, Some(&encoded))
     }
 
+    pub fn put(&self, path: &str, body: &impl Serialize) -> Result<String, ProviderError> {
+        let encoded =
+            serde_json::to_string(body).map_err(|e| ProviderError::Encode(e.to_string()))?;
+        self.request("PUT", path, Some(&encoded))
+    }
+
     pub fn delete(&self, path: &str) -> Result<String, ProviderError> {
         self.request("DELETE", path, None)
     }
@@ -369,6 +375,14 @@ impl ProviderClient {
         body: &impl Serialize,
     ) -> Result<T, ProviderError> {
         decode_body(&self.patch(path, body)?)
+    }
+
+    pub fn put_json<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &impl Serialize,
+    ) -> Result<T, ProviderError> {
+        decode_body(&self.put(path, body)?)
     }
 }
 
@@ -593,6 +607,22 @@ mod tests {
         let req = t.last_request();
         assert_eq!(req.method, "POST");
         assert_eq!(req.body.as_deref(), Some("{\"title\":\"x\"}"));
+    }
+
+    #[test]
+    fn test_put_serializes_body_and_no_retry_on_504() {
+        let t = ScriptedTransport::new(vec![status(504, ""), ok("second")]);
+        let c = client(t.clone());
+        let err = c
+            .put(
+                "/repos/r/scopes/s/versions/v1/artifact",
+                &serde_json::json!({"artifacts": []}),
+            )
+            .unwrap_err();
+        assert_eq!(err.status(), Some(504));
+        assert_eq!(t.call_count(), 1);
+        assert_eq!(t.last_request().method, "PUT");
+        assert_eq!(t.last_request().body.as_deref(), Some("{\"artifacts\":[]}"));
     }
 
     #[test]

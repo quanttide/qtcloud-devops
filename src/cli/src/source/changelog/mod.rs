@@ -1,13 +1,17 @@
 //! CHANGELOG 内容的生成与写入。
 //!
-//! 内容生成是 CLI 的事（要调 LLM），结构与落位规则归工具箱
-//! `quanttide_devops::source::changelog`——这里只做编排：
-//! 取本 scope 的提交 → 规整模型输出 → 交给工具箱写盘。
+//! 内容生成是 CLI 的事（要调 LLM），结构与落位规则在 `rules` 子模块——
+//! 这里只做编排：取本 scope 的提交 → 规整模型输出 → 交给 `rules` 写盘。
 
 use std::path::Path;
 
 use quanttide_agent::{llm::CompleteOptions, Message, Settings, LLM};
-use quanttide_devops::source::changelog::{self as lib_changelog, Changelog};
+
+mod rules;
+
+pub use self::rules::Changelog;
+
+use self::rules as lib_changelog;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ChangelogError {
@@ -53,7 +57,7 @@ fn collect_git_log(
     scope_dir: &Path,
     scope: Option<&str>,
 ) -> Result<String, ChangelogError> {
-    let tag = quanttide_devops::source::git::tag::latest_tag(repo_path, scope.unwrap_or(""))
+    let tag = crate::source::git::tag::latest_tag(repo_path, scope.unwrap_or(""))
         .map_err(|e| ChangelogError::Lib(e.to_string()))?;
     let path_prefix = scope_dir
         .strip_prefix(repo_path)
