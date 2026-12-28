@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## [0.1.0-beta.5] - 2026-12-28
+
+### Added
+
+- 写端点幂等支持：`POST` / `PUT` / `PATCH` / `DELETE` 带 `Idempotency-Key` 头时按幂等键去重与重放（去重窗口 `QDEV_OPS_IDEMPOTENCY_TTL` 默认 24h；同键同请求重放首次响应并带 `Idempotent-Replayed: true`、不重复执行，同键不同请求 409 conflict，5xx 不缓存；记录存 `idempotency` 集合，ID 为幂等键 SHA-256）；中间件顺序 CORS → 写鉴权 → 幂等，CORS 白名单放行该头，`scripts/api-gateway/deploy.sh` 透传 `Idempotency-Key` 头；设计文档 `docs/idempotency.md`，包测试 + handler 端到端测试
+- `deploy-provider` CI 回写 provider：新增 `scripts/ci/provider-writeback.sh`，部署并验证 `/healthz` 后上报 artifact（ACR 镜像 digest）、revision（`CHANGELOG.md` 版本段）、use-case（`use-cases.json` 能力快照，缺 `evidence` 补 CI 运行地址）与 release 状态（确保 `staged` 记录并 `publish`，账本未就绪 409 只 warning）；workflow 输出镜像 digest 供回写，`QTCLOUD_DEVOPS_TOKEN` 缺失时跳过并 warning；文档 `docs/dev-guide/ci-writeback.md`
+
+### Changed
+
+- 文档：provider README、持久化说明、用户指南索引与根 `CHANGELOG.md` 同步幂等键与 CI 回写
+
 ## [0.1.0-beta.4] - 2026-12-28
 
 ### Added
