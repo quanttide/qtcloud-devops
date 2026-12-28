@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## [0.1.0-beta.7] - 2026-12-28
+
+### Added
+
+- ROADMAP 读取/导入：`PUT /repos/{repo}/scopes/{scope}/roadmap`（请求 `{"markdown":"..."}`）由 DeepSeek 直接解析 Markdown 语义并转换为我们的 plan 格式（不依赖旧 `quanttide-devops` ROADMAP 解析器）；仅接受已登记正式版本，未知/非正式版本返回 `400 invalid_request` 并列出问题版本；对 Markdown 中出现的版本按版本整体替换 plan 的 `items`（plan 不存在则创建，未出现版本不变），返回更新后的 `PlanResponse[]`（按 version 升序）
+- TODO 读取/导入：`PUT /repos/{repo}/scopes/{scope}/versions/{version}/todo`（`{version}` 须为已登记正式版，预发布版本返回 `400`；请求 `{"markdown":"..."}`）解析为该正式版下已登记预发布版本（`v{version}-alpha|beta|rc.N`）的 plan 条目，范围外/未知版本返回 `400`；按版本整体替换 items，返回 `PlanResponse[]`；未解析出任何版本或条目返回 `400 invalid_request`
+- 解析结果校验与写入语义：DeepSeek 输出强制 JSON（`response_format: json_object`），非法 JSON / 缺少必填字段（`version` / `items` / `title` / `done`）返回 `502 llm_error`；条目按 plan 口径校验（`title` trim 后非空、`category` 为空或枚举、`done` bool、`use_case_keys` 按同 scope 已登记能力校验），任一条不合法返回 `400 invalid_request` 并标明版本与条目序号且不写入；全部校验通过后才写入，刷新 `updated_at` / 重算 `progress` / `reported_by` 由令牌推导
+
+### Changed
+
+- 路由目录与网关清单：plan 服务新增 `PUT .../roadmap` 与 `PUT .../versions/{version}/todo`（路由目录 57 → 59），`manifests/terraform/outputs.tf` 同步；`PUT` 走写鉴权并支持 `Idempotency-Key` 幂等重放
+- 文档与能力快照：`docs/api-references/provider/plan.md`、`docs/user-guide/plan.md`、`docs/user-guide/index.md`、`docs/dev-guide/plan-migration.md`、provider README 与根 `CHANGELOG.md` 同步读取/导入 API 与迁移说明；`src/provider/use-cases.json` 补 `provider.plan-roadmap-todo-import` 能力条目
+
 ## [0.1.0-beta.6] - 2026-12-28
 
 ### Added
