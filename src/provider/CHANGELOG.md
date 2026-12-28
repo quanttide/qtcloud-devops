@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## [0.1.0-beta.6] - 2026-12-28
+
+### Added
+
+- DeepSeek LLM 接入：新增 `internal/llm` 客户端（OpenAI 兼容 `POST {LLM_BASE_URL}/chat/completions`，Bearer 认证）；配置沿用 `quanttide-agent` 惯例 `LLM_API_KEY`（回退 `DEEPSEEK_API_KEY`）、`LLM_BASE_URL`（默认 `https://api.deepseek.com`）、`LLM_MODEL`（默认 `deepseek-v4-flash`），新增 `QDEV_OPS_LLM_TIMEOUT`（默认 30s）；未配置密钥时启动告警、不阻断服务，调用失败映射 `503 llm_unavailable` / `502 llm_error`；不打印密钥；mock HTTP 单测覆盖超时、非 2xx、空 choices、非法 JSON
+- ROADMAP 导出（正式版本计划）：`GET /repos/{repo}/scopes/{scope}/roadmap` 读取 scope 下 `prerelease=false` 且已有 plan 的版本，由 DeepSeek 按我们的 Markdown 格式生成（`# ROADMAP`、`## [版本]`、`### Added/Changed/Fixed/Removed/Deprecated/Security`、`- [ ]`/`- [x]` 条目，版本按语义化版本降序）；无正式版本 plan 时返回 `200` 空文档且不调用 LLM；响应 `text/markdown; charset=utf-8`，`?format=json` 返回 `{"markdown":"..."}`
+- TODO 导出（某正式版下的预发布版本计划）：`GET /repos/{repo}/scopes/{scope}/versions/{version}/todo` 以已登记正式版 `{version}` 为基准，聚合其下已有 plan 的预发布版本（`v{version}-alpha|beta|rc.N`，按语义化版本升序）生成 TODO Markdown；`{version}` 为预发布版本返回 `400 invalid_request`、不存在 `404 not_found`；无预发布 plan 时返回 `200` 空文档且不调用 LLM
+- LLM 端点鉴权与错误约定：`roadmap` / `todo` 端点（含导出 GET）要求 Bearer 登录令牌（未登录 `401 unauthorized`、无效 `401 invalid_token`），避免匿名消耗 DeepSeek 配额，其余读端点保持公开；错误体沿用嵌套形状（参数/预发布版本 `400 invalid_request`、repo/scope/version/plan 不存在 `404 not_found`、LLM 未配置 `503 llm_unavailable`、LLM 失败或输出非法 `502 llm_error`）；`internal/auth` 新增 `RequireAuth` / `EnsureAuth` 复用校验逻辑
+
+### Changed
+
+- 路由目录与网关清单：plan 服务新增 `GET .../roadmap` 与 `GET .../versions/{version}/todo`（路由目录 55 → 57），`manifests/terraform/outputs.tf` 同步；`deploy-provider.yml` 与 Terraform FC 环境变量注入 `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`（GitHub secret，缺失时为空、启动告警、部署不阻断）
+- 文档与能力快照：`docs/api-references/provider/plan.md`、`docs/user-guide/plan.md`、`docs/user-guide/index.md`、provider README 与根 `CHANGELOG.md` 同步 ROADMAP/TODO 导出与 DeepSeek 配置；`src/provider/use-cases.json` 补 `provider.plan-roadmap-todo-export` 能力条目
+
 ## [0.1.0-beta.5] - 2026-12-28
 
 ### Added
