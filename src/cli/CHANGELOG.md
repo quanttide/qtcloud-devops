@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## [0.12.0-beta.4] - 2026-12-28
+
+### Added
+
+- 契约查询方法：`Contract::scopes_by_language()`、`shared_dependencies()`（跨 scope 公共依赖，支持 Cargo.toml / pyproject.toml / package.json / pubspec.yaml / go.mod）、`version_consistency()`（跨 scope tag 与配置版本一致性）
+- `build report` / `test report` 阶段产出上报 provider：`--file` 读取 provider PUT 请求体形状 JSON，分别上报 artifact 与 use-case 能力快照，成功后自动上报阶段完成 revision（失败仅告警）；`stage::report` 封装请求模型、路径、版本规范化与目标解析
+- `build audit` / `test audit` 审计结果上报：存在 qtcloud-auth 登录令牌时自动 `POST /audits`（失败仅告警）；`build audit --summary` 按 scope 聚合 `cargo check` 警告（逐 Rust scope 运行 cargo check）
+- `contract status` 在线时同步 registry `Scope.package` 与本地清单包名（不一致 `PATCH /repos/{repo}/scopes/{scope}`，失败仅告警）；`source::config_file` 新增 `read_package_name()` / `read_dependency_names()`
+
+### Changed
+
+- 契约模型对齐 provider 扩展：新增 `sources.release`（`type: tag | release`，缺省 `tag`）与 `stages.release.trigger`（`status: staged | published`，缺省 `published`，scope 级浅覆盖）；`Scope.release` 改为按字段浅覆盖全局（`changelog` / `pre_publish` / `trigger`）；`contract status` 展示 release 事实源与 trigger，`docs/user-guide/contract.md` 与 `src/cli/docs/contract/*` 同步（`test.threshold` 缺省修正为 80）
+- 拆除 `quanttide-devops` toolkit 依赖：契约模型（`Contract` / `Stage` / `Platform` / `Source` / `Scope` 与默认值、scope 覆盖、语言解析、版本一致性工具）、`source`（`changelog` / `config_file` / `git::tag` / `git::repo`）与 `stage`（`build` / `test` / `release` 类型）内化到 CLI 自有模块，`parse-changelog` 显式声明、`jiff` 对齐 0.2
+- provider 客户端新增 `PUT` / `put_json`（写请求不自动重试）
+- 测试环境隔离：CLI 集成测试默认移除 `QTCLOUD_DEVOPS_TOKEN` 并指向不存在的本地凭据文件，避免自动上报误连线上
+
 ## [0.12.0-beta.2] - 2026-12-27
 
 ### Added
