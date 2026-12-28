@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## [0.1.0-beta.4] - 2026-12-28
+
+### Added
+
+- 用例全貌云视图 `GET /repos/{repo}/scopes/{scope}/use-cases/catalog`：按 `key` 聚合跨版本能力（`group`、顺序、最新状态与证据、覆盖版本、`missing_versions` 缺口）；同 `key` 跨版本 `title` / `group` / `criteria` 不一致时返回 `warnings`；路由目录 54 → 55，`manifests/terraform/outputs.tf` 与路由一致性测试同步
+- `PlanItem` 增加可选 `use_case_keys[]`（引用同 scope 已登记的用例能力 `key`，创建 / 修改时校验存在，去重保序），plan 读写、响应、文档与单测同步
+
+### Changed
+
+- 用例（use case）精确化：`key` 定为跨版本稳定能力标识（点分命名空间，如 `auth.login`，provider 校验格式）；条目新增可选 `group`（旅程分组）与 `criteria`（`given` / `when` / `then`，至少一条 `then`）；`cases` 数组顺序即优先级并落库保留；每版本 UseCase 记录 scope 能力清单快照（非增量，缺项 = 该版本未验证；旧记录缺字段兼容读取）
+- 文档：`docs/api-references/provider/use-case.md` / `plan.md`、provider README、用户指南、持久化说明同步
+
 ## [0.1.0-beta.3] - 2026-12-27
 
 ### Added
