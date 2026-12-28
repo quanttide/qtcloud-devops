@@ -67,7 +67,8 @@ use-case 能力快照 / release published，需 workflow secret `QTCLOUD_DEVOPS_
 FC 环境变量：`QDEV_OPS_ADDR=:8080`、`QDEV_OPS_STORAGE_DRIVER=oss`、
 `QDEV_OPS_STORAGE_PATH=qtcloud-devops-provider`、`QDEV_OPS_AUTH_ENABLED=true`、
 `QDEV_OPS_AUTH_ISSUER=https://api.quanttide.com/qtcloud-auth`、`QTCLOUD_OSS_*`（凭证由 workflow secrets 经 `TF_VAR_*` 注入）、
-`LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`（DeepSeek 配置，由 `deploy-provider` secrets `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` 经 `TF_VAR_*` 注入；缺失时启动告警、ROADMAP/TODO 端点返回 503）。
+`LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`（DeepSeek 配置，由 `deploy-provider` secrets `LLM_API_KEY`（缺失回退 `DEEPSEEK_API_KEY`）/ `LLM_BASE_URL` / `LLM_MODEL` 经 `TF_VAR_*` 注入；缺失时启动告警、ROADMAP/TODO 端点返回 503）。
+已发布 tag 可用 `workflow_dispatch` 指定 `tag` 重新部署（如新配置 LLM secret 后注入 FC 环境变量，不产生新版本）。
 
 写端点鉴权（Bearer 令牌、错误体、身份推导）详见 `docs/auth.md`；CI 回写流程与能力快照约定见
 [../../docs/dev-guide/ci-writeback.md](../../docs/dev-guide/ci-writeback.md)。

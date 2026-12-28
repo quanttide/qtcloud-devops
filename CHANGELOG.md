@@ -19,6 +19,7 @@
 
 ### Changed
 
+- provider 部署 workflow 支持 `workflow_dispatch` 按已发布 tag 重部署（`inputs.tag`，检出该 tag 并按实际 HEAD 生成不可变镜像 tag），LLM secret 改为 `LLM_API_KEY` 优先、回退 `DEEPSEEK_API_KEY`（此前只读 `LLM_API_KEY`，仅配 `DEEPSEEK_API_KEY` 时 FC 取不到密钥）
 - CLI 契约模型对齐 provider 契约扩展（v0.12.0-beta.4）：新增 `sources.release`（`type: tag | release`，缺省 `tag`）与 `stages.release.trigger`（`status: staged | published`，缺省 `published`，scope 级浅覆盖）；`Scope.release` 改为按字段浅覆盖全局（`changelog` / `pre_publish` / `trigger`），`contract status` 展示 trigger 与 release 两项；`docs/user-guide/contract.md` 与 `src/cli/docs/contract/*` 同步（含 `test.threshold` 缺省 80）
 - cli 拆除 `quanttide-devops` toolkit 依赖（v0.12.0-beta.3）：契约模型（`Contract` / `Stage` / `Platform` / `Source` / `Scope` 与默认值、scope 覆盖、`resolve_language`、版本一致性工具）、`source`（`changelog` / `config_file` / `git::tag` / `git::repo`）与 `stage`（`build` / `test` / `release` 状态类型）内化到 CLI 自有模块（`src/cli/src/contract/`、`source/`、`stage/`），移除 `src/cli/Cargo.toml` 的 `quanttide-devops` 依赖与全部 `quanttide_devops::` 引用；`parse-changelog` 显式声明、`jiff` 对齐 0.2、`serde_yaml` 仅作测试依赖；`cargo test` 全绿（unit 489 + 集成 + doctest）
 - 四条重复技能移出本仓：`assets/skills/qtcloud-devops-{commit,submodule,release,review}` 与 `src/cli/skills/` 残留删除，内容收归 qtcloud-github 仓 `assets/skills/`（`qtcloud-github-commit`、`-submodule`、`-release`、`-audit`）

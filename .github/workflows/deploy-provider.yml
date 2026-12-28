@@ -9,6 +9,12 @@
 # 所需 secrets（org 级）：ALIYUN_ACCESS_KEY_ID / ALIYUN_ACCESS_KEY_SECRET /
 #   ALIYUN_ACR_USERNAME / ALIYUN_ACR_PASSWORD / ALIYUN_ACR_REGISTRY /
 #   QTCLOUD_DEVOPS_TOKEN（qtcloud-auth 令牌，provider 写端点鉴权；缺失时跳过回写并 warning）
+#   LLM_API_KEY / DEEPSEEK_API_KEY（DeepSeek key，LLM_API_KEY 优先；缺失时 provider 启动告警、
+#     ROADMAP/TODO 接口 503）/ LLM_BASE_URL / LLM_MODEL（可选，缺省 https://api.deepseek.com /
+#     deepseek-v4-flash）
+#
+# 推送 provider/** tag 自动部署；也可 workflow_dispatch 指定已发布 tag 重新部署
+# （例如新配置 LLM secret 后重跑，把环境变量注入 FC，不产生新版本）。
 #
 # 镜像 tag 用 <版本>-<短 commit>，不复用同一串：FC 对同一 tag 不重拉镜像，
 # 同版本重发会停在老镜像上。
@@ -20,6 +26,12 @@ on:
   push:
     tags:
       - 'provider/**'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '已发布的 provider tag（如 provider/v0.1.0-beta.7）；留空时使用触发 ref'
+        required: false
+        type: string
 
 concurrency:
   group: deploy-provider
@@ -41,6 +53,8 @@ jobs:
         working-directory: src/provider
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - uses: actions/setup-go@v5
         with:
@@ -59,11 +73,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       # tag、internal/version、CHANGELOG 三处对不上就别发：线上 /healthz 查不出自己是谁最麻烦
       - name: Check tag / version / CHANGELOG agree
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           VERSION="${RELEASE_TAG#provider/v}"
           test -n "$VERSION" || { echo "expected provider/vX.Y.Z, got $RELEASE_TAG" >&2; exit 1; }
@@ -80,13 +96,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Resolve Image Tag
         id: image
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          TAG="${GITHUB_REF_NAME#provider/}"
+          TAG="${RELEASE_TAG#provider/}"
+          SHA=$(git rev-parse --short=7 HEAD)
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "immutable=${TAG}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "immutable=${TAG}-${SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
@@ -126,18 +147,24 @@ jobs:
       TF_VAR_oss_access_key_secret: ${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}
       # 回写 provider 的写鉴权令牌（缺失时回写步骤跳过并 warning）
       QTCLOUD_DEVOPS_TOKEN: ${{ secrets.QTCLOUD_DEVOPS_TOKEN }}
-      # LLM（DeepSeek）配置：ROADMAP/TODO Markdown 接口；secret 缺失时为空，provider 启动告警、接口 503
-      TF_VAR_llm_api_key: ${{ secrets.LLM_API_KEY }}
+      # LLM（DeepSeek）配置：ROADMAP/TODO Markdown 接口；LLM_API_KEY 优先，回退 DEEPSEEK_API_KEY；
+      # 缺失时为空，provider 启动告警、接口 503
+      TF_VAR_llm_api_key: ${{ secrets.LLM_API_KEY || secrets.DEEPSEEK_API_KEY }}
       TF_VAR_llm_base_url: ${{ secrets.LLM_BASE_URL }}
       TF_VAR_llm_model: ${{ secrets.LLM_MODEL }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Resolve Image Name
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          TAG="${GITHUB_REF_NAME#provider/}"
-          echo "TF_VAR_image=${{ secrets.ALIYUN_ACR_REGISTRY }}/${ACR_NAMESPACE}/${ACR_REPO}:${TAG}-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          TAG="${RELEASE_TAG#provider/}"
+          SHA=$(git rev-parse --short=7 HEAD)
+          echo "TF_VAR_image=${{ secrets.ALIYUN_ACR_REGISTRY }}/${ACR_NAMESPACE}/${ACR_REPO}:${TAG}-${SHA}" >> "$GITHUB_ENV"
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
@@ -187,8 +214,9 @@ jobs:
           DIGEST: ${{ needs.build-image.outputs.digest }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           IDEMPOTENCY_SCOPE: ${{ github.run_id }}-${{ github.run_attempt }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          export VERSION="${GITHUB_REF_NAME#provider/}"
+          export VERSION="${RELEASE_TAG#provider/}"
           # TF_VAR_image 由前一个步骤写入 GITHUB_ENV（ACR 不可变 tag 全名）
           export IMAGE="$TF_VAR_image"
           bash scripts/ci/provider-writeback.sh
