@@ -50,6 +50,7 @@ output "apigateway_apis" {
     "PUT /qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/artifact",
     "DELETE /qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/artifact",
     "GET /qtcloud-devops/repos/{repo}/scopes/{scope}/use-cases",
+    "GET /qtcloud-devops/repos/{repo}/scopes/{scope}/use-cases/catalog",
     "GET /qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/use-case",
     "PUT /qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/use-case",
     "DELETE /qtcloud-devops/repos/{repo}/scopes/{scope}/versions/{version}/use-case",

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/quanttide/quanttide-core-toolkit/packages/go/pkg/storage"
 
 	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
+	"github.com/quanttide/qtcloud-devops/provider/internal/usecase"
 )
 
 func newTestMuxWithService(t *testing.T) (*http.ServeMux, *Service) {
@@ -23,6 +25,7 @@ func newTestMuxWithService(t *testing.T) (*http.ServeMux, *Service) {
 	svc := NewService(st)
 	mux := http.NewServeMux()
 	registry.NewService(st).Register(mux)
+	usecase.NewService(st).Register(mux)
 	svc.Register(mux)
 	return mux, svc
 }
@@ -602,5 +605,107 @@ func TestUpdatedAtRefreshOnItemChange(t *testing.T) {
 	}
 	if !updated.CreatedAt.Equal(t0) || !updated.Items[0].CreatedAt.Equal(t0) {
 		t.Errorf("created_at 不应变：%+v", updated)
+	}
+}
+
+// seedUseCaseKeys 为 (qtcloud-devops, cli, version) 上报 use case，登记能力 key。
+func seedUseCaseKeys(t *testing.T, mux *http.ServeMux, version string, keys ...string) {
+	t.Helper()
+	cases := make([]string, 0, len(keys))
+	for _, k := range keys {
+		cases = append(cases, `{"key":"`+k+`","title":"t","status":"passed"}`)
+	}
+	rec := doRequest(t, mux, http.MethodPut,
+		"/repos/qtcloud-devops/scopes/cli/versions/"+version+"/use-case",
+		`{"cases":[`+strings.Join(cases, ",")+`]}`)
+	if rec.Code != http.StatusCreated && rec.Code != http.StatusOK {
+		t.Fatalf("PUT use-case %s = %d（body: %s）", version, rec.Code, rec.Body.String())
+	}
+}
+
+func TestUseCaseKeysLink(t *testing.T) {
+	mux := newTestMux(t)
+	seedRepoScope(t, mux)
+	seedVersion(t, mux, "qtcloud-devops", "cli", "v0.15.0")
+	seedVersion(t, mux, "qtcloud-devops", "cli", "v0.15.1")
+	seedUseCaseKeys(t, mux, "v0.15.0", "auth.login", "plan.item.create")
+	// 另一版本的能力也在同 scope 能力清单内（按 scope 并集校验）。
+	seedUseCaseKeys(t, mux, "v0.15.1", "release.publish")
+
+	// 创建 plan 时条目携带 use_case_keys：trim、去重保序。
+	rec := doRequest(t, mux, http.MethodPost, planPath("qtcloud-devops", "cli", "v0.15.0"),
+		`{"items":[{"title":"登录能力","category":"added","use_case_keys":[" auth.login ","auth.login","release.publish"]}]}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST plan = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	plan := decodePlanResponse(t, rec)
+	if want := []string{"auth.login", "release.publish"}; !slices.Equal(plan.Items[0].UseCaseKeys, want) {
+		t.Errorf("use_case_keys = %v, 期望 %v（trim 并去重保序）", plan.Items[0].UseCaseKeys, want)
+	}
+
+	// 新增条目：引用未知能力 400。
+	rec = doRequest(t, mux, http.MethodPost, planPath("qtcloud-devops", "cli", "v0.15.0")+"/items",
+		`{"title":"未知","use_case_keys":["auth.logout"]}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("未知 use_case_keys = %d, 期望 400（body: %s）", rec.Code, rec.Body.String())
+	}
+	if code, msg := decodeError(t, rec); code != "invalid_request" || !strings.Contains(msg, "auth.logout") {
+		t.Errorf("错误 = %s / %s", code, msg)
+	}
+
+	// 新增条目：空项 400。
+	rec = doRequest(t, mux, http.MethodPost, planPath("qtcloud-devops", "cli", "v0.15.0")+"/items",
+		`{"title":"空项","use_case_keys":[" "]}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("空 use_case_keys 项 = %d, 期望 400（body: %s）", rec.Code, rec.Body.String())
+	}
+
+	// 新增条目：合法引用（无 use case 登记的版本仍可用同 scope 能力）。
+	rec = doRequest(t, mux, http.MethodPost, planPath("qtcloud-devops", "cli", "v0.15.0")+"/items",
+		`{"title":"带能力","use_case_keys":["plan.item.create"]}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST item use_case_keys = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	if len(rec.Body.Bytes()) == 0 {
+		t.Fatal("响应体为空")
+	}
+
+	// PATCH 设置 / 清空 use_case_keys。
+	itemID := plan.Items[0].ID
+	rec = doRequest(t, mux, http.MethodPatch, planPath("qtcloud-devops", "cli", "v0.15.0")+"/items/"+itemID,
+		`{"use_case_keys":["plan.item.create"]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH use_case_keys = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	if got := decodePlanResponse(t, rec).Items[0].UseCaseKeys; !slices.Equal(got, []string{"plan.item.create"}) {
+		t.Errorf("PATCH 后 = %v", got)
+	}
+	rec = doRequest(t, mux, http.MethodPatch, planPath("qtcloud-devops", "cli", "v0.15.0")+"/items/"+itemID,
+		`{"use_case_keys":[]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH 清空 = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	if got := decodePlanResponse(t, rec).Items[0].UseCaseKeys; len(got) != 0 {
+		t.Errorf("清空后 = %v", got)
+	}
+	rec = doRequest(t, mux, http.MethodPatch, planPath("qtcloud-devops", "cli", "v0.15.0")+"/items/"+itemID,
+		`{"use_case_keys":["auth.logout"]}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("PATCH 未知能力 = %d, 期望 400（body: %s）", rec.Code, rec.Body.String())
+	}
+}
+
+// TestUseCaseKeysEmptyAllowed 验证空 use_case_keys 与省略等价，且无需任何 use case 登记。
+func TestUseCaseKeysEmptyAllowed(t *testing.T) {
+	mux := newTestMux(t)
+	seedRepoScope(t, mux)
+	seedVersion(t, mux, "qtcloud-devops", "cli", "v0.15.0")
+	rec := doRequest(t, mux, http.MethodPost, planPath("qtcloud-devops", "cli", "v0.15.0"),
+		`{"items":[{"title":"无关联"}]}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST plan = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	if got := decodePlanResponse(t, rec).Items[0].UseCaseKeys; len(got) != 0 {
+		t.Errorf("use_case_keys 应为空: %v", got)
 	}
 }

@@ -36,6 +36,7 @@
 | `id` | string (UUID) | 否（服务端生成） | 条目 ID；在同一 plan 内唯一 |
 | `title` | string | 是 | 条目描述；trim 后非空 |
 | `category` | string | 否 | CHANGELOG 分类：`added` / `changed` / `fixed` / `removed` / `deprecated` / `security`；可省略 |
+| `use_case_keys` | string[] | 否 | 关联的能力标识（同 scope 已登记的 use-case `key`）；用于“承诺 ↔ 验收”对位；去重保序 |
 | `done` | bool | 否 | 是否完成；默认 `false` |
 | `created_at` | time | 否（服务端生成） | 标准字段；创建时间，不可变 |
 | `updated_at` | time | 否（服务端生成） | 标准字段；最后修改时间 |
@@ -64,6 +65,7 @@
       "id": "a1b2c3d4-0000-4000-8000-000000000001",
       "title": "contract 消费对齐云端",
       "category": "changed",
+      "use_case_keys": ["contract.read"],
       "done": false,
       "created_at": "2026-12-25T10:00:00Z",
       "updated_at": "2026-12-25T10:00:00Z"
@@ -97,20 +99,22 @@
 | `GET` | `/repos/{repo}/scopes/{scope}/versions/{version}/plan` | 200 | 读取版本 plan（含 `items`、`progress`）；未创建 404 |
 | `POST` | `/repos/{repo}/scopes/{scope}/versions/{version}/plan` | 201 | 创建版本 plan：`{items?: ItemInput[]}`；已存在 409 |
 | `DELETE` | `/repos/{repo}/scopes/{scope}/versions/{version}/plan` | 204 | 删除版本 plan（含条目） |
-| `POST` | `/repos/{repo}/scopes/{scope}/versions/{version}/plan/items` | 201 | 新增条目：`{title, category?, done?}` |
-| `PATCH` | `/repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}` | 200 | 修改条目：`{title?, category?, done?}` |
+| `POST` | `/repos/{repo}/scopes/{scope}/versions/{version}/plan/items` | 201 | 新增条目：`{title, category?, use_case_keys?, done?}` |
+| `PATCH` | `/repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}` | 200 | 修改条目：`{title?, category?, use_case_keys?, done?}` |
 | `DELETE` | `/repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}` | 200 | 删除条目 |
 | `POST` | `/repos/{repo}/scopes/{scope}/versions/{version}/plan/clean` | 200 | 删除所有 `done=true` 的条目 |
 
 语义约定：
 
 - **版本必须先存在**：路由按 `repo → scope → version` 解析 registry，任一不存在返回 404；plan 接口不隐式创建版本。
-- **创建 plan**：`items` 可省略（默认 `[]`）；每个条目为 `{title, category?, done?}`，`id` 与时间由服务端生成；
+- **创建 plan**：`items` 可省略（默认 `[]`）；每个条目为 `{title, category?, use_case_keys?, done?}`，`id` 与时间由服务端生成；
   同一 `(repo, scope, version)` 只允许一个 plan，重复创建返回 409。
 - **条目写操作返回更新后的完整 Plan**（含重算的 `progress`），客户端无需二次查询。
   - `POST items`：`done` 省略时为 `false`。
   - `PATCH item`：字段按需提供；`title` 提供时 trim 后必须非空；`category` 传空字符串表示清除分类；
-    `done` 提供时覆盖原值。`item_id` 不存在返回 404。
+    `use_case_keys` 提供时整组覆盖，传 `[]` 表示清除关联；`done` 提供时覆盖原值。`item_id` 不存在返回 404。
+  - `use_case_keys`：每个 key 须为同 scope 已登记的 use-case 能力 `key`（任何版本），未知能力返回 400；
+    逐项 trim，拒绝空项，重复项去重保留首次出现顺序；空数组合 `[]` 与省略均表示无关联。
   - `DELETE item`：`item_id` 不存在返回 404。
 - **clean**：一次性删除所有 `done=true` 的条目，返回更新后的 Plan；没有已完成条目时原样返回；plan 本身保留。
 - **删除 plan**：204 无响应体；`items` 随 plan 一并删除。
@@ -126,7 +130,7 @@
 
 | HTTP | code | 场景 |
 |------|------|------|
-| 400 | `invalid_request` | 请求体不是合法 JSON / 含未知字段；`title` 为空；`category` 非法 |
+| 400 | `invalid_request` | 请求体不是合法 JSON / 含未知字段；`title` 为空；`category` 非法；`use_case_keys` 含空项或引用了同 scope 未登记的能力 |
 | 404 | `not_found` | 仓库 / scope / 版本不存在；plan 不存在；条目不存在 |
 | 409 | `conflict` | 创建时该版本已存在 plan |
 | 500 | `internal_error` | 存储读写失败等 |
@@ -134,7 +138,7 @@
 ## 4. 校验与约定
 
 - JSON 请求体上限 1 MiB；未知字段按 400 拒绝。
-- 请求体只接受 `items` / `title` / `category` / `done`；`id`、`repo`、`scope`、`version`、`prerelease`、
+- 请求体只接受 `items` / `title` / `category` / `use_case_keys` / `done`；`id`、`repo`、`scope`、`version`、`prerelease`、
   `progress`、时间戳均为服务端字段，出现在请求中按未知字段拒绝。
 - `version` 为 registry 版本号（`vX.Y.Z` 或 `vX.Y.Z-<prerelease>`，不带 scope 前缀），须已在 registry 登记；`prerelease` 由服务端按版本号后缀推导。
 - `title` 先去首尾空白再判空；`category` 仅接受下列小写枚举值：
@@ -148,6 +152,8 @@
   | `deprecated` | 弃用 |
   | `security` | 安全 |
 
+- `use_case_keys`：依赖同 scope 的 use-case 登记（见 `use-case.md`）；能力 `key` 是跨版本稳定标识，
+  按 scope 跨版本并集校验（不要求被引用的 key 在当前版本 use-case 快照中）。
 - 时间戳统一 UTC；任何条目增删改都会刷新对应条目的 `updated_at` 与所属 plan 的 `updated_at`。
 
 ## 5. 示例
@@ -159,7 +165,7 @@
 curl -X POST localhost:8080/repos/qtcloud-devops/scopes/cli/versions/v0.14.0/plan \
   -H 'Content-Type: application/json' \
   -d '{"items":[
-        {"title":"contract 消费对齐云端","category":"changed"},
+        {"title":"contract 消费对齐云端","category":"changed","use_case_keys":["contract.read"]},
         {"title":"code status --json","category":"added","done":true}
       ]}'
 

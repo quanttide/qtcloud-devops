@@ -4,7 +4,10 @@
 
 ### Added
 
-- provider 接入系统级 API 网关：`api.quanttide.com/qtcloud-devops` 下登记 54 条 `/qtcloud-devops/*` 路由（新 `scripts/api-gateway/deploy.sh` 幂等脚本，透传 `Authorization` 与 `repo`/`scope`/`status`/`lifecycle`/`version`/`kind` 查询参数；路由目录由 provider `GET /routes` 单一来源生成）；`manifests/terraform/outputs.tf` 记录 `apigateway_domain` 与 `apigateway_apis` 审计清单（由测试校验）
+- provider 接入系统级 API 网关：`api.quanttide.com/qtcloud-devops` 下登记 55 条 `/qtcloud-devops/*` 路由（新 `scripts/api-gateway/deploy.sh` 幂等脚本，透传 `Authorization` 与 `repo`/`scope`/`status`/`lifecycle`/`version`/`kind` 查询参数；路由目录由 provider `GET /routes` 单一来源生成）；`manifests/terraform/outputs.tf` 记录 `apigateway_domain` 与 `apigateway_apis` 审计清单（由测试校验）
+- `use-case` 能力清单精确化：`key` 定为跨版本稳定能力标识（点分命名空间，provider 校验格式）；条目新增可选 `group` 与 `criteria`（`given` / `when` / `then`，至少一条 `then`）；`cases` 顺序即优先级并落库保留，每版本记录按能力清单快照（缺项 = 未验证，旧记录缺字段兼容读取）
+- `GET /repos/{repo}/scopes/{scope}/use-cases/catalog`：跨版本能力全貌（按 `key` 聚合最新状态与证据、覆盖版本、`missing_versions` 缺口与同 key 跨版本不一致的 `warnings`）
+- `PlanItem` 增加可选 `use_case_keys[]`：关联同 scope 已登记的能力 `key`（创建 / 修改时校验存在），用于“承诺 ↔ 验收”对位
 - `assets/skills/qtcloud-devops-release/references/qtcloud.md`：qtcloud 仓的发布差异收进来——六个 scope 的 tag 触发表、Release 正文取哪份 CHANGELOG 的版本差异、只推 tag 不推分支、常见错误表、发布前检查清单；主 `SKILL.md` 加一行指引（不把 119 行塞进主文件，主文件已贴近 200 行体量线）
 
 ### Changed

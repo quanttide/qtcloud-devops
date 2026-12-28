@@ -17,12 +17,14 @@ import (
 	"github.com/quanttide/qtcloud-devops/provider/internal/auth"
 	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
 	"github.com/quanttide/qtcloud-devops/provider/internal/routes"
+	"github.com/quanttide/qtcloud-devops/provider/internal/usecase"
 )
 
 // Service 是版本规划的读写服务。
 type Service struct {
 	plans    *repo.Collection[Plan]
 	registry *registry.Service
+	useCases *usecase.Service
 	now      func() time.Time
 }
 
@@ -31,6 +33,7 @@ func NewService(st storage.Storage) *Service {
 	return &Service{
 		plans:    repo.NewCollection[Plan](st, Collection),
 		registry: registry.NewService(st),
+		useCases: usecase.NewService(st),
 		now:      func() time.Time { return time.Now().UTC() },
 	}
 }
@@ -68,18 +71,20 @@ type createPlanRequest struct {
 	Items []itemInput `json:"items"`
 }
 
-// itemInput 是 POST .../plan/items 与 POST .../plan 内条目的请求体（title/category/done）。
+// itemInput 是 POST .../plan/items 与 POST .../plan 内条目的请求体（title/category/use_case_keys/done）。
 type itemInput struct {
-	Title    string `json:"title"`
-	Category string `json:"category"`
-	Done     bool   `json:"done"`
+	Title       string   `json:"title"`
+	Category    string   `json:"category"`
+	UseCaseKeys []string `json:"use_case_keys"`
+	Done        bool     `json:"done"`
 }
 
 // patchItemRequest 是 PATCH .../plan/items/{item_id} 的请求体；字段按需提供。
 type patchItemRequest struct {
-	Title    *string `json:"title"`
-	Category *string `json:"category"`
-	Done     *bool   `json:"done"`
+	Title       *string   `json:"title"`
+	Category    *string   `json:"category"`
+	UseCaseKeys *[]string `json:"use_case_keys"`
+	Done        *bool     `json:"done"`
 }
 
 func (s *Service) handleListPlans(w http.ResponseWriter, r *http.Request) {
@@ -132,13 +137,18 @@ func (s *Service) handleCreatePlan(w http.ResponseWriter, r *http.Request) {
 				fmt.Sprintf("第 %d 个条目: %v", i+1, err))
 			return
 		}
+		keys, ok := s.normalizeUseCaseKeys(w, repoName, scopeName, in.UseCaseKeys)
+		if !ok {
+			return
+		}
 		items = append(items, PlanItem{
-			ID:        storage.NewID(),
-			Title:     title,
-			Category:  category,
-			Done:      in.Done,
-			CreatedAt: now,
-			UpdatedAt: now,
+			ID:          storage.NewID(),
+			Title:       title,
+			Category:    category,
+			UseCaseKeys: keys,
+			Done:        in.Done,
+			CreatedAt:   now,
+			UpdatedAt:   now,
 		})
 	}
 	existing, err := s.findPlan(repoName, scopeName, version)
@@ -203,14 +213,19 @@ func (s *Service) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
+	keys, ok := s.normalizeUseCaseKeys(w, repoName, scopeName, req.UseCaseKeys)
+	if !ok {
+		return
+	}
 	now := s.now()
 	item := PlanItem{
-		ID:        storage.NewID(),
-		Title:     title,
-		Category:  category,
-		Done:      req.Done,
-		CreatedAt: now,
-		UpdatedAt: now,
+		ID:          storage.NewID(),
+		Title:       title,
+		Category:    category,
+		UseCaseKeys: keys,
+		Done:        req.Done,
+		CreatedAt:   now,
+		UpdatedAt:   now,
 	}
 	p.Items = append(p.Items, item)
 	p.UpdatedAt = now
@@ -265,6 +280,14 @@ func (s *Service) handlePatchItem(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Done != nil {
 		item.Done = *req.Done
+		changed = true
+	}
+	if req.UseCaseKeys != nil {
+		keys, ok := s.normalizeUseCaseKeys(w, repoName, scopeName, *req.UseCaseKeys)
+		if !ok {
+			return
+		}
+		item.UseCaseKeys = keys
 		changed = true
 	}
 	if !changed {
@@ -420,6 +443,43 @@ func applyReportedBy(p *Plan, r *http.Request) {
 	if reportedBy := reportedByFromRequest(r); reportedBy != "" {
 		p.ReportedBy = reportedBy
 	}
+}
+
+// normalizeUseCaseKeys 校验并规范化 use_case_keys：trim、拒绝空项、去重（保留首次出现顺序），
+// 并校验每个 key 均为同 scope 已登记 use case 的能力（跨版本并集）。
+// 输入非法写 400；存储错误写 500。空输入返回 nil。
+func (s *Service) normalizeUseCaseKeys(w http.ResponseWriter, repoName, scopeName string, keys []string) ([]string, bool) {
+	if len(keys) == 0 {
+		return nil, true
+	}
+	out := make([]string, 0, len(keys))
+	seen := make(map[string]struct{}, len(keys))
+	for i, k := range keys {
+		k = strings.TrimSpace(k)
+		if k == "" {
+			writeError(w, http.StatusBadRequest, "invalid_request",
+				fmt.Sprintf("use_case_keys 第 %d 项不能为空", i+1))
+			return nil, false
+		}
+		if _, dup := seen[k]; dup {
+			continue
+		}
+		seen[k] = struct{}{}
+		out = append(out, k)
+	}
+	known, err := s.useCases.KnownKeys(repoName, scopeName)
+	if err != nil {
+		writeInternalError(w, err)
+		return nil, false
+	}
+	for _, k := range out {
+		if _, ok := known[k]; !ok {
+			writeError(w, http.StatusBadRequest, "invalid_request",
+				fmt.Sprintf("use_case_keys 引用了未知能力: %s（同 scope 的 use case 未登记该 key）", k))
+			return nil, false
+		}
+	}
+	return out, true
 }
 
 // normalizeItem 校验并规范化条目输入：title 去空白后非空，category 为空或合法枚举值。

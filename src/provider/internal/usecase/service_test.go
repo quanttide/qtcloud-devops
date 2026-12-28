@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -477,5 +478,217 @@ func TestTimestampsOnUpsert(t *testing.T) {
 	}
 	if !updated.UpdatedAt.Equal(t1) || !updated.ReportedAt.Equal(t1) {
 		t.Errorf("覆盖应刷新 updated_at / reported_at：%v / %v", updated.UpdatedAt, updated.ReportedAt)
+	}
+}
+
+func TestKeyFormatValidation(t *testing.T) {
+	mux := newTestMux(t)
+	seedRepoScope(t, mux)
+	seedVersion(t, mux, "qtcloud-devops", "cli", "v0.15.0")
+	path := useCasePath("qtcloud-devops", "cli", "v0.15.0")
+
+	for _, key := range []string{"a", "auth.login", "plan.item.create", "auth.login-v2", "x1.y2-z"} {
+		body := `{"cases":[{"key":"` + key + `","title":"t"}]}`
+		rec := doRequest(t, mux, http.MethodPut, path, body)
+		if rec.Code != http.StatusCreated && rec.Code != http.StatusOK {
+			t.Errorf("key %q 应合法，PUT = %d（body: %s）", key, rec.Code, rec.Body.String())
+		}
+	}
+	for _, key := range []string{
+		"Auth.login",    // 大写
+		"auth..login",   // 空段
+		"auth.",         // 尾点
+		".auth",         // 首点
+		"auth.login_v2", // 下划线
+		"auth.login!",   // 非法字符
+		"auth.-login",   // 段首连字符
+		"auth.login-",   // 尾连字符
+		"1auth.login",   // 数字开头
+		strings.Repeat("a", 65),
+	} {
+		body := `{"cases":[{"key":"` + key + `","title":"t"}]}`
+		rec := doRequest(t, mux, http.MethodPut, path, body)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("key %q 应非法，PUT = %d（body: %s）", key, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestGroupCriteriaAndOrder(t *testing.T) {
+	mux := newTestMux(t)
+	seedRepoScope(t, mux)
+	seedVersion(t, mux, "qtcloud-devops", "cli", "v0.15.0")
+	path := useCasePath("qtcloud-devops", "cli", "v0.15.0")
+
+	body := `{"cases":[
+		{"key":"auth.login","title":"登录","group":" auth ","status":"passed","criteria":{"given":[" 已注册用户 "],"when":[" 提交正确凭证 "],"then":[" 返回令牌 "]}},
+		{"key":"plan.item.create","title":"新增条目","group":"plan","criteria":{"then":["progress.total 加 1"]}},
+		{"key":"plan.item.patch","title":"修改条目"}
+	]}`
+	rec := doRequest(t, mux, http.MethodPut, path, body)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("PUT = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	got := decodeUseCase(t, rec)
+	if len(got.Cases) != 3 {
+		t.Fatalf("cases 长度 = %d, 期望 3", len(got.Cases))
+	}
+	wantKeys := []string{"auth.login", "plan.item.create", "plan.item.patch"}
+	for i, want := range wantKeys {
+		if got.Cases[i].Key != want {
+			t.Errorf("cases[%d].key = %q, 期望 %q（顺序即优先级，应保留）", i, got.Cases[i].Key, want)
+		}
+	}
+	if got.Cases[0].Group != "auth" {
+		t.Errorf("group 应 trim: %q", got.Cases[0].Group)
+	}
+	if c := got.Cases[0].Criteria; c == nil || !slices.Equal(c.Given, []string{"已注册用户"}) ||
+		!slices.Equal(c.When, []string{"提交正确凭证"}) || !slices.Equal(c.Then, []string{"返回令牌"}) {
+		t.Errorf("criteria 应 trim 后落库: %+v", c)
+	}
+	if c := got.Cases[1].Criteria; c == nil || len(c.Given) != 0 || len(c.When) != 0 || len(c.Then) != 1 {
+		t.Errorf("criteria 可只给 then: %+v", c)
+	}
+	if got.Cases[2].Criteria != nil || got.Cases[2].Group != "" {
+		t.Errorf("未提供 group / criteria 时应为空: %+v", got.Cases[2])
+	}
+
+	for _, body := range []string{
+		`{"cases":[{"key":"auth.login","title":"t","criteria":{"given":["g"]}}]}`,
+		`{"cases":[{"key":"auth.login","title":"t","criteria":{}}]}`,
+		`{"cases":[{"key":"auth.login","title":"t","criteria":{"then":[""]}}]}`,
+		`{"cases":[{"key":"auth.login","title":"t","criteria":{"when":[" "],"then":["ok"]}}]}`,
+	} {
+		rec := doRequest(t, mux, http.MethodPut, path, body)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("criteria 非法应 400: %s → %d（body: %s）", body, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func decodeCatalog(t *testing.T, rec *httptest.ResponseRecorder) CatalogResponse {
+	t.Helper()
+	var out CatalogResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("catalog 响应不是合法 JSON: %v（body: %s）", err, rec.Body.String())
+	}
+	return out
+}
+
+func TestCatalogAggregation(t *testing.T) {
+	mux := newTestMux(t)
+	seedRepoScope(t, mux)
+	for _, v := range []string{"v0.1.0-beta.3", "v0.1.0-beta.4", "v0.1.0-beta.5"} {
+		seedVersion(t, mux, "qtcloud-devops", "cli", v)
+	}
+	put := func(v, body string) {
+		rec := doRequest(t, mux, http.MethodPut, useCasePath("qtcloud-devops", "cli", v), body)
+		if rec.Code != http.StatusCreated && rec.Code != http.StatusOK {
+			t.Fatalf("PUT %s = %d（body: %s）", v, rec.Code, rec.Body.String())
+		}
+	}
+	put("v0.1.0-beta.3", `{"cases":[
+		{"key":"auth.login","title":"登录","group":"auth","status":"passed","criteria":{"then":["返回令牌"]}},
+		{"key":"plan.create","title":"创建规划","group":"plan","status":"failed","criteria":{"then":["返回 plan"]}}
+	]}`)
+	put("v0.1.0-beta.4", `{"cases":[
+		{"key":"plan.create","title":"创建规划","group":"plan","status":"passed","criteria":{"then":["返回 plan"]}},
+		{"key":"auth.login","title":"用户登录","group":"auth","status":"passed","criteria":{"then":["返回令牌"]}},
+		{"key":"release.publish","title":"发布","group":"release","status":"planned"}
+	]}`)
+
+	rec := doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/cli/use-cases/catalog", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET catalog = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	got := decodeCatalog(t, rec)
+	if got.Repo != "qtcloud-devops" || got.Scope != "cli" {
+		t.Errorf("repo/scope = %q/%q", got.Repo, got.Scope)
+	}
+	if want := []string{"v0.1.0-beta.3", "v0.1.0-beta.4"}; !slices.Equal(got.Versions, want) {
+		t.Errorf("versions = %v, 期望 %v（beta.5 无 use case 不参与）", got.Versions, want)
+	}
+	gotKeys := make([]string, 0, len(got.Capabilities))
+	for _, c := range got.Capabilities {
+		gotKeys = append(gotKeys, c.Key)
+	}
+	if want := []string{"plan.create", "auth.login", "release.publish"}; !slices.Equal(gotKeys, want) {
+		t.Errorf("capabilities 顺序 = %v, 期望 %v（最新快照优先）", gotKeys, want)
+	}
+	byKey := make(map[string]CatalogCapability, len(got.Capabilities))
+	for _, c := range got.Capabilities {
+		byKey[c.Key] = c
+	}
+	if c := byKey["plan.create"]; c.Status != "passed" || c.LatestVersion != "v0.1.0-beta.4" || c.Order != 0 ||
+		!slices.Equal(c.Versions, []string{"v0.1.0-beta.3", "v0.1.0-beta.4"}) || len(c.MissingVersions) != 0 {
+		t.Errorf("plan.create = %+v", c)
+	}
+	if c := byKey["auth.login"]; c.Order != 1 || c.Title != "用户登录" || c.Criteria == nil {
+		t.Errorf("auth.login = %+v", c)
+	}
+	if c := byKey["release.publish"]; c.Status != "planned" || c.LatestVersion != "v0.1.0-beta.4" || c.Order != 2 ||
+		!slices.Equal(c.Versions, []string{"v0.1.0-beta.4"}) || !slices.Equal(c.MissingVersions, []string{"v0.1.0-beta.3"}) {
+		t.Errorf("release.publish = %+v", c)
+	}
+	if got.Summary.Total != 3 || got.Summary.Passed != 2 || got.Summary.Planned != 1 || got.Summary.Failed != 0 || got.Summary.Versions != 2 {
+		t.Errorf("summary = %+v", got.Summary)
+	}
+	if len(got.Warnings) != 1 || !strings.Contains(got.Warnings[0], "auth.login") || !strings.Contains(got.Warnings[0], "title") {
+		t.Errorf("warnings = %v", got.Warnings)
+	}
+}
+
+func TestCatalogEmptyAndNotFound(t *testing.T) {
+	mux := newTestMux(t)
+	seedRepoScope(t, mux)
+
+	rec := doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/cli/use-cases/catalog", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET catalog = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	got := decodeCatalog(t, rec)
+	if len(got.Versions) != 0 || len(got.Capabilities) != 0 || len(got.Warnings) != 0 || got.Summary.Total != 0 {
+		t.Errorf("空 catalog = %+v", got)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{`"versions":[]`, `"capabilities":[]`, `"warnings":[]`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("空数组应序列化为 %s，body = %s", want, body)
+		}
+	}
+	if rec := doRequest(t, mux, http.MethodGet, "/repos/missing/scopes/cli/use-cases/catalog", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("仓库不存在 = %d, 期望 404", rec.Code)
+	}
+}
+
+func TestLegacyRecordFieldsCompatible(t *testing.T) {
+	mux, svc := newTestMuxWithService(t)
+	seedRepoScope(t, mux)
+	seedVersion(t, mux, "qtcloud-devops", "cli", "v0.15.0")
+
+	// 旧记录（无 group / criteria 字段）直接落库，验证读取与 catalog 兼容。
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	if _, err := svc.useCases.Create(&UseCase{
+		Repo: "qtcloud-devops", Scope: "cli", Version: "v0.15.0", Prerelease: true,
+		Cases:      []UseCaseItem{{Key: "a", Title: "旧用例", Status: StatusPassed}},
+		ReportedAt: now, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("写入旧记录失败: %v", err)
+	}
+	rec := doRequest(t, mux, http.MethodGet, useCasePath("qtcloud-devops", "cli", "v0.15.0"), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("读取旧记录 = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	got := decodeUseCase(t, rec)
+	if len(got.Cases) != 1 || got.Cases[0].Key != "a" || got.Cases[0].Group != "" || got.Cases[0].Criteria != nil {
+		t.Errorf("旧记录兼容读取 = %+v", got.Cases)
+	}
+	rec = doRequest(t, mux, http.MethodGet, "/repos/qtcloud-devops/scopes/cli/use-cases/catalog", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("catalog 含旧记录 = %d（body: %s）", rec.Code, rec.Body.String())
+	}
+	catalog := decodeCatalog(t, rec)
+	if len(catalog.Capabilities) != 1 || catalog.Capabilities[0].Key != "a" || len(catalog.Warnings) != 0 {
+		t.Errorf("catalog = %+v", catalog)
 	}
 }

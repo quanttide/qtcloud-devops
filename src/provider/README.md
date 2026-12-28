@@ -91,8 +91,8 @@ FC 环境变量：`QDEV_OPS_ADDR=:8080`、`QDEV_OPS_STORAGE_DRIVER=oss`、
 | `GET /repos/{repo}/scopes/{scope}/versions/{version}/plan` | 读取版本规划（含 `items`、`progress`）；未创建 404 |
 | `POST /repos/{repo}/scopes/{scope}/versions/{version}/plan` | 创建版本规划：`{items?: ItemInput[]}`；已存在 409 |
 | `DELETE /repos/{repo}/scopes/{scope}/versions/{version}/plan` | 删除版本规划（含条目）；204 |
-| `POST /repos/{repo}/scopes/{scope}/versions/{version}/plan/items` | 新增条目：`{title, category?, done?}` |
-| `PATCH /repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}` | 修改条目：`{title?, category?, done?}` |
+| `POST /repos/{repo}/scopes/{scope}/versions/{version}/plan/items` | 新增条目：`{title, category?, use_case_keys?, done?}` |
+| `PATCH /repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}` | 修改条目：`{title?, category?, use_case_keys?, done?}` |
 | `DELETE /repos/{repo}/scopes/{scope}/versions/{version}/plan/items/{item_id}` | 删除条目 |
 | `POST /repos/{repo}/scopes/{scope}/versions/{version}/plan/clean` | 清理所有 `done=true` 的条目 |
 | `GET /repos/{repo}/scopes/{scope}/revisions` | 列出 scope 下所有版本的 Revision（按版本号排序） |
@@ -104,6 +104,7 @@ FC 环境变量：`QDEV_OPS_ADDR=:8080`、`QDEV_OPS_STORAGE_DRIVER=oss`、
 | `PUT /repos/{repo}/scopes/{scope}/versions/{version}/artifact` | 上报/覆盖登记：`{artifacts?, reported_by?}`（幂等 upsert） |
 | `DELETE /repos/{repo}/scopes/{scope}/versions/{version}/artifact` | 删除版本 Artifact；204 |
 | `GET /repos/{repo}/scopes/{scope}/use-cases` | 列出 scope 下所有版本的 UseCase（按版本号排序） |
+| `GET /repos/{repo}/scopes/{scope}/use-cases/catalog` | 跨版本能力全貌：按 `key` 聚合（最新状态与证据、覆盖版本、`missing_versions` 缺口、`warnings`） |
 | `GET /repos/{repo}/scopes/{scope}/versions/{version}/use-case` | 读取版本 UseCase（含 `cases`、`summary`）；未登记 404 |
 | `PUT /repos/{repo}/scopes/{scope}/versions/{version}/use-case` | 上报/覆盖登记：`{cases?, reported_by?}`（幂等 upsert） |
 | `DELETE /repos/{repo}/scopes/{scope}/versions/{version}/use-case` | 删除版本 UseCase；204 |

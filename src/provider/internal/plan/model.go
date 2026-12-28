@@ -25,12 +25,13 @@ type Plan struct {
 
 // PlanItem 是一个规划条目；ID 在同一 plan 内唯一。
 type PlanItem struct {
-	ID        string    `json:"id"`                 // 条目 ID（服务端生成）
-	Title     string    `json:"title"`              // 条目描述；trim 后非空
-	Category  string    `json:"category,omitempty"` // CHANGELOG 分类；可省略
-	Done      bool      `json:"done"`               // 是否完成
-	CreatedAt time.Time `json:"created_at"`         // 创建时间，不可变
-	UpdatedAt time.Time `json:"updated_at"`         // 最后修改时间
+	ID          string    `json:"id"`                      // 条目 ID（服务端生成）
+	Title       string    `json:"title"`                   // 条目描述；trim 后非空
+	Category    string    `json:"category,omitempty"`      // CHANGELOG 分类；可省略
+	UseCaseKeys []string  `json:"use_case_keys,omitempty"` // 可选；引用的能力标识（同 scope 已登记的 use-case key）
+	Done        bool      `json:"done"`                    // 是否完成
+	CreatedAt   time.Time `json:"created_at"`              // 创建时间，不可变
+	UpdatedAt   time.Time `json:"updated_at"`              // 最后修改时间
 }
 
 // Progress 是只读计算的完成度（仅响应返回，不持久化）。

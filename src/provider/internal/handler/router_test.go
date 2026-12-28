@@ -158,6 +158,18 @@ func TestUseCasesRouteWired(t *testing.T) {
 	}
 }
 
+func TestUseCaseCatalogRouteWired(t *testing.T) {
+	h := newTestApp(t)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/repos/missing/scopes/cli/use-cases/catalog", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET use-cases/catalog（仓库不存在）= %d, 期望 404", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"not_found"`) {
+		t.Errorf("应由 catalog 处理器返回 JSON 错误，body = %s", rec.Body.String())
+	}
+}
+
 func TestDeploymentsRouteWired(t *testing.T) {
 	h := newTestApp(t)
 	rec := httptest.NewRecorder()

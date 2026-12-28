@@ -17,6 +17,7 @@ import (
 	"github.com/quanttide/qtcloud-devops/provider/internal/auth"
 	"github.com/quanttide/qtcloud-devops/provider/internal/registry"
 	"github.com/quanttide/qtcloud-devops/provider/internal/routes"
+	"github.com/quanttide/qtcloud-devops/provider/internal/versiontag"
 )
 
 // Service 是用例登记的读写服务。
@@ -38,12 +39,14 @@ func NewService(st storage.Storage) *Service {
 // Routes 返回用例路由表（ApiName / 方法 / 路径 / 查询参数 / 处理函数，与 GET /routes 同源）：
 //
 //	GET    /repos/{repo}/scopes/{scope}/use-cases                    列出 scope 下所有版本的 use case
+//	GET    /repos/{repo}/scopes/{scope}/use-cases/catalog            跨版本能力全貌（按 key 聚合）
 //	GET    /repos/{repo}/scopes/{scope}/versions/{version}/use-case 读取版本 use case
 //	PUT    /repos/{repo}/scopes/{scope}/versions/{version}/use-case 上报 / 覆盖登记（幂等 upsert）
 //	DELETE /repos/{repo}/scopes/{scope}/versions/{version}/use-case 删除版本 use case
 func (s *Service) Routes() []routes.Route {
 	return []routes.Route{
 		{Name: "qtcloud-devops-repo-scope-use-cases", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/use-cases", Handler: s.handleList},
+		{Name: "qtcloud-devops-repo-scope-use-case-catalog", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/use-cases/catalog", Handler: s.handleCatalog},
 		{Name: "qtcloud-devops-repo-scope-version-use-case", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/use-case", Handler: s.handleGet},
 		{Name: "qtcloud-devops-repo-scope-version-use-case-put", Method: "PUT", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/use-case", Handler: s.handlePut},
 		{Name: "qtcloud-devops-repo-scope-version-use-case-delete", Method: "DELETE", Path: "/repos/{repo}/scopes/{scope}/versions/{version}/use-case", Handler: s.handleDelete},
@@ -91,6 +94,158 @@ func (s *Service) handleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, tc.response())
+}
+
+// handleCatalog 返回 scope 能力全貌：按 key 聚合各版本 use case 的能力清单。
+func (s *Service) handleCatalog(w http.ResponseWriter, r *http.Request) {
+	repoName, scopeName, ok := s.resolveScope(w, r)
+	if !ok {
+		return
+	}
+	all, err := s.useCases.List()
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	scoped := make([]*UseCase, 0)
+	for _, tc := range all {
+		if tc.Repo == repoName && tc.Scope == scopeName {
+			scoped = append(scoped, tc)
+		}
+	}
+	httpx.WriteJSON(w, http.StatusOK, buildCatalog(repoName, scopeName, scoped))
+}
+
+// buildCatalog 按 key 聚合跨版本能力清单：
+//   - versions：已登记 use case 的版本（按版本语义化升序）
+//   - capabilities：从最新版本向旧版本扫描，按 key 首次出现的顺序排列（保留最新快照的优先级）
+//   - latest_version / status / evidence / order：取自最新覆盖版本
+//   - missing_versions：该版本有 use case 快照但未包含该 key（缺项 = 该版本未验证）
+//   - warnings：同 key 跨版本的 title / group / criteria 不一致
+func buildCatalog(repoName, scopeName string, useCases []*UseCase) CatalogResponse {
+	ordered := slices.Clone(useCases)
+	slices.SortFunc(ordered, func(a, b *UseCase) int { return versiontag.Compare(a.Version, b.Version) })
+	versions := make([]string, 0, len(ordered))
+	for _, tc := range ordered {
+		versions = append(versions, tc.Version)
+	}
+
+	type occurrence struct {
+		version string
+		order   int
+		item    UseCaseItem
+	}
+	byKey := make(map[string][]occurrence)
+	for _, tc := range ordered {
+		for i, c := range tc.Cases {
+			byKey[c.Key] = append(byKey[c.Key], occurrence{version: tc.Version, order: i, item: c})
+		}
+	}
+
+	// 能力顺序：从最新版本向旧版本扫描，key 首次出现即定序（最新快照的优先级优先）。
+	ranked := make([]string, 0, len(byKey))
+	seen := make(map[string]struct{}, len(byKey))
+	for i := len(ordered) - 1; i >= 0; i-- {
+		for _, c := range ordered[i].Cases {
+			if _, ok := seen[c.Key]; ok {
+				continue
+			}
+			seen[c.Key] = struct{}{}
+			ranked = append(ranked, c.Key)
+		}
+	}
+
+	capabilities := make([]CatalogCapability, 0, len(ranked))
+	warnings := make([]string, 0)
+	for _, key := range ranked {
+		occ := byKey[key]
+		latest := occ[len(occ)-1] // 按版本升序遍历，最后一条即最新覆盖记录
+		covered := make([]string, 0, len(occ))
+		for _, o := range occ {
+			covered = append(covered, o.version)
+		}
+		missing := make([]string, 0)
+		for _, v := range versions {
+			if !slices.Contains(covered, v) {
+				missing = append(missing, v)
+			}
+		}
+		capabilities = append(capabilities, CatalogCapability{
+			Key:             key,
+			Title:           latest.item.Title,
+			Group:           latest.item.Group,
+			Criteria:        latest.item.Criteria,
+			Order:           latest.order,
+			LatestVersion:   latest.version,
+			Status:          latest.item.Status,
+			Evidence:        latest.item.Evidence,
+			Versions:        covered,
+			MissingVersions: missing,
+		})
+		for _, o := range occ[:len(occ)-1] {
+			if o.item.Title != latest.item.Title {
+				warnings = append(warnings,
+					fmt.Sprintf("能力 %s：版本 %s 的 title 与最新覆盖版本 %s 不一致", key, o.version, latest.version))
+			}
+			if o.item.Group != latest.item.Group {
+				warnings = append(warnings,
+					fmt.Sprintf("能力 %s：版本 %s 的 group 与最新覆盖版本 %s 不一致", key, o.version, latest.version))
+			}
+			if !criteriaEqual(o.item.Criteria, latest.item.Criteria) {
+				warnings = append(warnings,
+					fmt.Sprintf("能力 %s：版本 %s 的 criteria 与最新覆盖版本 %s 不一致", key, o.version, latest.version))
+			}
+		}
+	}
+
+	summary := CatalogSummary{Total: len(capabilities), Versions: len(versions)}
+	for _, c := range capabilities {
+		switch c.Status {
+		case StatusPlanned:
+			summary.Planned++
+		case StatusPassed:
+			summary.Passed++
+		case StatusFailed:
+			summary.Failed++
+		case StatusSkipped:
+			summary.Skipped++
+		}
+	}
+	return CatalogResponse{
+		Repo:         repoName,
+		Scope:        scopeName,
+		Versions:     versions,
+		Capabilities: capabilities,
+		Summary:      summary,
+		Warnings:     warnings,
+	}
+}
+
+// criteriaEqual 比较两份判定规则是否一致（nil 表示未声明）。
+func criteriaEqual(a, b *Criteria) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return slices.Equal(a.Given, b.Given) && slices.Equal(a.When, b.When) && slices.Equal(a.Then, b.Then)
+}
+
+// KnownKeys 返回 scope 下所有版本 use case 登记过的能力 key 集合（跨版本并集），
+// 供 plan 校验 use_case_keys 引用。
+func (s *Service) KnownKeys(repoName, scopeName string) (map[string]struct{}, error) {
+	all, err := s.useCases.List()
+	if err != nil {
+		return nil, err
+	}
+	keys := make(map[string]struct{})
+	for _, tc := range all {
+		if tc.Repo != repoName || tc.Scope != scopeName {
+			continue
+		}
+		for _, c := range tc.Cases {
+			keys[c.Key] = struct{}{}
+		}
+	}
+	return keys, nil
 }
 
 func (s *Service) handlePut(w http.ResponseWriter, r *http.Request) {
@@ -228,7 +383,72 @@ func (s *Service) requireUseCase(w http.ResponseWriter, repoName, scopeName, ver
 	return tc, true
 }
 
-// normalizeCases 校验并规范化用例条目：key / title 去空白后非空，key 不重复，status 合法。
+// ValidKey 校验能力标识格式：点分命名空间（如 auth.login），每段以小写字母开头，
+// 仅含小写字母、数字与连字符，且不以连字符结尾；总长不超过 64。
+func ValidKey(key string) bool {
+	if key == "" || len(key) > 64 {
+		return false
+	}
+	for _, seg := range strings.Split(key, ".") {
+		if seg == "" || seg[0] < 'a' || seg[0] > 'z' {
+			return false
+		}
+		for i := 1; i < len(seg); i++ {
+			c := seg[i]
+			isLower := c >= 'a' && c <= 'z'
+			isDigit := c >= '0' && c <= '9'
+			if !isLower && !isDigit && c != '-' {
+				return false
+			}
+		}
+		if strings.HasSuffix(seg, "-") {
+			return false
+		}
+	}
+	return true
+}
+
+// trimEntries 去空白并校验判定规则的一段：任一条 trim 后为空即报错；全空返回 nil。
+func trimEntries(entries []string, field string) ([]string, error) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	out := make([]string, 0, len(entries))
+	for i, e := range entries {
+		e = strings.TrimSpace(e)
+		if e == "" {
+			return nil, fmt.Errorf("criteria.%s 第 %d 条不能为空", field, i+1)
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+// normalizeCriteria 校验并规范化判定规则：可选；提供时 then 至少一条。
+func normalizeCriteria(c *Criteria) (*Criteria, error) {
+	if c == nil {
+		return nil, nil
+	}
+	given, err := trimEntries(c.Given, "given")
+	if err != nil {
+		return nil, err
+	}
+	when, err := trimEntries(c.When, "when")
+	if err != nil {
+		return nil, err
+	}
+	then, err := trimEntries(c.Then, "then")
+	if err != nil {
+		return nil, err
+	}
+	if len(then) == 0 {
+		return nil, errors.New("criteria 至少需要一条 then")
+	}
+	return &Criteria{Given: given, When: when, Then: then}, nil
+}
+
+// normalizeCases 校验并规范化用例条目：key 格式合法且不重复、title 非空、group 去空白、
+// criteria 合法、status 合法；保持输入顺序（顺序即优先级）。
 func normalizeCases(cases []UseCaseItem) ([]UseCaseItem, error) {
 	out := make([]UseCaseItem, 0, len(cases))
 	seen := make(map[string]struct{}, len(cases))
@@ -236,6 +456,9 @@ func normalizeCases(cases []UseCaseItem) ([]UseCaseItem, error) {
 		key := strings.TrimSpace(c.Key)
 		if key == "" {
 			return nil, fmt.Errorf("第 %d 个用例: key 不能为空", i+1)
+		}
+		if !ValidKey(key) {
+			return nil, fmt.Errorf("第 %d 个用例: key 格式非法（应为点分命名空间，如 auth.login）: %s", i+1, key)
 		}
 		if _, dup := seen[key]; dup {
 			return nil, fmt.Errorf("第 %d 个用例: key 重复: %s", i+1, key)
@@ -252,11 +475,17 @@ func normalizeCases(cases []UseCaseItem) ([]UseCaseItem, error) {
 		if !ValidStatus(status) {
 			return nil, fmt.Errorf("第 %d 个用例: status 非法: %s", i+1, c.Status)
 		}
+		criteria, err := normalizeCriteria(c.Criteria)
+		if err != nil {
+			return nil, fmt.Errorf("第 %d 个用例: %v", i+1, err)
+		}
 		out = append(out, UseCaseItem{
 			Key:      key,
 			Title:    title,
+			Group:    strings.TrimSpace(c.Group),
 			Status:   status,
 			Evidence: strings.TrimSpace(c.Evidence),
+			Criteria: criteria,
 		})
 	}
 	return out, nil

@@ -32,10 +32,10 @@ qtcloud-devops plan status --scope cli
 |------|------|------|----------|
 | 认证 | auth | qtcloud-auth 设备授权登录；写端点需 Bearer 令牌，读端点公开 | `qtcloud-devops auth`（login / status / logout；v0.12.0-beta.2 起） |
 | 前置 | registry | 登记仓库 → scope → 版本；后续记录都以已登记版本为前提 | 暂无 CLI 命令（过渡期用 provider API） |
-| 规划 | plan | 该版本要交付什么、每条做完没有（只读计算 `progress`） | `qtcloud-devops plan`（status / show / init / add / update / done / reopen / remove / clean / delete；v0.12.0-beta.1 起） |
+| 规划 | plan | 该版本要交付什么、每条做完没有（只读计算 `progress`；条目可用 `use_case_keys` 关联能力） | `qtcloud-devops plan`（status / show / init / add / update / done / reopen / remove / clean / delete；v0.12.0-beta.1 起） |
 | 开发 | revision | develop 阶段的修订登记与相关 scope 的版本对位 | `qtcloud-devops develop status` 查看开发状态（v0.12.0-beta.1）；revision 上报由 `build` / `test` 阶段自动完成（v0.12.0-beta.4） |
 | 构建 | artifact | 构建制品元数据（只存元数据，不存二进制） | `qtcloud-devops build status/clean/audit` 本地视图；artifact 上报由 build 阶段自动完成（v0.12.0-beta.4） |
-| 测试 | use-case | 验收用例、验证结论与证据引用（只读计算 `summary`） | `qtcloud-devops test status/clean/audit` 本地视图；use-case 上报由 test 阶段自动完成（v0.12.0-beta.4） |
+| 测试 | use-case | 能力清单快照：跨版本稳定 `key`、`group`、`criteria` 与验证结论（只读计算 `summary`；`catalog` 聚合能力全貌） | `qtcloud-devops test status/clean/audit` 本地视图；use-case 上报由 test 阶段自动完成（v0.12.0-beta.4） |
 | 发布 | release | 发布记录状态机 `staged → published → yanked` | `qtcloud-devops release publish/status/audit`；发布记录写入与 `--remote` 读 provider 账本、账本正本与发布门禁见 v0.12.0-beta.5 |
 | 部署 | deployment | 部署目标、环境与生效状态（只读计算 `summary`） | `qtcloud-devops deploy init/status/audit` 本地部署能力；deployment 记录上报暂无 CLI 接入 |
 | 跨仓库 | dependency | 版本依赖的跨仓库 scope（`code` 直接代码库引用 / `api` API 间接引用） | `qtcloud-devops deps report/status/check`（v0.12.0-beta.9 ～ v0.12.0-beta.10 规划）；此前暂无 CLI 接入 |
@@ -117,7 +117,7 @@ revision 登记（`notes` 说明做到哪，`scopes` 记录相关 scope 的版�
 ### Step 5：测试（test）
 
 - 本地视图：`qtcloud-devops test status` / `test clean` / `test audit`（测试状态、覆盖率与质量审计）。
-- CI / agent 上报 use-case 用例与验证结论（`status`：`planned` / `passed` / `failed` / `skipped`，`evidence` 记证据引用）：v0.12.0-beta.4 起由 test 阶段自动上报 provider；过渡期用 provider API（`PUT .../use-case`），读取时响应附带只读 `summary`，字段见 [用例 API 参考](../api-references/provider/use-case.md)。
+- CI / agent 上报 use-case 能力清单快照（`key` 点分命名空间、`group` 分组、`criteria` 判定规则、`status`：`planned` / `passed` / `failed` / `skipped`、`evidence` 证据引用）：v0.12.0-beta.4 起由 test 阶段自动上报 provider；过渡期用 provider API（`PUT .../use-case`），读取时响应附带只读 `summary`；scope 能力全貌由 `GET .../use-cases/catalog` 按 `key` 跨版本聚合（最新状态、覆盖版本与缺口、`warnings`），字段见 [用例 API 参考](../api-references/provider/use-case.md)。
 
 ### Step 6：发布（release）
 
@@ -153,7 +153,7 @@ qtcloud-devops contract status
 - 契约：底层接口 `GET /contract`（CLI 内部即调用该接口；正本在云端 OSS，字段与更新方式见 [契约教程](contract.md)）。
 
 各版本记录的列表接口：`plans` / `revisions` / `artifacts` / `use-cases` / `deployments` / `dependencies`，
-均挂在 `/repos/{repo}/scopes/{scope}/` 下，按 `version` 升序返回；单版本资源是对应单数路径（`plan` / `revision` / `artifact` / `use-case` / `deployment`）或 `dependencies`。
+均挂在 `/repos/{repo}/scopes/{scope}/` 下，按 `version` 升序返回；单版本资源是对应单数路径（`plan` / `revision` / `artifact` / `use-case` / `deployment`）或 `dependencies`；`use-cases/catalog` 是按 `key` 跨版本聚合的能力全貌读视图（不按版本列出）。
 
 跨实体的账本与云视图：`GET /repos/{repo}/scopes/{scope}/versions/{version}/ledger`（账本 + `readiness`）、`GET /repos/{repo}/scopes/drift`（契约 ↔ registry 漂移）、`POST /audits` + `GET /audits`、`GET /release-audits`、`GET /scopes`、`GET /deployments`（字段与判定规则见 `src/provider/docs/views.md` 与 `audit.md`）。
 
