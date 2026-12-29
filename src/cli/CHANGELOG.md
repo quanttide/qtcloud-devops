@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## [0.12.0] - 2026-12-29
+
+### Changed
+
+- `v0.12.0` 正式发布：收口 `v0.12.0-alpha.5` ～ `v0.12.0-rc.1` 的全部变更；破坏性重构与迁移指引见 `[0.12.0-rc.1]` 的「升级指引（v0.12.0 破坏性变更）」（`code` → `develop`、submodule / 本地 ROADMAP·TODO / 本地契约 / `code audit` 下线、`plan` 对接 provider plan API 并新增 `plan export` / `plan import`、`release` 按契约 `sources.release.type` 与 provider 账本对齐）
+
 ## [0.12.0-rc.1] - 2026-12-29
 
 ### 升级指引（v0.12.0 破坏性变更）
