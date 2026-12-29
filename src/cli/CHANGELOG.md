@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- `plan export`：导出 ROADMAP（`plan export [--scope <scope>] [-o <file>]` 调 `GET /repos/{repo}/scopes/{scope}/roadmap`）与 TODO（`plan export -v <正式版>` 调 `GET .../versions/{version}/todo`）Markdown（DeepSeek 生成，需登录、按次计费）；缺省写 stdout，`-o/--output` 写 UTF-8 文件，`--json` 以 `?format=json` 输出 `{"markdown":"..."}`；401 提示 `auth login`、400（预发布版本传 `-v`）提示传所属正式版、`503 llm_unavailable` 提示 DeepSeek 未配置、`502 llm_error` 提示上游失败；GET 沿用 502/503/504 与网络错误自动重试
+
 ## [0.12.0-beta.5] - 2026-12-29
 
 ### Added

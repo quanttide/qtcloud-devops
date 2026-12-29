@@ -51,4 +51,4 @@ Plan 是意图（要交付什么），Revision 是编码阶段登记（做到哪
 
 ## 跨仓库依赖
 
-依赖登记另行上报 dependency（`PUT /repos/{repo}/scopes/{scope}/versions/{version}/dependencies`，`type` 为 `code` / `api`）：CLI 侧 `qtcloud-devops deps report/status/check` 规划于 v0.12.0-beta.9 ～ v0.12.0-beta.10；此前过渡期见 [依赖关系 API 参考](../api-references/provider/dependency.md)。
+依赖登记另行上报 dependency（`PUT /repos/{repo}/scopes/{scope}/versions/{version}/dependencies`，`type` 为 `code` / `api`）：CLI 侧 `qtcloud-devops deps report/status/check` 规划于 v0.12.1；此前过渡期见 [依赖关系 API 参考](../api-references/provider/dependency.md)。

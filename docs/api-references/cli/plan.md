@@ -23,6 +23,7 @@
 - 退出码：`0` 成功；`1` 业务/网络错误（含 provider 4xx/5xx、条目歧义）；参数错误由 clap 返回非 0。
 - 进度百分比向下取整；空 plan 显示 `0/0 0%`，表示没有待办条目而非未完成（完成判定看是否还有 `done=false` 条目）。
 - 写命令未登录或令牌无效时，provider 返回 401，文本模式提示先执行 `qtcloud-devops auth login`；`--json` 原样保留 provider 错误体；写请求不自动重试。provider 开启写鉴权时，plan 响应的 `reported_by` 由登录身份推导。
+- `plan export` 调用 DeepSeek 导出端点（按次计费，含 `GET`），同样需要登录；未登录 401 提示先登录。
 
 ## 命令总览
 
@@ -30,6 +31,7 @@
 |------|-------------------|------|
 | `plan status` | `GET /repos/{repo}/scopes/{scope}/plans` | 查看 scope 下各版本规划进度 |
 | `plan show` | `GET /repos/{repo}/scopes/{scope}/versions/{version}/plan` | 查看单个版本 plan 与条目 |
+| `plan export` | `GET /repos/{repo}/scopes/{scope}/roadmap` / `GET .../versions/{version}/todo` | 导出 ROADMAP（正式版本）或 TODO（正式版下预发布版本）Markdown |
 | `plan init` | `POST /repos/{repo}/scopes/{scope}/versions/{version}/plan` | 创建版本 plan（可带初始条目） |
 | `plan add` | `POST /repos/{repo}/scopes/{scope}/versions/{version}/plan/items` | 新增条目 |
 | `plan update` | `PATCH .../plan/items/{item_id}` | 修改条目标题/分类 |
@@ -73,6 +75,19 @@ v0.14.0 规划（1/2，50%）
   [ ] a1b2c3d4-0000-4000-8000-000000000001  contract 消费对齐云端  [changed]
   [x] a1b2c3d4-0000-4000-8000-000000000002  code status --json  [added]
 ```
+
+### plan export — 导出 ROADMAP / TODO Markdown
+
+```bash
+qtcloud-devops plan export [-v <正式版>] [-o|--output <file>] [--scope <scope>] [--repo <repo>] [--json]
+```
+
+- 省略 `-v`：调 `GET /repos/{repo}/scopes/{scope}/roadmap`，导出 scope 下正式版本计划（ROADMAP）。
+- 指定 `-v <正式版>`：调 `GET .../versions/{version}/todo`，导出该正式版下预发布版本计划（TODO）；`-v` 传预发布版本透传 provider `400 invalid_request`，并提示传入其所属正式版。
+- 缺省把 Markdown 写到 stdout；`--output <file>` 写入 UTF-8 文件（`--json` 时提取 `markdown` 字段写入），成功后输出 `✓ 已导出到 <file>`；写文件失败退出 1 并给出路径。
+- `--json` 以 `?format=json` 请求，stdout 原样输出 `{"markdown":"..."}`（同时给 `--output` 时文件写 Markdown、stdout 输出 JSON）。
+- 导出端点按次计费，需登录（`qtcloud-devops auth login` 或 `QTCLOUD_DEVOPS_TOKEN`）。
+- 网关 / FC 冷启动的 `502` / `503` / `504` 与网络错误沿用 `GET` 自动重试；重试耗尽后，`502 llm_error` 提示 LLM 上游失败，`503 llm_unavailable` 提示 provider 未配置 DeepSeek。
 
 ### plan init — 创建版本 plan
 
@@ -186,6 +201,10 @@ qtcloud-devops plan delete -v <version> [-y|--yes] [--scope <scope>] [--repo <re
 | provider 不可达 | 报错 `<base_url> 无法连接`，退出 1 |
 | repo / scope / version 不存在 | 透传 provider 404，提示先完成 registry 登记 |
 | 版本 plan 已存在（409） | 提示 `plan show` 查看或 `plan add` 追加条目 |
+| `plan export` 未登录（401） | 提示先执行 `qtcloud-devops auth login`，退出 1 |
+| `plan export` 的 `-v` 为预发布版本（400） | 透传 provider `invalid_request`，并提示传其所属正式版 |
+| provider 未配置 LLM（503 `llm_unavailable`） | 提示 provider 未配置 DeepSeek（`LLM_API_KEY` / `DEEPSEEK_API_KEY`） |
+| LLM 调用失败（502 `llm_error`） | 提示上游失败并透传 provider 消息 |
 | `title` 为空、`category` 非法 | 本地/服务端校验失败，退出非 0 |
 | 条目歧义或不存在 | 退出 1，歧义时列出候选 |
 

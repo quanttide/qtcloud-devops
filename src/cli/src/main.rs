@@ -154,6 +154,13 @@ struct VersionArgs {
 }
 
 #[derive(Args)]
+struct OptionalVersionArgs {
+    /// 版本号（导出 TODO 时传正式版，如 v0.12.0；省略导出 ROADMAP）
+    #[arg(short = 'v', long = "version")]
+    version: Option<String>,
+}
+
+#[derive(Args)]
 struct StageReportArgs {
     /// 上报内容 JSON 文件（provider PUT 请求体形状）；`-` 表示从 stdin 读取
     #[arg(long)]
@@ -190,6 +197,16 @@ enum PlanAction {
     Show {
         #[command(flatten)]
         version: VersionArgs,
+        #[command(flatten)]
+        common: PlanCommon,
+    },
+    /// 导出 ROADMAP（正式版本）或 TODO（正式版下预发布版本）Markdown
+    Export {
+        #[command(flatten)]
+        version: OptionalVersionArgs,
+        /// 写入 Markdown 文件（缺省输出到 stdout）
+        #[arg(long, short = 'o')]
+        output: Option<String>,
         #[command(flatten)]
         common: PlanCommon,
     },
@@ -598,6 +615,60 @@ fn run_plan(action: PlanAction) -> Result<(), String> {
                     )
                 },
             )
+        }
+        PlanAction::Export {
+            version,
+            output,
+            common,
+        } => {
+            let json = common.json;
+            let repo_arg = common.repo;
+            let scope_arg = common.scope;
+            match version.version {
+                Some(v) => plan_with_version(
+                    repo_arg.as_deref(),
+                    scope_arg.as_deref(),
+                    &v,
+                    &rp,
+                    json,
+                    |c, t| {
+                        plan::export(
+                            c,
+                            &t.repo,
+                            &t.scope,
+                            Some(&t.version),
+                            output.as_deref(),
+                            json,
+                            &mut std::io::stdout(),
+                        )
+                    },
+                ),
+                None => {
+                    let cwd = std::env::current_dir().unwrap_or_else(|_| rp.clone());
+                    let target = match plan::resolve_scope(
+                        repo_arg.as_deref(),
+                        scope_arg.as_deref(),
+                        &cwd,
+                        &rp,
+                    ) {
+                        Ok(t) => t,
+                        Err(e) => return plan_error(e, json),
+                    };
+                    let client = ProviderClient::from_env();
+                    match plan::export(
+                        &client,
+                        &target.repo,
+                        &target.scope,
+                        None,
+                        output.as_deref(),
+                        json,
+                        &mut std::io::stdout(),
+                    ) {
+                        Ok(()) => Ok(()),
+                        Err(e) => plan_error(e, json),
+                    }
+                }
+            }
         }
         PlanAction::Init {
             version,

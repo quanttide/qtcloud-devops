@@ -369,6 +369,14 @@ fn clean_path(repo: &str, scope: &str, version: &str) -> String {
     format!("{}/clean", plan_path(repo, scope, version))
 }
 
+fn roadmap_path(repo: &str, scope: &str) -> String {
+    format!("/repos/{}/scopes/{}/roadmap", repo, scope)
+}
+
+fn todo_path(repo: &str, scope: &str, version: &str) -> String {
+    format!("/repos/{}/scopes/{}/versions/{}/todo", repo, scope, version)
+}
+
 fn decode<T: serde::de::DeserializeOwned>(body: &str) -> Result<T, PlanError> {
     serde_json::from_str(body)
         .map_err(|e| PlanError::Provider(ProviderError::Decode(e.to_string())))
@@ -699,6 +707,97 @@ pub fn delete(
         }
         Err(e) => Err(map_plan_not_found(e, version, json)),
     }
+}
+
+/// `plan export`：导出 ROADMAP（省略 version）或 TODO（指定正式版）Markdown。
+///
+/// - 省略 `version`：`GET /repos/{repo}/scopes/{scope}/roadmap`，导出 scope 下正式版本计划；
+/// - 指定 `version`：`GET .../versions/{version}/todo`，导出该正式版下预发布版本计划；
+/// - `--json` 以 `?format=json` 取 `{"markdown":"..."}` 并原样输出；
+/// - `--output` 写 Markdown 文件（`--json` 时提取 `markdown` 字段写入）。
+#[allow(clippy::too_many_arguments)]
+pub fn export(
+    client: &ProviderClient,
+    repo: &str,
+    scope: &str,
+    version: Option<&str>,
+    output: Option<&str>,
+    json: bool,
+    out: &mut impl Write,
+) -> Result<(), PlanError> {
+    let path = match version {
+        Some(v) => todo_path(repo, scope, v),
+        None => roadmap_path(repo, scope),
+    };
+    let request_path = if json {
+        format!("{}?format=json", path)
+    } else {
+        path
+    };
+    let body = client
+        .get(&request_path)
+        .map_err(|e| map_export_error(e, json))?;
+    if let Some(file) = output {
+        let markdown = if json {
+            markdown_from_json(&body)?
+        } else {
+            body.clone()
+        };
+        std::fs::write(file, markdown.as_bytes())
+            .map_err(|e| PlanError::Message(format!("写入 {} 失败: {}", file, e)))?;
+        if json {
+            return write_json(out, &body);
+        }
+        writeln!(out, "✓ 已导出到 {}", file)?;
+        return Ok(());
+    }
+    if json {
+        return write_json(out, &body);
+    }
+    write!(out, "{}", body)?;
+    if !body.ends_with('\n') {
+        writeln!(out)?;
+    }
+    Ok(())
+}
+
+fn markdown_from_json(body: &str) -> Result<String, PlanError> {
+    let value: serde_json::Value = decode(body)?;
+    value
+        .get("markdown")
+        .and_then(|m| m.as_str())
+        .map(str::to_string)
+        .ok_or_else(|| PlanError::Provider(ProviderError::Decode("响应缺少 markdown 字段".into())))
+}
+
+fn map_export_error(err: ProviderError, json: bool) -> PlanError {
+    if json {
+        return PlanError::Provider(err);
+    }
+    if let (Some(status), Some((code, message))) = (err.status(), err.nested_error()) {
+        match (status, code.as_str()) {
+            (503, "llm_unavailable") => {
+                return PlanError::Message(format!(
+                    "provider 未配置 DeepSeek（LLM_API_KEY / DEEPSEEK_API_KEY），导出不可用（503 llm_unavailable）：{}",
+                    message
+                ))
+            }
+            (502, "llm_error") => {
+                return PlanError::Message(format!(
+                    "provider 调用 DeepSeek 失败（502 llm_error）：{}",
+                    message
+                ))
+            }
+            (400, "invalid_request") if message.contains("预发布版本") => {
+                return PlanError::Message(format!(
+                    "{}；TODO 仅支持正式版本，请传入其所属正式版（如 v0.12.0）",
+                    message
+                ))
+            }
+            _ => {}
+        }
+    }
+    PlanError::Provider(err)
 }
 
 #[cfg(test)]
@@ -1134,5 +1233,179 @@ mod tests {
         assert!(String::from_utf8(out)
             .unwrap()
             .contains("已删除 v0.14.0 的 plan"));
+    }
+
+    #[test]
+    fn test_export_roadmap_text_and_url() {
+        let md = "# ROADMAP\n\n## [v0.14.0]\n";
+        let (c, t) = client(vec![ok(md)]);
+        let mut out = Vec::new();
+        export(&c, "qtcloud-devops", "cli", None, None, false, &mut out).unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), md);
+        assert_eq!(t.calls()[0].method, "GET");
+        assert_eq!(
+            t.calls()[0].url,
+            "http://provider.test/repos/qtcloud-devops/scopes/cli/roadmap"
+        );
+    }
+
+    #[test]
+    fn test_export_todo_url_and_json() {
+        let body = r##"{"markdown":"# TODO\n"}"##;
+        let (c, t) = client(vec![ok(body)]);
+        let mut out = Vec::new();
+        export(&c, "r", "cli", Some("v0.12.0"), None, true, &mut out).unwrap();
+        assert_eq!(String::from_utf8(out).unwrap().trim(), body);
+        assert_eq!(
+            t.calls()[0].url,
+            "http://provider.test/repos/r/scopes/cli/versions/v0.12.0/todo?format=json"
+        );
+    }
+
+    #[test]
+    fn test_export_output_writes_markdown_file() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("ROADMAP.md");
+        let md = "# ROADMAP\n\nbody\n";
+        let (c, _t) = client(vec![ok(md)]);
+        let mut out = Vec::new();
+        export(
+            &c,
+            "r",
+            "cli",
+            None,
+            Some(file.to_str().unwrap()),
+            false,
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), md);
+        assert!(String::from_utf8(out).unwrap().contains("已导出到"));
+    }
+
+    #[test]
+    fn test_export_output_in_json_mode_writes_markdown_and_prints_json() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("TODO.md");
+        let body = r##"{"markdown":"# TODO\n\nbody\n"}"##;
+        let (c, _t) = client(vec![ok(body)]);
+        let mut out = Vec::new();
+        export(
+            &c,
+            "r",
+            "cli",
+            Some("v0.12.0"),
+            Some(file.to_str().unwrap()),
+            true,
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "# TODO\n\nbody\n");
+        assert_eq!(String::from_utf8(out).unwrap().trim(), body);
+    }
+
+    #[test]
+    fn test_export_output_write_failure_reports_path() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("missing-dir").join("ROADMAP.md");
+        let (c, _t) = client(vec![ok("# ROADMAP\n")]);
+        let mut out = Vec::new();
+        let err = export(
+            &c,
+            "r",
+            "cli",
+            None,
+            Some(file.to_str().unwrap()),
+            false,
+            &mut out,
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("missing-dir/ROADMAP.md"),
+            "{}",
+            err
+        );
+    }
+
+    #[test]
+    fn test_export_llm_error_hints_in_text_mode() {
+        let unavailable = || {
+            Ok((
+                503,
+                "{\"error\":{\"code\":\"llm_unavailable\",\"message\":\"LLM 未配置\"}}".to_string(),
+            ))
+        };
+        let (c, _t) = client(vec![unavailable()]);
+        let mut out = Vec::new();
+        let err = export(&c, "r", "cli", None, None, false, &mut out).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("DeepSeek"), "{msg}");
+        assert!(msg.contains("llm_unavailable"), "{msg}");
+
+        let llm_error = || {
+            Ok((
+                502,
+                "{\"error\":{\"code\":\"llm_error\",\"message\":\"上游失败\"}}".to_string(),
+            ))
+        };
+        let (c, _t) = client(vec![llm_error()]);
+        let mut out = Vec::new();
+        let err = export(&c, "r", "cli", None, None, false, &mut out).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("llm_error"), "{msg}");
+        assert!(msg.contains("上游失败"), "{msg}");
+    }
+
+    #[test]
+    fn test_export_todo_prerelease_hint() {
+        let body = "{\"error\":{\"code\":\"invalid_request\",\"message\":\"TODO 仅支持正式版本作为基准：v0.14.0-rc.1 是预发布版本\"}}";
+        let (c, _t) = client(vec![Ok((400, body.to_string()))]);
+        let mut out = Vec::new();
+        let err = export(&c, "r", "cli", Some("v0.14.0-rc.1"), None, false, &mut out).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("预发布版本"), "{msg}");
+        assert!(msg.contains("正式版"), "{msg}");
+    }
+
+    #[test]
+    fn test_export_unauthorized_hint_and_json_passthrough() {
+        let unauthorized = || {
+            Ok((
+                401,
+                "{\"error\":{\"code\":\"invalid_token\",\"message\":\"令牌无效\"}}".to_string(),
+            ))
+        };
+        let (c, _t) = client(vec![unauthorized()]);
+        let mut out = Vec::new();
+        let err = export(&c, "r", "cli", None, None, false, &mut out).unwrap_err();
+        assert!(err.to_string().contains("auth login"), "{}", err);
+
+        let (c, _t) = client(vec![unauthorized()]);
+        let mut out = Vec::new();
+        let err = export(&c, "r", "cli", None, None, true, &mut out).unwrap_err();
+        assert!(err.provider_body_json().unwrap().contains("invalid_token"));
+    }
+
+    #[test]
+    fn test_export_retries_on_503_then_success() {
+        let transport = ScriptedTransport::new(vec![
+            Ok((
+                503,
+                "{\"error\":{\"code\":\"llm_unavailable\",\"message\":\"x\"}}".to_string(),
+            )),
+            ok("# ROADMAP\n"),
+        ]);
+        let c = ProviderClient::with_transport(
+            "http://provider.test",
+            transport.clone(),
+            RetryPolicy {
+                max_attempts: 2,
+                delay: Duration::ZERO,
+            },
+            Duration::from_secs(1),
+        );
+        let mut out = Vec::new();
+        export(&c, "r", "cli", None, None, false, &mut out).unwrap();
+        assert_eq!(transport.calls().len(), 2);
     }
 }

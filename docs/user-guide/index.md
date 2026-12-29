@@ -32,13 +32,13 @@ qtcloud-devops plan status --scope cli
 |------|------|------|----------|
 | 认证 | auth | qtcloud-auth 设备授权登录；写端点需 Bearer 令牌，读端点公开 | `qtcloud-devops auth`（login / status / logout；v0.12.0-beta.2 起） |
 | 前置 | registry | 登记仓库 → scope → 版本；后续记录都以已登记版本为前提 | 暂无 CLI 命令（过渡期用 provider API） |
-| 规划 | plan | 该版本要交付什么、每条做完没有（只读计算 `progress`；条目可用 `use_case_keys` 关联能力） | `qtcloud-devops plan`（status / show / init / add / update / done / reopen / remove / clean / delete；v0.12.0-beta.1 起） |
+| 规划 | plan | 该版本要交付什么、每条做完没有（只读计算 `progress`；条目可用 `use_case_keys` 关联能力） | `qtcloud-devops plan`（status / show / export / init / add / update / done / reopen / remove / clean / delete；v0.12.0-beta.1 起，`export` 自 v0.12.0-beta.6） |
 | 开发 | revision | develop 阶段的修订登记与相关 scope 的版本对位 | `qtcloud-devops develop status` 查看开发状态（v0.12.0-beta.1）；revision 上报由 `build` / `test` 阶段自动完成（v0.12.0-beta.4） |
 | 构建 | artifact | 构建制品元数据（只存元数据，不存二进制） | `qtcloud-devops build status/clean/audit` 本地视图；artifact 上报由 build 阶段自动完成（v0.12.0-beta.4） |
 | 测试 | use-case | 能力清单快照：跨版本稳定 `key`、`group`、`criteria` 与验证结论（只读计算 `summary`；`catalog` 聚合能力全貌） | `qtcloud-devops test status/clean/audit` 本地视图；use-case 上报由 test 阶段自动完成（v0.12.0-beta.4） |
 | 发布 | release | 发布记录状态机 `staged → published → yanked` | `qtcloud-devops release publish/status/audit`；发布记录写入与 `--remote` 读 provider 账本、账本正本与发布门禁见 v0.12.0-beta.5 |
 | 部署 | deployment | 部署目标、环境与生效状态（只读计算 `summary`） | `qtcloud-devops deploy init/status/audit` 本地部署能力；deployment 记录上报暂无 CLI 接入 |
-| 跨仓库 | dependency | 版本依赖的跨仓库 scope（`code` 直接代码库引用 / `api` API 间接引用） | `qtcloud-devops deps report/status/check`（v0.12.0-beta.9 ～ v0.12.0-beta.10 规划）；此前暂无 CLI 接入 |
+| 跨仓库 | dependency | 版本依赖的跨仓库 scope（`code` 直接代码库引用 / `api` API 间接引用） | `qtcloud-devops deps report/status/check`（`v0.12.1` 规划）；此前暂无 CLI 接入 |
 | 契约 | contract | 跨阶段规则正本：阶段命令与阈值、版本来源、scope 边界与 `ci_workflow`（见 [契约教程](contract.md)） | `qtcloud-devops contract status`（v0.12.0-beta.1 起；配置 `QTCLOUD_DEVOPS_API_BASE_URL` 时走 provider `GET /contract`） |
 
 各记录的字段与校验见 [Provider API 参考](../api-references/provider/plan.md)：
@@ -80,7 +80,7 @@ qtcloud-devops auth logout
 
 ### Step 2：规划（plan）
 
-用 `qtcloud-devops plan` 写清该版本要交付的条目（`category` 对齐 CHANGELOG 分类）；完成后用 `plan done` 把条目置为完成，进度由服务端计算。`plan status` / `plan show` 是公开读；`init` / `add` / `update` / `done` / `reopen` / `remove` / `clean` / `delete` 为写操作，需要先登录（见 Step 0）。
+用 `qtcloud-devops plan` 写清该版本要交付的条目（`category` 对齐 CHANGELOG 分类）；完成后用 `plan done` 把条目置为完成，进度由服务端计算。`plan status` / `plan show` 是公开读；`init` / `add` / `update` / `done` / `reopen` / `remove` / `clean` / `delete` 为写操作，`plan export`（LLM 导出，按次计费）也需登录（见 Step 0）。
 
 ```bash
 # 为版本创建 plan 并导入初始条目（items.json 为 [{title, category?, done?}] 数组）
@@ -92,7 +92,7 @@ qtcloud-devops plan show -v v0.14.0 --scope cli
 ```
 
 - `--json` 原样输出 provider 的 Plan / Plan[]，便于 CI 与 AI Agent 消费。
-- ROADMAP / TODO Markdown 导出与读取（DeepSeek 语义生成/解析）：`GET` / `PUT` `/repos/{repo}/scopes/{scope}/roadmap` 与 `/repos/{repo}/scopes/{scope}/versions/{version}/todo`（provider v0.1.0-beta.6 / beta.7 起，需登录，见 [版本规划教程](plan.md)）。
+- ROADMAP / TODO Markdown 导出：`qtcloud-devops plan export [-v <正式版>]`（调 `GET .../roadmap` 与 `GET .../versions/{version}/todo`，DeepSeek 语义生成，需登录；v0.12.0-beta.6 起）；读取/导入 `PUT` 对应端点（`plan import` 规划在 v0.12.0-beta.7），见 [版本规划教程](plan.md)。
 - 详见 [版本规划教程](plan.md) 与 [plan CLI 参考](../api-references/cli/plan.md)。
 
 ### Step 3：开发（develop）
@@ -108,7 +108,7 @@ revision 登记（`notes` 说明做到哪，`scopes` 记录相关 scope 的版�
 - v0.12.0-beta.4 起，由 `qtcloud-devops build report` / `test report` 在阶段完成时自动上报 provider（`PUT .../revision`，失败仅告警，不阻断阶段产出）。
 - 当前版本（v0.12.0-beta.1）CLI 尚未提供 revision 子命令；过渡期用 provider API（`PUT /repos/{repo}/scopes/{scope}/versions/{version}/revision`），字段与校验见 [代码修订 API 参考](../api-references/provider/revision.md)。
 
-跨仓库依赖另行上报 dependency（`PUT .../dependencies`，`type` 为 `code` / `api`），CLI 接入（`qtcloud-devops deps report`）规划于 v0.12.0-beta.9；过渡期见 [依赖关系 API 参考](../api-references/provider/dependency.md)。详见 [开发阶段教程](develop.md)。
+跨仓库依赖另行上报 dependency（`PUT .../dependencies`，`type` 为 `code` / `api`），CLI 接入（`qtcloud-devops deps report`）规划于 v0.12.1；过渡期见 [依赖关系 API 参考](../api-references/provider/dependency.md)。详见 [开发阶段教程](develop.md)。
 
 ### Step 4：构建（build）
 
@@ -152,7 +152,7 @@ qtcloud-devops contract status
 
 以下查询/操作 CLI 尚未提供，过渡期用 provider API：
 
-- 依赖：查谁依赖本 scope（`GET /repos/{repo}/scopes/{scope}/dependents`），见 [依赖关系 API 参考](../api-references/provider/dependency.md)；`qtcloud-devops deps status/check` 规划于 v0.12.0-beta.9 ～ v0.12.0-beta.10。
+- 依赖：查谁依赖本 scope（`GET /repos/{repo}/scopes/{scope}/dependents`），见 [依赖关系 API 参考](../api-references/provider/dependency.md)；`qtcloud-devops deps status/check` 规划于 v0.12.1。
 - 发布：按 repo / scope / status 过滤查询发布记录（`GET /releases?repo=qtcloud-devops&scope=cli&status=published`），见 `src/provider/docs/release.md`。
 - 契约：底层接口 `GET /contract`（CLI 内部即调用该接口；正本在云端 OSS，字段与更新方式见 [契约教程](contract.md)）。
 

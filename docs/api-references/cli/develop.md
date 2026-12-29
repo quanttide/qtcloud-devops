@@ -3,7 +3,7 @@
 `qtcloud-devops develop` 覆盖编码阶段；原 `code` 命令已随 Git 子模块与 `code audit` 下线而退役。
 
 > v0.12.0-beta.1 只提供最小 `develop status`：按 scope 展示语言 / 构建工具、配置版本与工作区状态；
-> `deps` / `consistency` 等架构健康深化见 v0.12.0-beta.6 ～ v0.12.0-beta.7。
+> `deps` / `consistency` 等架构健康深化见 v0.12.1。
 
 ## develop status — 查看开发阶段状态
 

@@ -10,7 +10,7 @@
 | `build` | 构建状态与上报（status / clean / audit / report） |
 | `test` | 测试状态与上报（status / clean / audit / report） |
 | `develop` | 开发阶段状态（status） |
-| `plan` | 版本规划管理（status / show / init / add / update / done / reopen / remove / clean / delete） |
+| `plan` | 版本规划管理（status / show / export / init / add / update / done / reopen / remove / clean / delete） |
 | `release` | 发布管理（audit / publish / status） |
 | `deploy` | 部署能力（init / status / audit） |
 | `contract` | 契约状态（status；在线时同步 registry `Scope.package`） |
@@ -39,6 +39,7 @@ qtcloud-devops release publish -v cli/v0.4.1 -y
 # 版本规划（provider plan API）
 qtcloud-devops plan status --scope cli
 qtcloud-devops plan show -v v0.14.0 --scope cli
+qtcloud-devops plan export --scope cli -o ROADMAP.md
 
 # 开发状态
 qtcloud-devops develop status

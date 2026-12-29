@@ -326,7 +326,8 @@ fn test_cli_plan_help() {
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     for sub in [
-        "status", "show", "init", "add", "update", "done", "reopen", "remove", "clean", "delete",
+        "status", "show", "export", "init", "add", "update", "done", "reopen", "remove", "clean",
+        "delete",
     ] {
         assert!(
             stdout.contains(sub),
@@ -435,6 +436,196 @@ fn test_cli_plan_status_against_local_provider() {
     assert!(String::from_utf8_lossy(&output.stdout).contains("规划状态 — qtcloud-devops/cli"));
 
     handle.join().unwrap();
+}
+
+#[test]
+fn test_cli_plan_export_roadmap_and_todo_with_output() {
+    let roadmap = "# ROADMAP\n\n## [v0.12.0]\n\n- [ ] 交付项\n";
+    let todo = "# TODO\n\n## [v0.12.0-beta.6]\n";
+    let (base, handle) = spawn_mock_http(2, move |req| {
+        if req.path.contains("/versions/v0.12.0/todo") {
+            (200, todo.to_string())
+        } else {
+            (200, roadmap.to_string())
+        }
+    });
+    let d = tempfile::tempdir().unwrap();
+
+    let output = cli()
+        .args([
+            "plan",
+            "export",
+            "--repo",
+            "qtcloud-devops",
+            "--scope",
+            "cli",
+        ])
+        .current_dir(d.path())
+        .env("QTCLOUD_DEVOPS_API_BASE_URL", &base)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), roadmap);
+
+    let file = d.path().join("TODO.md");
+    let output = cli()
+        .args([
+            "plan",
+            "export",
+            "-v",
+            "v0.12.0",
+            "--repo",
+            "qtcloud-devops",
+            "--scope",
+            "cli",
+            "-o",
+            file.to_str().unwrap(),
+        ])
+        .current_dir(d.path())
+        .env("QTCLOUD_DEVOPS_API_BASE_URL", &base)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), todo);
+    assert!(String::from_utf8_lossy(&output.stdout).contains("已导出到"));
+
+    let requests = handle.join().unwrap();
+    assert_eq!(requests[0].path, "/repos/qtcloud-devops/scopes/cli/roadmap");
+    assert_eq!(
+        requests[1].path,
+        "/repos/qtcloud-devops/scopes/cli/versions/v0.12.0/todo"
+    );
+}
+
+#[test]
+fn test_cli_plan_export_json_uses_format_json() {
+    let body = r##"{"markdown":"# ROADMAP\n"}"##;
+    let (base, handle) = spawn_mock_http(1, move |_req| (200, body.to_string()));
+    let d = tempfile::tempdir().unwrap();
+    let output = cli()
+        .args([
+            "plan",
+            "export",
+            "--repo",
+            "qtcloud-devops",
+            "--scope",
+            "cli",
+            "--json",
+        ])
+        .current_dir(d.path())
+        .env("QTCLOUD_DEVOPS_API_BASE_URL", &base)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), body);
+    let requests = handle.join().unwrap();
+    assert_eq!(
+        requests[0].path,
+        "/repos/qtcloud-devops/scopes/cli/roadmap?format=json"
+    );
+}
+
+#[test]
+fn test_cli_plan_export_errors_hint() {
+    let d = tempfile::tempdir().unwrap();
+
+    // 401：未登录（GET 不重试 401）
+    let (base, handle) = spawn_mock_http(1, |_req| {
+        (
+            401,
+            r#"{"error":{"code":"invalid_token","message":"令牌无效或已过期"}}"#.to_string(),
+        )
+    });
+    let output = cli()
+        .args(["plan", "export", "--repo", "r", "--scope", "cli"])
+        .current_dir(d.path())
+        .env("QTCLOUD_DEVOPS_API_BASE_URL", &base)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("401"), "{stderr}");
+    assert!(stderr.contains("auth login"), "{stderr}");
+    assert_eq!(handle.join().unwrap().len(), 1, "401 不应重试");
+
+    // 400：TODO 传了预发布版本（不重试）
+    let (base, handle) = spawn_mock_http(1, |_req| {
+        (
+            400,
+            r#"{"error":{"code":"invalid_request","message":"TODO 仅支持正式版本作为基准：v0.12.0-rc.1 是预发布版本"}}"#
+                .to_string(),
+        )
+    });
+    let output = cli()
+        .args([
+            "plan",
+            "export",
+            "-v",
+            "v0.12.0-rc.1",
+            "--repo",
+            "r",
+            "--scope",
+            "cli",
+        ])
+        .current_dir(d.path())
+        .env("QTCLOUD_DEVOPS_API_BASE_URL", &base)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("预发布版本"), "{stderr}");
+    assert!(stderr.contains("正式版"), "{stderr}");
+    assert_eq!(handle.join().unwrap().len(), 1, "400 不应重试");
+
+    // 502：LLM 上游失败（GET 重试至耗尽）
+    let (base, handle) = spawn_mock_http(12, |_req| {
+        (
+            502,
+            r#"{"error":{"code":"llm_error","message":"上游失败"}}"#.to_string(),
+        )
+    });
+    let output = cli()
+        .args(["plan", "export", "--repo", "r", "--scope", "cli"])
+        .current_dir(d.path())
+        .env("QTCLOUD_DEVOPS_API_BASE_URL", &base)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("llm_error"), "{stderr}");
+    assert!(stderr.contains("上游失败"), "{stderr}");
+    assert_eq!(handle.join().unwrap().len(), 12);
+
+    // 503：LLM 未配置（GET 重试至耗尽）
+    let (base, handle) = spawn_mock_http(12, |_req| {
+        (
+            503,
+            r#"{"error":{"code":"llm_unavailable","message":"LLM 未配置"}}"#.to_string(),
+        )
+    });
+    let output = cli()
+        .args(["plan", "export", "--repo", "r", "--scope", "cli"])
+        .current_dir(d.path())
+        .env("QTCLOUD_DEVOPS_API_BASE_URL", &base)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("llm_unavailable"), "{stderr}");
+    assert!(stderr.contains("DeepSeek"), "{stderr}");
+    assert_eq!(handle.join().unwrap().len(), 12);
 }
 
 #[test]
