@@ -2,7 +2,7 @@ version: 1
 project:
   title: 量潮DevOps云
   description: DevOps 基础设施仓库，封装量潮发布规范为可执行命令
-  keywords: [devops, release, git, submodule]
+  keywords: [devops, release, git, plan]
   authors:
     - name: 量潮科技
       email: opensource@quanttide.com

@@ -74,7 +74,7 @@ qtcloud-devops plan show -v <version> [--scope <scope>] [--repo <repo>] [--json]
 v0.14.0 规划（1/2，50%）
 ────────────────────────────────────────
   [ ] a1b2c3d4-0000-4000-8000-000000000001  contract 消费对齐云端  [changed]
-  [x] a1b2c3d4-0000-4000-8000-000000000002  code status --json  [added]
+  [x] a1b2c3d4-0000-4000-8000-000000000002  plan status --json  [added]
 ```
 
 ### plan export — 导出 ROADMAP / TODO Markdown
@@ -117,7 +117,7 @@ qtcloud-devops plan init -v <version> [--file <items.json|->] [--scope <scope>] 
 ```json
 [
   {"title": "contract 消费对齐云端", "category": "changed"},
-  {"title": "code status --json", "category": "added", "done": true}
+  {"title": "plan status --json", "category": "added", "done": true}
 ]
 ```
 

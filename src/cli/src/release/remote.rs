@@ -390,4 +390,110 @@ mod tests {
         }])
         .is_none());
     }
+
+    struct ScriptedTransport {
+        requests: std::sync::Mutex<Vec<crate::provider::HttpRequest>>,
+        responses: std::sync::Mutex<std::collections::VecDeque<(u16, String)>>,
+    }
+
+    impl crate::provider::Transport for ScriptedTransport {
+        fn send(
+            &self,
+            req: &crate::provider::HttpRequest,
+        ) -> Result<crate::provider::HttpResponse, String> {
+            self.requests.lock().unwrap().push(req.clone());
+            let (status, body) = self
+                .responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("脚本未提供更多响应");
+            Ok(crate::provider::HttpResponse { status, body })
+        }
+    }
+
+    fn scripted_client(
+        responses: Vec<(u16, String)>,
+    ) -> (ProviderClient, std::sync::Arc<ScriptedTransport>) {
+        let transport = std::sync::Arc::new(ScriptedTransport {
+            requests: std::sync::Mutex::new(Vec::new()),
+            responses: std::sync::Mutex::new(responses.into()),
+        });
+        let client = ProviderClient::with_transport(
+            "http://provider.test",
+            transport.clone(),
+            crate::provider::RetryPolicy {
+                max_attempts: 1,
+                delay: std::time::Duration::ZERO,
+            },
+            std::time::Duration::from_secs(1),
+        );
+        (client, transport)
+    }
+
+    #[test]
+    fn test_fetch_ledger_gets_ledger_endpoint_and_parses() {
+        let (c, t) = scripted_client(vec![(
+            200,
+            r#"{"repo":"r","scope":"cli","version":"v1.0.0","readiness":{"ready":true,"missing":[]}}"#
+                .to_string(),
+        )]);
+        let ledger = fetch_ledger(&c, "r", "cli", "v1.0.0").unwrap();
+        assert!(ledger.readiness.ready);
+        let reqs = t.requests.lock().unwrap();
+        assert_eq!(reqs.len(), 1);
+        assert_eq!(reqs[0].method, "GET");
+        assert_eq!(
+            reqs[0].url,
+            "http://provider.test/repos/r/scopes/cli/versions/v1.0.0/ledger"
+        );
+    }
+
+    #[test]
+    fn test_fetch_release_audits_gets_endpoint_and_parses() {
+        let (c, t) = scripted_client(vec![(
+            200,
+            r#"[{"repo":"r","scope":"cli","version":"cli/v1.0.0","release_status":"published","checks":[],"passed":true}]"#
+                .to_string(),
+        )]);
+        let audits = fetch_release_audits(&c, "r", Some("cli")).unwrap();
+        assert_eq!(audits.len(), 1);
+        assert_eq!(audits[0].release_status, "published");
+        let reqs = t.requests.lock().unwrap();
+        assert_eq!(reqs[0].method, "GET");
+        assert_eq!(
+            reqs[0].url,
+            "http://provider.test/release-audits?repo=r&scope=cli"
+        );
+    }
+
+    #[test]
+    fn test_create_release_posts_to_releases_endpoint() {
+        let (c, t) = scripted_client(vec![(
+            201,
+            r#"{"id":"r1","repo":"r","scope":"cli","version":"cli/v1.0.0","status":"staged"}"#
+                .to_string(),
+        )]);
+        let body = ReleaseCreateBody {
+            repo: "r",
+            scope: "cli",
+            version: "cli/v1.0.0",
+            notes: "notes",
+            status: RELEASE_STATUS_STAGED,
+            reported_by: "cli",
+        };
+        let rec = create_release(&c, &body).unwrap();
+        assert_eq!(rec.status, "staged");
+        let reqs = t.requests.lock().unwrap();
+        assert_eq!(reqs.len(), 1);
+        assert_eq!(reqs[0].method, "POST");
+        assert_eq!(reqs[0].url, "http://provider.test/releases");
+        let sent: serde_json::Value =
+            serde_json::from_str(reqs[0].body.as_deref().unwrap()).unwrap();
+        assert_eq!(sent["repo"], "r");
+        assert_eq!(sent["scope"], "cli");
+        assert_eq!(sent["version"], "cli/v1.0.0");
+        assert_eq!(sent["status"], "staged");
+        assert_eq!(sent["reported_by"], "cli");
+    }
 }

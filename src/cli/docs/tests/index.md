@@ -32,7 +32,7 @@
 - `release publish` gh 未安装时的降级
 - `contract status` / `build status` / `release status` / `test status`
 - `test run` 在临时 Cargo 项目中
-- 已下线命令（`plan`、`code`）返回非 0
+- 已下线命令（`code`）返回非 0
 
 ## tests/mock.rs — mock 编排测试
 

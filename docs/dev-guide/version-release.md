@@ -33,3 +33,12 @@ rc 的预发布准备条目通常包括：功能冻结与依赖对齐、破坏�
 ## 发布收口
 
 收口前确认目标版本没有 `done=false` 的条目（空 plan 视为没有待办）。发布事实以 provider 的发布记录与版本 `lifecycle` 为准，不在 plan 中重复记录发布状态；已完成条目默认保留作为交付记录，需要瘦身时用 `plan clean`。
+
+## v0.12.0 发布前检查项
+
+- `cargo test` 全通过（单元 / 集成 / doctest）。
+- 版本三处对齐：`src/cli/Cargo.toml`、`src/cli/pyproject.toml`、`src/cli/Cargo.lock` 同为 `0.12.0`。
+- `qtcloud-devops plan status --scope cli` / `plan show -v v0.12.0` 无未完成条目（正式版 plan 为空视为无待办）。
+- `GET /contract` 可读且无 `warnings`（`QTCLOUD_DEVOPS_API_BASE_URL` 指向线上或直连 provider）；`GET /repos/qtcloud-devops/scopes/drift` 返回 `in_sync: true`。
+- 契约 `sources.release.type` 与发布流程一致（当前为 `tag`：git tag + GitHub Release 为发布事实源；`release` 事实源下 `release publish` 先校验账本 readiness 并登记 `staged`）。
+- 已知遗留：`tag` 事实源下 CLI 不回写 provider `releases` 记录与 `Version.lifecycle`，历史 tag 与二者不一致；存量回填记入 `v0.12.1`。
