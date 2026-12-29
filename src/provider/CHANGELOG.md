@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [0.1.0] - 2026-12-29
+
+### Changed
+
+- `v0.1.0` 正式发布：收口 `v0.1.0-alpha.1` ～ `v0.1.0-rc.1` 的全部变更；破坏性变更与升级指引见 `[0.1.0-rc.1]` 的「破坏性变更清单与迁移指引」（发布记录终态 `retired` → `yanked`、`/releases/{id}/retire` → `/yank`；`published` 需账本四件套齐全；release 状态回写 registry `Version.lifecycle`；registry `Scope` 新增 `ci_workflow`；registry 删除 / 改名接口与引用同步）
+
 ## [0.1.0-rc.1] - 2026-12-29
 
 ### Changed
