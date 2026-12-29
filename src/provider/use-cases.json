@@ -45,6 +45,17 @@
       }
     },
     {
+      "key": "provider.registry-delete-rename",
+      "title": "registry 删除与改名：仓库 / scope / 版本的 DELETE 与 PATCH 改名，冲突 409、级联清理并同步引用",
+      "group": "model",
+      "status": "passed",
+      "criteria": {
+        "given": ["仓库 / scope / 版本已在 registry 登记"],
+        "when": ["DELETE /repos/{repo}、DELETE /repos/{repo}/scopes/{scope}、DELETE .../versions/{version}，或 PATCH 改名（仓库 name / scope name）"],
+        "then": ["存在关联记录（release / 账本证据 / 依赖 / 审计等）时 409 并列出阻碍", "删除 scope 级联清理 versions 与 plans；删除版本级联删除该版本 plan；成功 204", "改名同步 plan / 账本 / release 等引用，新名冲突 409，默认 scope 改名同步 Repo.default_scope"]
+      }
+    },
+    {
       "key": "provider.plan",
       "title": "版本规划按版本锚定：创建 / 追加 / 修改 / 完成 / 清理 / 删除，progress 只读重算",
       "group": "model",

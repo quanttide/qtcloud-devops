@@ -19,6 +19,7 @@ import (
 
 // Service 是仓库 / scope / 版本注册表的读写服务。
 type Service struct {
+	st       storage.Storage
 	repos    *repo.Collection[Repo]
 	scopes   *repo.Collection[Scope]
 	versions *repo.Collection[Version]
@@ -28,6 +29,7 @@ type Service struct {
 // NewService 构造服务，三个实体分存 repos / scopes / versions 集合。
 func NewService(st storage.Storage) *Service {
 	return &Service{
+		st:       st,
 		repos:    repo.NewCollection[Repo](st, CollectionRepos),
 		scopes:   repo.NewCollection[Scope](st, CollectionScopes),
 		versions: repo.NewCollection[Version](st, CollectionVersions),
@@ -37,28 +39,36 @@ func NewService(st storage.Storage) *Service {
 
 // Routes 返回注册表路由表（ApiName / 方法 / 路径 / 查询参数 / 处理函数，与 GET /routes 同源）：
 //
-//	GET  /repos                                            列出仓库
-//	POST /repos                                            创建仓库
-//	GET  /repos/{repo}                                     查看仓库
-//	GET  /repos/{repo}/scopes                              列出仓库的 scope
-//	POST /repos/{repo}/scopes                              在仓库下创建 scope
-//	GET  /repos/{repo}/scopes/{scope}                      查看 scope
-//	PATCH /repos/{repo}/scopes/{scope}                     修改 scope 元数据（dir / language / package）
-//	GET  /repos/{repo}/scopes/{scope}/versions             列出 scope 的版本（?lifecycle= 过滤）
-//	POST /repos/{repo}/scopes/{scope}/versions             在 scope 下创建版本
-//	GET  /repos/{repo}/scopes/{scope}/versions/{version}   查看版本
+//	GET    /repos                                            列出仓库
+//	POST   /repos                                            创建仓库
+//	GET    /repos/{repo}                                     查看仓库
+//	PATCH  /repos/{repo}                                     改名仓库（同步各集合 repo 引用）
+//	DELETE /repos/{repo}                                     删除仓库（存在关联记录 409）
+//	GET    /repos/{repo}/scopes                              列出仓库的 scope
+//	POST   /repos/{repo}/scopes                              在仓库下创建 scope
+//	GET    /repos/{repo}/scopes/{scope}                      查看 scope
+//	PATCH  /repos/{repo}/scopes/{scope}                       修改 scope 元数据与改名（同步 scope 引用）
+//	DELETE /repos/{repo}/scopes/{scope}                       删除 scope（级联清理 versions 与 plans；关联记录 409）
+//	GET    /repos/{repo}/scopes/{scope}/versions             列出 scope 的版本（?lifecycle= 过滤）
+//	POST   /repos/{repo}/scopes/{scope}/versions             在 scope 下创建版本
+//	GET    /repos/{repo}/scopes/{scope}/versions/{version}   查看版本
+//	DELETE /repos/{repo}/scopes/{scope}/versions/{version}   删除版本（级联删除该版本 plan；关联记录 409）
 func (s *Service) Routes() []routes.Route {
 	return []routes.Route{
 		{Name: "qtcloud-devops-repos", Method: "GET", Path: "/repos", Handler: s.handleListRepos},
 		{Name: "qtcloud-devops-repos-post", Method: "POST", Path: "/repos", Handler: s.handleCreateRepo},
 		{Name: "qtcloud-devops-repo", Method: "GET", Path: "/repos/{repo}", Handler: s.handleGetRepo},
+		{Name: "qtcloud-devops-repo-patch", Method: "PATCH", Path: "/repos/{repo}", Handler: s.handlePatchRepo},
+		{Name: "qtcloud-devops-repo-delete", Method: "DELETE", Path: "/repos/{repo}", Handler: s.handleDeleteRepo},
 		{Name: "qtcloud-devops-repo-scopes", Method: "GET", Path: "/repos/{repo}/scopes", Handler: s.handleListScopes},
 		{Name: "qtcloud-devops-repo-scopes-post", Method: "POST", Path: "/repos/{repo}/scopes", Handler: s.handleCreateScope},
 		{Name: "qtcloud-devops-repo-scope", Method: "GET", Path: "/repos/{repo}/scopes/{scope}", Handler: s.handleGetScope},
 		{Name: "qtcloud-devops-repo-scope-patch", Method: "PATCH", Path: "/repos/{repo}/scopes/{scope}", Handler: s.handlePatchScope},
+		{Name: "qtcloud-devops-repo-scope-delete", Method: "DELETE", Path: "/repos/{repo}/scopes/{scope}", Handler: s.handleDeleteScope},
 		{Name: "qtcloud-devops-repo-scope-versions", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/versions", Query: []string{"lifecycle"}, Handler: s.handleListVersions},
 		{Name: "qtcloud-devops-repo-scope-versions-post", Method: "POST", Path: "/repos/{repo}/scopes/{scope}/versions", Handler: s.handleCreateVersion},
 		{Name: "qtcloud-devops-repo-scope-version", Method: "GET", Path: "/repos/{repo}/scopes/{scope}/versions/{version}", Handler: s.handleGetVersion},
+		{Name: "qtcloud-devops-repo-scope-version-delete", Method: "DELETE", Path: "/repos/{repo}/scopes/{scope}/versions/{version}", Handler: s.handleDeleteVersion},
 	}
 }
 
@@ -141,6 +151,80 @@ func (s *Service) handleGetRepo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, rec)
+}
+
+// patchRepoRequest 是 PATCH /repos/{repo} 的请求体（目前仅支持改名）。
+type patchRepoRequest struct {
+	Name *string `json:"name"`
+}
+
+func (s *Service) handlePatchRepo(w http.ResponseWriter, r *http.Request) {
+	repoRec, err := s.findRepo(r.PathValue("repo"))
+	if err != nil {
+		writeStorageError(w, err, "仓库不存在")
+		return
+	}
+	var req patchRepoRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.Name == nil {
+		httpx.WriteJSON(w, http.StatusOK, repoRec)
+		return
+	}
+	name := strings.TrimSpace(*req.Name)
+	if !ValidName(name) {
+		writeError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("仓库名格式错误: %s", *req.Name))
+		return
+	}
+	if name == repoRec.Name {
+		httpx.WriteJSON(w, http.StatusOK, repoRec)
+		return
+	}
+	existing, err := s.findRepo(name)
+	if err == nil {
+		writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("仓库 %s 已存在（id: %s）", name, existing.ID))
+		return
+	}
+	if !errors.Is(err, storage.ErrNotFound) {
+		writeInternalError(w, err)
+		return
+	}
+	if err := s.syncRepoRename(repoRec.Name, name); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	repoRec.Name = name
+	repoRec.UpdatedAt = s.now()
+	updated, err := s.repos.Update(repoRec.ID, repoRec)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, updated)
+}
+
+func (s *Service) handleDeleteRepo(w http.ResponseWriter, r *http.Request) {
+	repoRec, err := s.findRepo(r.PathValue("repo"))
+	if err != nil {
+		writeStorageError(w, err, "仓库不存在")
+		return
+	}
+	blockers, err := s.repoBlockers(repoRec.Name)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if len(blockers) > 0 {
+		writeError(w, http.StatusConflict, "conflict",
+			fmt.Sprintf("存在关联记录，无法删除仓库 %s：%s", repoRec.Name, strings.Join(blockers, "；")))
+		return
+	}
+	if err := s.repos.Delete(repoRec.ID); err != nil {
+		writeStorageError(w, err, "仓库不存在")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // createScopeRequest 是 POST /repos/{repo}/scopes 的请求体。
@@ -250,8 +334,10 @@ func (s *Service) handleGetScope(w http.ResponseWriter, r *http.Request) {
 }
 
 // patchScopeRequest 是 PATCH /repos/{repo}/scopes/{scope} 的请求体；字段按需提供，
-// 未提供的字段保持原值，空字符串表示清空。name / repo 等不可改，出现在请求体按未知字段 400。
+// 未提供的字段保持原值，空字符串表示清空。repo 不可改；name 提供时执行改名
+// （同步 versions / plans / releases / 账本证据 / 依赖 / 审计的 scope 引用）。
 type patchScopeRequest struct {
+	Name       *string `json:"name"`
 	Dir        *string `json:"dir"`
 	Language   *string `json:"language"`
 	Package    *string `json:"package"`
@@ -272,6 +358,31 @@ func (s *Service) handlePatchScope(w http.ResponseWriter, r *http.Request) {
 	var req patchScopeRequest
 	if !decodeJSON(w, r, &req) {
 		return
+	}
+	newName := scopeRec.Name
+	if req.Name != nil {
+		name := strings.TrimSpace(*req.Name)
+		if !ValidName(name) {
+			writeError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("scope 名格式错误: %s", *req.Name))
+			return
+		}
+		if name == ReservedScopeName {
+			writeError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("scope 名 %s 为保留名", name))
+			return
+		}
+		if name != scopeRec.Name {
+			existing, err := s.findScope(repoRec.Name, name)
+			if err == nil {
+				writeError(w, http.StatusConflict, "conflict",
+					fmt.Sprintf("scope %s/%s 已存在（id: %s）", repoRec.Name, name, existing.ID))
+				return
+			}
+			if !errors.Is(err, storage.ErrNotFound) {
+				writeInternalError(w, err)
+				return
+			}
+		}
+		newName = name
 	}
 	if req.Dir != nil {
 		scopeRec.Dir = strings.TrimSpace(*req.Dir)
@@ -298,6 +409,13 @@ func (s *Service) handlePatchScope(w http.ResponseWriter, r *http.Request) {
 	if req.CIWorkflow != nil {
 		scopeRec.CIWorkflow = strings.TrimSpace(*req.CIWorkflow)
 	}
+	if newName != scopeRec.Name {
+		if err := s.syncScopeRename(repoRec, scopeRec.Name, newName); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		scopeRec.Name = newName
+	}
 	scopeRec.UpdatedAt = s.now()
 	updated, err := s.scopes.Update(scopeRec.ID, scopeRec)
 	if err != nil {
@@ -305,6 +423,46 @@ func (s *Service) handlePatchScope(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, updated)
+}
+
+func (s *Service) handleDeleteScope(w http.ResponseWriter, r *http.Request) {
+	repoRec, scopeRec, ok := s.resolveScope(w, r)
+	if !ok {
+		return
+	}
+	blockers, err := s.scopeBlockers(repoRec.Name, scopeRec.Name, repoRec.DefaultScope)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if len(blockers) > 0 {
+		writeError(w, http.StatusConflict, "conflict",
+			fmt.Sprintf("存在关联记录，无法删除 scope %s/%s：%s", repoRec.Name, scopeRec.Name, strings.Join(blockers, "；")))
+		return
+	}
+	if err := s.deletePlansForScope(repoRec.Name, scopeRec.Name); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	versions, err := s.versions.List()
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	for _, v := range versions {
+		if v.Repo != repoRec.Name || v.Scope != scopeRec.Name {
+			continue
+		}
+		if err := s.versions.Delete(v.ID); err != nil && !errors.Is(err, storage.ErrNotFound) {
+			writeInternalError(w, err)
+			return
+		}
+	}
+	if err := s.scopes.Delete(scopeRec.ID); err != nil {
+		writeStorageError(w, err, "scope 不存在")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // createVersionRequest 是 POST /repos/{repo}/scopes/{scope}/versions 的请求体。
@@ -412,6 +570,39 @@ func (s *Service) handleGetVersion(w http.ResponseWriter, r *http.Request) {
 	}
 	ver.Lifecycle = normalizeLifecycle(ver.Lifecycle)
 	httpx.WriteJSON(w, http.StatusOK, ver)
+}
+
+func (s *Service) handleDeleteVersion(w http.ResponseWriter, r *http.Request) {
+	repoRec, scopeRec, ok := s.resolveScope(w, r)
+	if !ok {
+		return
+	}
+	version := r.PathValue("version")
+	ver, err := s.findVersion(repoRec.Name, scopeRec.Name, version)
+	if err != nil {
+		writeStorageError(w, err, "版本不存在")
+		return
+	}
+	blockers, err := s.versionBlockers(repoRec.Name, scopeRec.Name, version, repoRec.DefaultScope)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if len(blockers) > 0 {
+		writeError(w, http.StatusConflict, "conflict",
+			fmt.Sprintf("存在关联记录，无法删除版本 %s/%s/%s：%s",
+				repoRec.Name, scopeRec.Name, version, strings.Join(blockers, "；")))
+		return
+	}
+	if err := s.deletePlanForVersion(repoRec.Name, scopeRec.Name, version); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if err := s.versions.Delete(ver.ID); err != nil {
+		writeStorageError(w, err, "版本不存在")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // FindRepo 按名称查找仓库；不存在时返回 storage.ErrNotFound。

@@ -92,14 +92,18 @@ FC 环境变量：`QDEV_OPS_ADDR=:8080`、`QDEV_OPS_STORAGE_DRIVER=oss`、
 | `GET /repos` | 列出仓库（按名称排序） |
 | `POST /repos` | 创建仓库：`{name, default_scope?, description?, url?}`（`default_scope` 缺省 `root`） |
 | `GET /repos/{repo}` | 查看仓库 |
+| `PATCH /repos/{repo}` | 改名仓库：`{name}`；冲突 409；同步各集合 `repo` 引用（含依赖目标） |
+| `DELETE /repos/{repo}` | 删除仓库：存在 scope / release 等关联记录时 409 并列出阻碍；成功 204 |
 | `GET /repos/{repo}/scopes` | 列出仓库的 scope（按名称排序） |
 | `POST /repos/{repo}/scopes` | 创建 scope：`{name, dir?, language?, package?, ci_workflow?}`（`drift` 为保留名，400） |
 | `GET /repos/{repo}/scopes/{scope}` | 查看 scope |
-| `PATCH /repos/{repo}/scopes/{scope}` | 修改 scope 元数据：`{dir?, language?, package?, ci_workflow?}`（空串清除） |
+| `PATCH /repos/{repo}/scopes/{scope}` | 修改 scope 元数据与改名：`{name?, dir?, language?, package?, ci_workflow?}`（空串清除；改名同步 versions / plans / releases / 账本证据 / 依赖 / 审计的 scope 引用，默认 scope 同步 Repo.default_scope） |
+| `DELETE /repos/{repo}/scopes/{scope}` | 删除 scope：级联清理该 scope 的 versions 与 plans；存在 release / artifact / use-case / dependency / revision / deployment / audit 记录时 409；成功 204 |
 | `GET /repos/{repo}/scopes/drift` | contract ↔ registry 漂移检测：比对 `dir` / `language` / `ci_workflow`，返回 `missing` / `extra` / `mismatched` |
 | `GET /repos/{repo}/scopes/{scope}/versions` | 列出 scope 的版本（按版本号排序）；支持 `?lifecycle=planned|released|yanked` 过滤 |
 | `POST /repos/{repo}/scopes/{scope}/versions` | 创建版本：`{version, lifecycle?}`（如 `v0.12.0`；`lifecycle` 缺省 `planned`） |
 | `GET /repos/{repo}/scopes/{scope}/versions/{version}` | 查看版本 |
+| `DELETE /repos/{repo}/scopes/{scope}/versions/{version}` | 删除版本：级联删除该版本 plan；存在 release / 账本证据 / 依赖记录时 409；成功 204 |
 | `GET /repos/{repo}/scopes/{scope}/versions/{version}/ledger` | 版本账本聚合：plan / revision / artifact / use-case / release + 只读 `readiness` |
 | `GET /repos/{repo}/scopes/{scope}/plans` | 列出 scope 下所有版本的规划（按版本号排序） |
 | `GET /repos/{repo}/scopes/{scope}/versions/{version}/plan` | 读取版本规划（含 `items`、`progress`）；未创建 404 |

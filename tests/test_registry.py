@@ -7,9 +7,12 @@ import json
 from support import (
     REPO,
     SCOPE,
+    ApiClient,
     create_repo,
     create_scope,
     create_version,
+    plan_path,
+    revision_path,
     scope_path,
     version_path,
     versions_path,
@@ -252,3 +255,316 @@ def test_legacy_records_are_normalized(provider) -> None:
     assert got_version.status == 200
     assert got_version.json()["lifecycle"] == "planned"
     assert provider.client.get(versions_path()).json()[0]["lifecycle"] == "planned"
+
+
+def test_delete_repo(provider) -> None:
+    client = provider.client
+
+    # 空仓库直接删除；重复删除 404。
+    create_repo(client, "tmp-repo")
+    resp = client.delete("/repos/tmp-repo")
+    assert resp.status == 204
+    assert client.get("/repos/tmp-repo").status == 404
+    assert client.delete("/repos/tmp-repo").status == 404
+
+    # 存在 scope 时 409 并列出阻碍。
+    create_repo(client, "with-scope")
+    create_scope(client, "cli", repo="with-scope")
+    resp = client.delete("/repos/with-scope")
+    assert resp.status == 409
+    assert resp.error_code() == "conflict"
+    assert "cli" in resp.json()["error"]["message"]
+
+    # 存在 release 记录时 409 并列出阻碍。
+    create_repo(client, "with-release")
+    rel = client.post("/releases", {"repo": "with-release", "version": "v1.0.0"})
+    assert rel.status == 201, rel.text
+    resp = client.delete("/repos/with-release")
+    assert resp.status == 409
+    assert resp.error_code() == "conflict"
+    assert "v1.0.0" in resp.json()["error"]["message"]
+
+
+def test_patch_repo_rename(provider) -> None:
+    client = provider.client
+    create_repo(client, "old-repo", default_scope="root")
+    create_scope(client, "cli", repo="old-repo")
+    create_version(client, "v1.0.0", scope="cli", repo="old-repo")
+    resp = client.post(
+        plan_path("v1.0.0", scope="cli", repo="old-repo"),
+        {"items": [{"title": "x"}]},
+    )
+    assert resp.status == 201, resp.text
+    rel = client.post("/releases", {"repo": "old-repo", "scope": "cli", "version": "v1.0.0"})
+    assert rel.status == 201, rel.text
+
+    resp = client.patch("/repos/old-repo", {"name": " new-repo "})
+    assert resp.status == 200, resp.text
+    assert resp.json()["name"] == "new-repo"
+    assert client.get("/repos/old-repo").status == 404
+    repo = client.get("/repos/new-repo").json()
+    assert repo["name"] == "new-repo" and repo["default_scope"] == "root"
+
+    # scope / version / plan / release 引用同步。
+    assert client.get("/repos/new-repo/scopes/cli").json()["repo"] == "new-repo"
+    assert client.get("/repos/new-repo/scopes/cli/versions/v1.0.0").json()["repo"] == "new-repo"
+    plan = client.get("/repos/new-repo/scopes/cli/versions/v1.0.0/plan")
+    assert plan.status == 200 and plan.json()["repo"] == "new-repo"
+    releases = client.get("/releases?repo=new-repo").json()
+    assert [r["version"] for r in releases] == ["cli/v1.0.0"]
+    assert client.get("/releases?repo=old-repo").json() == []
+
+    # 重名冲突 / 非法名 / 缺失 / 未知字段。
+    create_repo(client, "taken")
+    assert client.patch("/repos/new-repo", {"name": "taken"}).status == 409
+    assert client.patch("/repos/new-repo", {"name": "bad name"}).status == 400
+    assert client.patch("/repos/missing", {"name": "x"}).status == 404
+    assert client.request("PATCH", "/repos/new-repo", raw='{"unknown":1}').status == 400
+
+
+def test_delete_scope_cascade(provider) -> None:
+    client = provider.client
+    create_repo(client)
+    create_scope(client, "cli")
+    create_scope(client, "keep")
+    create_version(client, "v1.0.0", scope="cli")
+    create_version(client, "v1.1.0", scope="cli")
+    for version in ("v1.0.0", "v1.1.0"):
+        resp = client.post(plan_path(version, scope="cli"), {"items": [{"title": "x"}]})
+        assert resp.status == 201, resp.text
+
+    resp = client.delete(scope_path("cli"))
+    assert resp.status == 204
+    assert client.get(scope_path("cli")).status == 404
+    assert client.get(versions_path("cli")).status == 404
+    assert client.get(plan_path("v1.0.0", scope="cli")).status == 404
+    assert client.get(plan_path("v1.1.0", scope="cli")).status == 404
+    # 其它 scope 不受影响。
+    assert client.get(scope_path("keep")).status == 200
+    assert client.delete(scope_path("missing")).status == 404
+
+
+def test_delete_scope_blockers(provider) -> None:
+    client = provider.client
+    create_repo(client)
+    create_scope(client, "target")
+    create_scope(client, "consumer")
+    create_version(client, "v1.0.0", scope="consumer")
+
+    def seed_release(name: str) -> None:
+        resp = client.post("/releases", {"repo": REPO, "scope": name, "version": "v1.0.0"})
+        assert resp.status == 201, resp.text
+
+    def seed_revision(name: str) -> None:
+        resp = client.put(revision_path("v1.0.0", scope=name), {"notes": "n"})
+        assert resp.status == 201, resp.text
+
+    def seed_artifact(name: str) -> None:
+        path = f"/repos/{REPO}/scopes/{name}/versions/v1.0.0/artifact"
+        resp = client.put(path, {"artifacts": [{"name": "a", "digest": "sha256:x"}]})
+        assert resp.status == 201, resp.text
+
+    def seed_use_case(name: str) -> None:
+        path = f"/repos/{REPO}/scopes/{name}/versions/v1.0.0/use-case"
+        resp = client.put(path, {"cases": [{"key": "k", "title": "t", "status": "passed"}]})
+        assert resp.status == 201, resp.text
+
+    def seed_deployment(name: str) -> None:
+        path = f"/repos/{REPO}/scopes/{name}/versions/v1.0.0/deployment"
+        resp = client.put(path, {"targets": [{"name": "prod", "status": "pending"}]})
+        assert resp.status == 201, resp.text
+
+    def seed_dependency_source(name: str) -> None:
+        path = f"/repos/{REPO}/scopes/{name}/versions/v1.0.0/dependencies"
+        resp = client.put(path, {"deps": [{"repo": REPO, "scope": "target", "type": "code"}]})
+        assert resp.status == 201, resp.text
+
+    def seed_dependency_target(name: str) -> None:
+        path = f"/repos/{REPO}/scopes/consumer/versions/v1.0.0/dependencies"
+        resp = client.put(
+            path, {"deps": [{"repo": REPO, "scope": name, "type": "code", "version": "v1.0.0"}]}
+        )
+        assert resp.status == 201, resp.text
+
+    def seed_audit(name: str) -> None:
+        resp = client.post(
+            "/audits",
+            {
+                "scope": name,
+                "version": "v1.0.0",
+                "kind": "test",
+                "items": [{"name": "a", "passed": True}],
+            },
+        )
+        assert resp.status == 201, resp.text
+
+    cases = [
+        ("rel", seed_release),
+        ("rev", seed_revision),
+        ("art", seed_artifact),
+        ("uc", seed_use_case),
+        ("dep", seed_deployment),
+        ("depsrc", seed_dependency_source),
+        ("deptgt", seed_dependency_target),
+        ("aud", seed_audit),
+    ]
+    for suffix, seed in cases:
+        name = f"blk-{suffix}"
+        create_scope(client, name)
+        create_version(client, "v1.0.0", scope=name)
+        seed(name)
+        resp = client.delete(scope_path(name))
+        assert resp.status == 409, f"{suffix}: {resp.status} {resp.text}"
+        assert resp.error_code() == "conflict"
+        assert name in resp.json()["error"]["message"]
+        assert client.get(scope_path(name)).status == 200
+
+
+def test_patch_scope_rename_sync(provider) -> None:
+    client = provider.client
+    create_repo(client)
+    create_scope(client, "cli")
+    create_scope(client, "app")
+    create_version(client, "v1.0.0", scope="cli")
+    create_version(client, "v1.0.0", scope="app")
+
+    assert client.post(plan_path("v1.0.0", scope="cli"), {"items": [{"title": "x"}]}).status == 201
+    rel = client.post("/releases", {"repo": REPO, "scope": "cli", "version": "v1.0.0"})
+    assert rel.status == 201, rel.text
+    rev = client.put(
+        revision_path("v1.0.0", scope="cli"),
+        {"notes": "n", "scopes": [{"scope": "cli", "version": "v1.0.0"}]},
+    )
+    assert rev.status == 201, rev.text
+    base = f"/repos/{REPO}/scopes/cli/versions/v1.0.0"
+    assert client.put(
+        base + "/artifact", {"artifacts": [{"name": "a", "digest": "sha256:x"}]}
+    ).status == 201
+    assert client.put(
+        base + "/use-case", {"cases": [{"key": "k", "title": "t", "status": "passed"}]}
+    ).status == 201
+    assert client.put(base + "/deployment", {"targets": [{"name": "prod", "status": "pending"}]}).status == 201
+    audit = client.post(
+        "/audits",
+        {"scope": "cli", "version": "v1.0.0", "kind": "test", "items": [{"name": "a", "passed": True}]},
+    )
+    assert audit.status == 201, audit.text
+    dep = client.put(
+        f"/repos/{REPO}/scopes/app/versions/v1.0.0/dependencies",
+        {"deps": [{"repo": REPO, "scope": "cli", "type": "code", "version": "v1.0.0"}]},
+    )
+    assert dep.status == 201, dep.text
+
+    resp = client.patch(scope_path("cli"), {"name": "client"})
+    assert resp.status == 200, resp.text
+    assert resp.json()["name"] == "client"
+    assert client.get(scope_path("cli")).status == 404
+    assert client.get(scope_path("client")).json()["name"] == "client"
+
+    # version / plan / revision / artifact / use-case / deployment / audit 引用同步。
+    assert client.get(version_path("v1.0.0", scope="client")).status == 200
+    plan = client.get(plan_path("v1.0.0", scope="client"))
+    assert plan.status == 200 and plan.json()["scope"] == "client"
+    rev_got = client.get(revision_path("v1.0.0", scope="client"))
+    assert rev_got.status == 200
+    rev_body = rev_got.json()
+    assert rev_body["scope"] == "client" and rev_body["scopes"][0]["scope"] == "client"
+    new_base = f"/repos/{REPO}/scopes/client/versions/v1.0.0"
+    assert client.get(new_base + "/artifact").status == 200
+    assert client.get(new_base + "/use-case").status == 200
+    assert client.get(new_base + "/deployment").status == 200
+    audits = client.get(f"/audits?repo={REPO}&scope=client&version=v1.0.0").json()
+    assert audits["total"] == 1
+
+    # release scope 与 scope 前缀 version 同步。
+    releases = client.get(f"/releases?repo={REPO}&scope=client").json()
+    assert len(releases) == 1 and releases[0]["version"] == "client/v1.0.0"
+    assert client.get(f"/releases?repo={REPO}&scope=cli").json() == []
+
+    # 依赖目标 scope 引用同步。
+    got_dep = client.get(f"/repos/{REPO}/scopes/app/versions/v1.0.0/dependencies")
+    assert got_dep.status == 200
+    assert got_dep.json()["deps"][0]["scope"] == "client"
+
+    # 重名冲突 / 保留名 / 非法名 / 缺失。
+    assert client.patch(scope_path("client"), {"name": "app"}).status == 409
+    assert client.patch(scope_path("client"), {"name": "drift"}).status == 400
+    assert client.patch(scope_path("client"), {"name": "bad name"}).status == 400
+    assert client.patch(scope_path("missing"), {"name": "x"}).status == 404
+
+
+def test_patch_default_scope_rename(provider) -> None:
+    client = provider.client
+    create_repo(client, default_scope="root")
+    create_scope(client, "root")
+    create_version(client, "v1.0.0", scope="root")
+    rel = client.post("/releases", {"repo": REPO, "version": "v1.0.0"})
+    assert rel.status == 201, rel.text
+
+    resp = client.patch(scope_path("root"), {"name": "trunk"})
+    assert resp.status == 200, resp.text
+    repo = client.get(f"/repos/{REPO}").json()
+    assert repo["default_scope"] == "trunk"
+    releases = client.get(f"/releases?repo={REPO}&scope=trunk").json()
+    assert len(releases) == 1 and releases[0]["version"] == "v1.0.0"
+    assert client.get(version_path("v1.0.0", scope="trunk")).status == 200
+
+
+def test_delete_version_cascade_and_conflicts(provider) -> None:
+    client = provider.client
+    create_repo(client)
+    create_scope(client)
+    create_version(client, "v1.0.0")
+    create_version(client, "v1.1.0")
+    for version in ("v1.0.0", "v1.1.0"):
+        assert client.post(plan_path(version), {"items": [{"title": "x"}]}).status == 201
+
+    resp = client.delete(version_path("v1.0.0"))
+    assert resp.status == 204
+    assert client.get(version_path("v1.0.0")).status == 404
+    assert client.get(plan_path("v1.0.0")).status == 404
+    # 其它版本与其 plan 保留。
+    assert client.get(version_path("v1.1.0")).status == 200
+    assert client.get(plan_path("v1.1.0")).status == 200
+    assert client.delete(version_path("v9.9.9")).status == 404
+
+    # release 记录阻断（预发布版本按独立记录处理）。
+    create_version(client, "v2.0.0-rc.1")
+    rel = client.post("/releases", {"repo": REPO, "scope": SCOPE, "version": "v2.0.0-rc.1"})
+    assert rel.status == 201, rel.text
+    resp = client.delete(version_path("v2.0.0-rc.1"))
+    assert resp.status == 409
+    assert resp.error_code() == "conflict"
+    assert "v2.0.0-rc.1" in resp.json()["error"]["message"]
+    assert client.get(version_path("v2.0.0-rc.1")).status == 200
+
+    # 其它账本证据同样阻断。
+    create_version(client, "v3.0.0")
+    art = client.put(
+        version_path("v3.0.0") + "/artifact",
+        {"artifacts": [{"name": "a", "digest": "sha256:x"}]},
+    )
+    assert art.status == 201, art.text
+    assert client.delete(version_path("v3.0.0")).status == 409
+
+
+def test_registry_write_auth(auth_provider) -> None:
+    client = auth_provider.client
+    # 读端点公开。
+    assert client.get("/repos").status == 200
+    for method, path, body in [
+        ("PATCH", "/repos/missing", {"name": "x"}),
+        ("DELETE", "/repos/missing", None),
+        ("DELETE", "/repos/missing/scopes/cli", None),
+        ("DELETE", "/repos/missing/scopes/cli/versions/v1.0.0", None),
+    ]:
+        resp = client.request(method, path, body)
+        assert resp.status == 401, f"{method} {path} -> {resp.status}"
+        assert resp.error_code() == "unauthorized"
+
+    # 有效令牌放行；无效令牌 401。
+    authed = ApiClient(auth_provider.base_url, token="good-token")
+    assert authed.post("/repos", {"name": "authed-repo"}).status == 201
+    assert authed.delete("/repos/authed-repo").status == 204
+    bad = ApiClient(auth_provider.base_url, token="bad-token")
+    assert bad.delete("/repos/missing").status == 401

@@ -32,8 +32,9 @@ class Response:
 class ApiClient:
     """provider HTTP API 的最小客户端（只用标准库，不引入第三方依赖）。"""
 
-    def __init__(self, base_url: str) -> None:
+    def __init__(self, base_url: str, token: str | None = None) -> None:
         self.base_url = base_url.rstrip("/")
+        self.token = token
 
     def request(self, method: str, path: str, body: Any = None, *, raw: str | None = None) -> Response:
         data = None
@@ -44,6 +45,8 @@ class ApiClient:
         req = urllib.request.Request(self.base_url + path, data=data, method=method)
         if data is not None:
             req.add_header("Content-Type", "application/json")
+        if self.token:
+            req.add_header("Authorization", "Bearer " + self.token)
         try:
             with urllib.request.urlopen(req, timeout=5) as resp:
                 return Response(resp.status, resp.read())

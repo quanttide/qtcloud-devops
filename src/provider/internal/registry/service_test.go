@@ -344,7 +344,7 @@ func TestPatchScope(t *testing.T) {
 	}
 
 	// 非法请求：未知字段 / 非法 JSON。
-	for _, body := range []string{`{"name":"new-name"}`, `{"repo":"x"}`, `not-json`} {
+	for _, body := range []string{`{"repo":"x"}`, `not-json`} {
 		rec = doRequest(t, mux, http.MethodPatch, "/repos/qtcloud-infra/scopes/cli", body)
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("PATCH scope %s = %d, 期望 400", body, rec.Code)

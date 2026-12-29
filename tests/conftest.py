@@ -6,9 +6,12 @@ provider 二进制整个 session 只编译一次。
 
 from __future__ import annotations
 
+import http.server
+import json
 import os
 import socket
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -25,9 +28,10 @@ PROVIDER_DIR = REPO_ROOT / "src" / "provider"
 class Provider:
     """一个运行中的 provider 进程：HTTP 客户端 + 存储目录。"""
 
-    def __init__(self, client: ApiClient, storage_dir: Path) -> None:
+    def __init__(self, client: ApiClient, storage_dir: Path, base_url: str = "") -> None:
         self.client = client
         self.storage_dir = storage_dir
+        self.base_url = base_url or client.base_url
 
 
 @pytest.fixture(scope="session")
@@ -88,7 +92,7 @@ def provider(provider_binary: Path, tmp_path: Path) -> Provider:
     base_url = f"http://127.0.0.1:{port}"
     try:
         _wait_ready(base_url, proc)
-        yield Provider(ApiClient(base_url), storage_dir)
+        yield Provider(ApiClient(base_url), storage_dir, base_url)
     finally:
         proc.terminate()
         try:
@@ -96,6 +100,74 @@ def provider(provider_binary: Path, tmp_path: Path) -> Provider:
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
+
+
+class _UserInfoHandler(http.server.BaseHTTPRequestHandler):
+    """假的 qtcloud-auth /userinfo：只接受 Bearer good-token。"""
+
+    def do_GET(self) -> None:  # noqa: N802
+        if self.path != "/userinfo":
+            self.send_response(404)
+            self.end_headers()
+            return
+        if self.headers.get("Authorization") == "Bearer good-token":
+            body = json.dumps({"sub": "u1", "preferred_username": "tester"}).encode("utf-8")
+            self.send_response(200)
+        else:
+            body = json.dumps({"error": "invalid_token"}).encode("utf-8")
+            self.send_response(401)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        return
+
+
+@pytest.fixture
+def auth_provider(provider_binary: Path, tmp_path: Path):
+    """启用写鉴权的 provider（本地假 userinfo：good-token 有效）。"""
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _UserInfoHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    issuer = f"http://127.0.0.1:{server.server_address[1]}"
+
+    storage_dir = tmp_path / "storage"
+    storage_dir.mkdir()
+    port = _free_port()
+    env = os.environ.copy()
+    env.update(
+        {
+            "QDEV_OPS_ADDR": f"127.0.0.1:{port}",
+            "QDEV_OPS_STORAGE_DRIVER": "file",
+            "QDEV_OPS_STORAGE_PATH": str(storage_dir),
+            "QDEV_OPS_CONTRACT_KEY": "contract.yaml",
+            "QDEV_OPS_ALLOWED_ORIGINS": "",
+            "QDEV_OPS_AUTH_ENABLED": "true",
+            "QDEV_OPS_AUTH_ISSUER": issuer,
+        }
+    )
+    proc = subprocess.Popen(
+        [str(provider_binary)],
+        cwd=tmp_path,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    base_url = f"http://127.0.0.1:{port}"
+    try:
+        _wait_ready(base_url, proc)
+        yield Provider(ApiClient(base_url), storage_dir, base_url)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        server.shutdown()
+        server.server_close()
 
 
 @pytest.fixture

@@ -315,6 +315,18 @@ func TestAuthWriteRequiresTokenAndReadsPublic(t *testing.T) {
 	if code, _ := decodeAuthError(t, rec); code != "unauthorized" {
 		t.Errorf("无令牌错误码 = %q, 期望 unauthorized", code)
 	}
+	// registry 的删除与改名写端点同样需要令牌。
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodPatch, "/repos/missing", `{"name":"x"}`},
+		{http.MethodDelete, "/repos/missing", ""},
+		{http.MethodDelete, "/repos/missing/scopes/cli", ""},
+		{http.MethodDelete, "/repos/missing/scopes/cli/versions/v1.0.0", ""},
+	} {
+		rec := doAuthRequest(h, tc.method, tc.path, tc.body, "")
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("无令牌 %s %s = %d, 期望 401", tc.method, tc.path, rec.Code)
+		}
+	}
 
 	// 无效 / 过期令牌 401。
 	rec = doAuthRequest(h, http.MethodPost, "/releases", `{"version":"cli/v0.1.0"}`, "expired-token")
