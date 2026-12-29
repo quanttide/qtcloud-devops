@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## [0.1.0-rc.1] - 2026-12-29
+
+### Changed
+
+- 破坏性变更清单与迁移指引（汇总自 `v0.1.0-beta.3`）：发布记录终态由 `retired` 改为 `yanked`（`POST /releases/{id}/retire` → `/releases/{id}/yank`）；`published`（含创建直发）需账本四件套齐全（plan 全部完成 + revision / artifact / use-case 已登记），不满足 `409 conflict`；release 状态变更回写 registry `Version.lifecycle`（`staged → planned`、`published → released`、`yanked → yanked`）；registry `Scope` 新增 `ci_workflow`；`v0.1.0-beta.8` 新增仓库 / scope / 版本删除与改名接口（`DELETE` / `PATCH`）及各集合引用同步。升级：调用方改用 `/yank` 与 `yanked`；`published` 前先补齐账本；scope 登记补 `ci_workflow`。
+- 文档与路由清单对齐：`docs/api-references/provider` 新增 `registry.md` / `release.md` / `views.md` 并纳入文档站 TOC（`docs/myst.yml`）；`docs/user-guide/index.md` 增加 provider ↔ CLI 兼容矩阵与 registry 删除 / 改名说明；`docs/api-references/provider/deployment.md` 的 Release 状态机修正为 `yanked`（deployment target 的 `retired` 合法保留）；`docs/dev-guide/provider-persistence.md` 路由数 55 → 63；`docs/dev-guide/version-release.md` 固化 provider `v0.1.0` 发布前检查项并留档存量校准。
+- 契约测试按路由表全量覆盖：`tests/test_route_coverage.py` 以 `GET /routes` 的 63 条路由为清单断言全覆盖（成功路径 + 400 / 404 / 409 / 502 / 503），写路由无令牌断言 401；`tests/test_llm_routes.py` 覆盖 LLM 四路由的鉴权、503 `llm_unavailable`、导出 Markdown / 导入 plan 语义、502 `llm_error`、预发布 TODO 400；`tests/conftest.py` 重构 provider 夹具（清空宿主机 LLM env、假 userinfo auth provider、假 DeepSeek `llm_provider`）。
+- 存量数据校准验收：release 记录共 15 条，其中 root scope 的 `v0.1.0` / `v0.2.0` 为 `published` 但 `Version.lifecycle` 仍为 `planned`，已回填 `released`；回填后 15 条 release ↔ `Version.lifecycle` 全部对齐，6 个 scope 的 `ci_workflow` 已回填，`GET /contract` 无 `warnings`，`GET /repos/qtcloud-devops/scopes/drift` 返回 `in_sync: true`。临时回填脚本已删除；provider 尚无 lifecycle 校准 / 回填入口，该缺口记入 `v0.1.1` 规划。
+
 ## [0.1.0-beta.8] - 2026-12-29
 
 ### Added
