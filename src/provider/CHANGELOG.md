@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## [0.1.0-beta.8] - 2026-12-29
+
+### Added
+
+- 仓库删除与改名：`DELETE /repos/{repo}`（存在 scope / release / plan / version / revision / artifact / use-case / deployment / audit / dependency 等关联记录时 `409 conflict` 并列出阻碍；成功 `204`）、`PATCH /repos/{repo}` 改名（`{name}`；新名冲突 `409`；同步 scopes / versions / plans / releases / revisions / artifacts / use_cases / deployments / audits / dependencies 的 `repo` 引用，含依赖目标）
+- scope 删除与改名：`DELETE /repos/{repo}/scopes/{scope}`（存在 release / artifact / use-case / dependency（源或目标）/ revision / deployment / audit 记录时 `409` 并列出阻碍；成功级联删除该 scope 的 versions 与 plans，`204`）；`PATCH /repos/{repo}/scopes/{scope}` 支持 `name` 改名（格式错误 / 保留名 `drift` `400`、新名冲突 `409`；同步 versions / plans / releases（含 scope 前缀 version 重写）/ revisions（含嵌套 `scopes[].scope`）/ artifacts / use_cases / deployments / audits / dependencies（源与目标）的 `scope` 引用；改名默认 scope 时同步 `Repo.default_scope` 与 release 裸版本映射）
+- 版本删除：`DELETE /repos/{repo}/scopes/{scope}/versions/{version}`（存在 release 记录时 `409`，预发布版本按独立记录处理；存在 artifact / use-case / deployment / revision / audit / dependency 记录同样 `409` 并列出阻碍；成功级联删除该版本 plan，`204`）
+
+### Changed
+
+- 路由目录与网关清单：registry 新增 `PATCH /repos/{repo}` 与 3 条 `DELETE`（仓库 / scope / 版本），路由目录 59 → 63，`manifests/terraform/outputs.tf` 同步；`GET /routes` 三方一致测试通过
+- 契约测试与单测：`tests/test_registry.py` 覆盖删除与改名成功路径、`401` 写鉴权（新增 auth fixture 与假 userinfo）、`404` / `409`（关联记录、重名）、级联清理与引用同步（含默认 scope 改名与依赖目标）；Go 单测与 handler 鉴权测试同步；`docs/registry.md`、provider README、`src/provider/use-cases.json`（补 `provider.registry-delete-rename`）与 CHANGELOG 记录语义及迁移说明
+
 ## [0.1.0-beta.7] - 2026-12-28
 
 ### Added
