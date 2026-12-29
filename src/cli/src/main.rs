@@ -210,6 +210,16 @@ enum PlanAction {
         #[command(flatten)]
         common: PlanCommon,
     },
+    /// 读取 ROADMAP（省略 -v）或 TODO（正式版）Markdown 并导入
+    Import {
+        #[command(flatten)]
+        version: OptionalVersionArgs,
+        /// Markdown 文件；`-` 表示从 stdin 读取
+        #[arg(long)]
+        file: String,
+        #[command(flatten)]
+        common: PlanCommon,
+    },
     /// 创建版本 plan（可用 --file 导入初始条目）
     Init {
         #[command(flatten)]
@@ -661,6 +671,60 @@ fn run_plan(action: PlanAction) -> Result<(), String> {
                         &target.scope,
                         None,
                         output.as_deref(),
+                        json,
+                        &mut std::io::stdout(),
+                    ) {
+                        Ok(()) => Ok(()),
+                        Err(e) => plan_error(e, json),
+                    }
+                }
+            }
+        }
+        PlanAction::Import {
+            version,
+            file,
+            common,
+        } => {
+            let json = common.json;
+            let repo_arg = common.repo;
+            let scope_arg = common.scope;
+            match version.version {
+                Some(v) => plan_with_version(
+                    repo_arg.as_deref(),
+                    scope_arg.as_deref(),
+                    &v,
+                    &rp,
+                    json,
+                    |c, t| {
+                        plan::import(
+                            c,
+                            &t.repo,
+                            &t.scope,
+                            Some(&t.version),
+                            &file,
+                            json,
+                            &mut std::io::stdout(),
+                        )
+                    },
+                ),
+                None => {
+                    let cwd = std::env::current_dir().unwrap_or_else(|_| rp.clone());
+                    let target = match plan::resolve_scope(
+                        repo_arg.as_deref(),
+                        scope_arg.as_deref(),
+                        &cwd,
+                        &rp,
+                    ) {
+                        Ok(t) => t,
+                        Err(e) => return plan_error(e, json),
+                    };
+                    let client = ProviderClient::from_env();
+                    match plan::import(
+                        &client,
+                        &target.repo,
+                        &target.scope,
+                        None,
+                        &file,
                         json,
                         &mut std::io::stdout(),
                     ) {

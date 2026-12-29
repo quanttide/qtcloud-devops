@@ -800,6 +800,93 @@ fn map_export_error(err: ProviderError, json: bool) -> PlanError {
     PlanError::Provider(err)
 }
 
+#[derive(Serialize)]
+struct ImportBody<'a> {
+    markdown: &'a str,
+}
+
+/// `plan import`：读取 ROADMAP（省略 version）或 TODO（指定正式版）Markdown 并导入 provider。
+///
+/// - 省略 `version`：`PUT /repos/{repo}/scopes/{scope}/roadmap`；
+/// - 指定 `version`：`PUT .../versions/{version}/todo`；
+/// - `--json` 原样输出 provider 返回的 `PlanResponse[]`。
+#[allow(clippy::too_many_arguments)]
+pub fn import(
+    client: &ProviderClient,
+    repo: &str,
+    scope: &str,
+    version: Option<&str>,
+    file: &str,
+    json: bool,
+    out: &mut impl Write,
+) -> Result<(), PlanError> {
+    let markdown = read_markdown_file(file)?;
+    let path = match version {
+        Some(v) => todo_path(repo, scope, v),
+        None => roadmap_path(repo, scope),
+    };
+    let body = ImportBody {
+        markdown: &markdown,
+    };
+    let raw = client
+        .put(&path, &body)
+        .map_err(|e| map_import_error(e, json))?;
+    if json {
+        return write_json(out, &raw);
+    }
+    let plans: Vec<Plan> = decode(&raw)?;
+    let total: usize = plans.iter().map(|p| p.items.len()).sum();
+    writeln!(out, "✓ 已导入 {} 个版本（{} 条条目）", plans.len(), total)?;
+    write!(out, "{}", format_status(repo, scope, &plans))?;
+    Ok(())
+}
+
+fn read_markdown_file(file: &str) -> Result<String, PlanError> {
+    if file == "-" {
+        let mut buf = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf)?;
+        return Ok(buf);
+    }
+    std::fs::read_to_string(file)
+        .map_err(|e| PlanError::Message(format!("读取 {} 失败: {}", file, e)))
+}
+
+fn map_import_error(err: ProviderError, json: bool) -> PlanError {
+    if json {
+        return PlanError::Provider(err);
+    }
+    if let (Some(status), Some((code, message))) = (err.status(), err.nested_error()) {
+        match (status, code.as_str()) {
+            (503, "llm_unavailable") => {
+                return PlanError::Message(format!(
+                    "provider 未配置 DeepSeek（LLM_API_KEY / DEEPSEEK_API_KEY），导入不可用（503 llm_unavailable）：{}",
+                    message
+                ))
+            }
+            (502, "llm_error") => {
+                return PlanError::Message(format!(
+                    "provider 调用 DeepSeek 失败（502 llm_error）：{}",
+                    message
+                ))
+            }
+            (400, "invalid_request") if message.contains("预发布版本") => {
+                return PlanError::Message(format!(
+                    "{}；TODO 仅支持正式版本，请传入其所属正式版（如 v0.12.0）",
+                    message
+                ))
+            }
+            _ => {}
+        }
+    }
+    if err.status() == Some(504) {
+        return PlanError::Message(
+            "provider 返回 504（网关超时）：导入写请求不自动重试，FC 可能已处理完成；重试前请先确认 plan，或将 QTCLOUD_DEVOPS_API_BASE_URL 指向直连地址 / 带 Idempotency-Key 重试"
+                .into(),
+        );
+    }
+    PlanError::Provider(err)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1407,5 +1494,145 @@ mod tests {
         let mut out = Vec::new();
         export(&c, "r", "cli", None, None, false, &mut out).unwrap();
         assert_eq!(transport.calls().len(), 2);
+    }
+
+    #[test]
+    fn test_import_roadmap_reads_file_and_puts_markdown() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("ROADMAP.md");
+        std::fs::write(&file, "# ROADMAP\n\n## [v0.14.0]\n").unwrap();
+        let (c, t) = client(vec![ok(&format!("[{}]", PLAN_JSON))]);
+        let mut out = Vec::new();
+        import(
+            &c,
+            "qtcloud-devops",
+            "cli",
+            None,
+            file.to_str().unwrap(),
+            false,
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(t.calls()[0].method, "PUT");
+        assert_eq!(
+            t.calls()[0].url,
+            "http://provider.test/repos/qtcloud-devops/scopes/cli/roadmap"
+        );
+        let body = t.calls()[0].body.clone().unwrap();
+        assert!(body.contains("# ROADMAP"), "{body}");
+        assert!(body.contains("\"markdown\""), "{body}");
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("已导入 1 个版本（2 条条目）"), "{text}");
+        assert!(text.contains("v0.14.0"), "{text}");
+    }
+
+    #[test]
+    fn test_import_todo_uses_version_path_and_json_output() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("TODO.md");
+        std::fs::write(&file, "# TODO\n").unwrap();
+        let body = format!("[{}]", PLAN_JSON);
+        let (c, t) = client(vec![ok(&body)]);
+        let mut out = Vec::new();
+        import(
+            &c,
+            "r",
+            "cli",
+            Some("v0.14.0"),
+            file.to_str().unwrap(),
+            true,
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(
+            t.calls()[0].url,
+            "http://provider.test/repos/r/scopes/cli/versions/v0.14.0/todo"
+        );
+        assert_eq!(String::from_utf8(out).unwrap().trim(), body);
+    }
+
+    #[test]
+    fn test_import_missing_file_fails_locally_without_request() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("missing.md");
+        let (c, t) = client(vec![]);
+        let mut out = Vec::new();
+        let err = import(
+            &c,
+            "r",
+            "cli",
+            None,
+            file.to_str().unwrap(),
+            false,
+            &mut out,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("missing.md"), "{}", err);
+        assert!(t.calls().is_empty());
+    }
+
+    #[test]
+    fn test_import_error_hints() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("ROADMAP.md");
+        std::fs::write(&file, "# ROADMAP\n").unwrap();
+        let path = file.to_str().unwrap();
+
+        let err_case = |status: u16, body: &str| {
+            let (c, _t) = client(vec![Ok((status, body.to_string()))]);
+            let mut out = Vec::new();
+            import(&c, "r", "cli", None, path, false, &mut out).unwrap_err()
+        };
+
+        let err = err_case(
+            401,
+            "{\"error\":{\"code\":\"invalid_token\",\"message\":\"令牌无效\"}}",
+        );
+        assert!(err.to_string().contains("auth login"), "{}", err);
+
+        let err = err_case(
+            400,
+            "{\"error\":{\"code\":\"invalid_request\",\"message\":\"版本 v9.9.9 未登记\"}}",
+        );
+        assert!(err.to_string().contains("v9.9.9"), "{}", err);
+
+        let err = err_case(
+            400,
+            "{\"error\":{\"code\":\"invalid_request\",\"message\":\"TODO 仅支持正式版本作为基准：v0.14.0-rc.1 是预发布版本\"}}",
+        );
+        assert!(err.to_string().contains("正式版"), "{}", err);
+
+        let err = err_case(
+            502,
+            "{\"error\":{\"code\":\"llm_error\",\"message\":\"上游失败\"}}",
+        );
+        assert!(err.to_string().contains("llm_error"), "{}", err);
+
+        let err = err_case(
+            503,
+            "{\"error\":{\"code\":\"llm_unavailable\",\"message\":\"LLM 未配置\"}}",
+        );
+        assert!(err.to_string().contains("DeepSeek"), "{}", err);
+
+        // 504：写请求不自动重试，提示直连 / Idempotency-Key
+        let (c, t) = client(vec![Ok((504, "gateway timeout".to_string()))]);
+        let mut out = Vec::new();
+        let err = import(&c, "r", "cli", None, path, false, &mut out).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("504"), "{msg}");
+        assert!(msg.contains("Idempotency-Key"), "{msg}");
+        assert_eq!(t.calls().len(), 1);
+
+        // --json 保留 provider 原始错误体
+        let (c, _t) = client(vec![Ok((
+            400,
+            "{\"error\":{\"code\":\"invalid_request\",\"message\":\"bad\"}}".to_string(),
+        ))]);
+        let mut out = Vec::new();
+        let err = import(&c, "r", "cli", None, path, true, &mut out).unwrap_err();
+        assert!(err
+            .provider_body_json()
+            .unwrap()
+            .contains("invalid_request"));
     }
 }

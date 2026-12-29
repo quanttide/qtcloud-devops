@@ -135,10 +135,10 @@ provider plan API 可以把云端规划导出为 Markdown（对应我们原来�
 
 - **ROADMAP**：scope 下正式版本的计划集合
   - CLI 导出：`qtcloud-devops plan export [--scope <scope>] [-o <file>]`（`GET /repos/{repo}/scopes/{scope}/roadmap`）
-  - 读取/导入：`PUT /repos/{repo}/scopes/{scope}/roadmap`（CLI `plan import` 规划在 `v0.12.0-beta.7`）
+  - CLI 导入：`qtcloud-devops plan import --file <ROADMAP.md> [--scope <scope>]`（`PUT /repos/{repo}/scopes/{scope}/roadmap`）
 - **TODO**：某个正式版下的预发布版本计划集合（路径 `{version}` 为正式版）
   - CLI 导出：`qtcloud-devops plan export -v <正式版> [--scope <scope>] [-o <file>]`（`GET .../versions/{version}/todo`）
-  - 读取/导入：`PUT .../versions/{version}/todo`（CLI `plan import` 规划在 `v0.12.0-beta.7`）
+  - CLI 导入：`qtcloud-devops plan import -v <正式版> --file <TODO.md> [--scope <scope>]`（`PUT .../versions/{version}/todo`）
 
 导出示例（需要登录；端点按次计费）：
 
@@ -154,21 +154,23 @@ qtcloud-devops plan export -v v0.12.0 --scope cli -o TODO.md
 qtcloud-devops plan export --scope cli --json
 ```
 
-读取/导入目前直接调用 provider API（需携带 `Authorization: Bearer`）：
+导入示例（同样需要登录；导入会按版本整体替换 `items`）：
 
 ```bash
-curl -X PUT -H "Authorization: Bearer $QTCLOUD_DEVOPS_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"markdown":"# ROADMAP"}' \
-  "$QTCLOUD_DEVOPS_API_BASE_URL/repos/qtcloud-devops/scopes/cli/roadmap"
+# 从 ROADMAP.md 导入 scope 正式版本计划
+qtcloud-devops plan import --file ROADMAP.md --scope cli
 
-curl -X PUT -H "Authorization: Bearer $QTCLOUD_DEVOPS_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"markdown":"# TODO"}' \
-  "$QTCLOUD_DEVOPS_API_BASE_URL/repos/qtcloud-devops/scopes/cli/versions/v0.12.0/todo"
+# 从 TODO.md 导入某正式版下的预发布版本计划
+qtcloud-devops plan import -v v0.12.0 --file TODO.md --scope cli
+
+# 从 stdin 读取
+cat ROADMAP.md | qtcloud-devops plan import --file - --scope cli
 ```
 
 - 导出默认返回 `text/markdown; charset=utf-8`；`--json`（或 `?format=json`）返回 `{"markdown":"..."}`。
 - 没有对应版本 plan 时导出返回空文档（`# ROADMAP` / `# TODO`），不调用 LLM；TODO 的 `-v` / `{version}` 传预发布版本返回 `400`，CLI 提示传其所属正式版。
-- 导出需要登录：未登录返回 `401`，CLI 提示先执行 `qtcloud-devops auth login`。
+- 导出 / 导入需要登录：未登录返回 `401`，CLI 提示先执行 `qtcloud-devops auth login`。
 - 未配置 DeepSeek（`LLM_API_KEY` / `DEEPSEEK_API_KEY`）返回 `503 llm_unavailable`，CLI 提示 provider 未配置 DeepSeek；调用失败或解析输出结构不符合约定返回 `502 llm_error`。
-- 读取/导入：`PUT` 请求体 `{"markdown":"..."}`，LLM 解析为我们的 plan 格式；只接受已登记且范围匹配的版本（ROADMAP 正式版 / TODO 该正式版下预发布版本），未知版本或非法条目返回 `400` 且不写入；按版本整体替换 items（plan 不存在则创建，Markdown 未出现的版本不变）；响应为更新后的 `PlanResponse[]`；支持 `Idempotency-Key`。
+- 导入语义：`PUT` 请求体 `{"markdown":"..."}`，LLM 解析为我们的 plan 格式；只接受已登记且范围匹配的版本（ROADMAP 正式版 / TODO 该正式版下预发布版本），未知版本或非法条目返回 `400` 且不写入；按版本整体替换 items（plan 不存在则创建，Markdown 未出现的版本不变）；响应为更新后的 `PlanResponse[]`；支持 `Idempotency-Key`。
+- `plan import` 是写请求：不自动重试，遇 `504` 提示改用直连地址或带 `Idempotency-Key`；`--file` 不存在或读取失败本地报错退出 1。
 - 字段与格式见 [版本规划 API 参考](../api-references/provider/plan.md) 与 [plan CLI 参考](../api-references/cli/plan.md)。

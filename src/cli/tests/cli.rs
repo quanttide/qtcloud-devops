@@ -326,8 +326,8 @@ fn test_cli_plan_help() {
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     for sub in [
-        "status", "show", "export", "init", "add", "update", "done", "reopen", "remove", "clean",
-        "delete",
+        "status", "show", "export", "import", "init", "add", "update", "done", "reopen", "remove",
+        "clean", "delete",
     ] {
         assert!(
             stdout.contains(sub),
@@ -626,6 +626,233 @@ fn test_cli_plan_export_errors_hint() {
     assert!(stderr.contains("llm_unavailable"), "{stderr}");
     assert!(stderr.contains("DeepSeek"), "{stderr}");
     assert_eq!(handle.join().unwrap().len(), 12);
+}
+
+#[test]
+fn test_cli_plan_import_roadmap_and_todo() {
+    let plan_body = r#"[{"id":"p1","repo":"qtcloud-devops","scope":"cli","version":"v0.12.0","prerelease":false,"items":[{"id":"i1","title":"t","category":"added","done":false,"created_at":"","updated_at":""}],"progress":{"done":0,"total":1}}]"#;
+    let (base, handle) = spawn_mock_http(2, move |_req| (200, plan_body.to_string()));
+    let d = tempfile::tempdir().unwrap();
+
+    let roadmap = d.path().join("ROADMAP.md");
+    std::fs::write(&roadmap, "# ROADMAP\n\n## [v0.12.0]\n\n- [ ] t\n").unwrap();
+    let output = cli()
+        .args([
+            "plan",
+            "import",
+            "--file",
+            roadmap.to_str().unwrap(),
+            "--repo",
+            "qtcloud-devops",
+            "--scope",
+            "cli",
+        ])
+        .current_dir(d.path())
+        .env("QTCLOUD_DEVOPS_API_BASE_URL", &base)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("已导入 1 个版本"), "{stdout}");
+    assert!(stdout.contains("v0.12.0"), "{stdout}");
+
+    let todo = d.path().join("TODO.md");
+    std::fs::write(&todo, "# TODO\n\n## [v0.12.0-beta.6]\n").unwrap();
+    let output = cli()
+        .args([
+            "plan",
+            "import",
+            "-v",
+            "v0.12.0",
+            "--file",
+            todo.to_str().unwrap(),
+            "--repo",
+            "qtcloud-devops",
+            "--scope",
+            "cli",
+        ])
+        .current_dir(d.path())
+        .env("QTCLOUD_DEVOPS_API_BASE_URL", &base)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let requests = handle.join().unwrap();
+    assert_eq!(requests[0].method, "PUT");
+    assert_eq!(requests[0].path, "/repos/qtcloud-devops/scopes/cli/roadmap");
+    assert!(
+        requests[0].body.contains("# ROADMAP"),
+        "{}",
+        requests[0].body
+    );
+    assert_eq!(requests[1].method, "PUT");
+    assert_eq!(
+        requests[1].path,
+        "/repos/qtcloud-devops/scopes/cli/versions/v0.12.0/todo"
+    );
+    assert!(requests[1].body.contains("# TODO"), "{}", requests[1].body);
+}
+
+#[test]
+fn test_cli_plan_import_stdin() {
+    let plan_body = r#"[{"id":"p1","repo":"r","scope":"cli","version":"v0.12.0","prerelease":false,"items":[],"progress":{"done":0,"total":0}}]"#;
+    let (base, handle) = spawn_mock_http(1, move |_req| (200, plan_body.to_string()));
+    let d = tempfile::tempdir().unwrap();
+    let mut child = cli()
+        .args([
+            "plan", "import", "--file", "-", "--repo", "r", "--scope", "cli",
+        ])
+        .current_dir(d.path())
+        .env("QTCLOUD_DEVOPS_API_BASE_URL", &base)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(b"# ROADMAP\n\n## [v0.12.0]\n")
+            .unwrap();
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let requests = handle.join().unwrap();
+    assert!(
+        requests[0].body.contains("# ROADMAP"),
+        "{}",
+        requests[0].body
+    );
+}
+
+#[test]
+fn test_cli_plan_import_json() {
+    let body = r#"[{"id":"p1","repo":"r","scope":"cli","version":"v0.12.0","items":[],"progress":{"done":0,"total":0}}]"#;
+    let (base, handle) = spawn_mock_http(1, move |_req| (200, body.to_string()));
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("ROADMAP.md");
+    std::fs::write(&file, "# ROADMAP\n").unwrap();
+    let output = cli()
+        .args([
+            "plan",
+            "import",
+            "--file",
+            file.to_str().unwrap(),
+            "--repo",
+            "r",
+            "--scope",
+            "cli",
+            "--json",
+        ])
+        .current_dir(d.path())
+        .env("QTCLOUD_DEVOPS_API_BASE_URL", &base)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), body);
+    let requests = handle.join().unwrap();
+    assert!(requests[0].body.contains("\"markdown\""));
+}
+
+#[test]
+fn test_cli_plan_import_errors() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("ROADMAP.md");
+    std::fs::write(&file, "# ROADMAP\n").unwrap();
+    let path = file.to_str().unwrap().to_string();
+
+    // --file 不存在：本地报错，不发请求
+    let missing = d.path().join("missing.md");
+    let output = cli()
+        .args([
+            "plan",
+            "import",
+            "--file",
+            missing.to_str().unwrap(),
+            "--repo",
+            "r",
+            "--scope",
+            "cli",
+        ])
+        .current_dir(d.path())
+        .env("QTCLOUD_DEVOPS_API_BASE_URL", "http://127.0.0.1:9")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("missing.md"), "{stderr}");
+
+    let run_case = |status: u16, body: &str| {
+        let body = body.to_string();
+        let (base, handle) = spawn_mock_http(1, move |_req| (status, body.clone()));
+        let output = cli()
+            .args([
+                "plan", "import", "--file", &path, "--repo", "r", "--scope", "cli",
+            ])
+            .current_dir(d.path())
+            .env("QTCLOUD_DEVOPS_API_BASE_URL", &base)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let requests = handle.join().unwrap();
+        assert_eq!(requests.len(), 1, "写请求不应自动重试");
+        String::from_utf8_lossy(&output.stderr).to_string()
+    };
+
+    // 401：未登录
+    let stderr = run_case(
+        401,
+        r#"{"error":{"code":"invalid_token","message":"令牌无效或已过期"}}"#,
+    );
+    assert!(stderr.contains("401"), "{stderr}");
+    assert!(stderr.contains("auth login"), "{stderr}");
+
+    // 400：透传版本 / 条目定位信息
+    let stderr = run_case(
+        400,
+        r#"{"error":{"code":"invalid_request","message":"版本 v9.9.9 未登记"}}"#,
+    );
+    assert!(stderr.contains("v9.9.9"), "{stderr}");
+
+    // 502：LLM 上游失败（写请求不重试）
+    let stderr = run_case(
+        502,
+        r#"{"error":{"code":"llm_error","message":"上游失败"}}"#,
+    );
+    assert!(stderr.contains("llm_error"), "{stderr}");
+    assert!(stderr.contains("上游失败"), "{stderr}");
+
+    // 503：LLM 未配置
+    let stderr = run_case(
+        503,
+        r#"{"error":{"code":"llm_unavailable","message":"LLM 未配置"}}"#,
+    );
+    assert!(stderr.contains("llm_unavailable"), "{stderr}");
+    assert!(stderr.contains("DeepSeek"), "{stderr}");
+
+    // 504：写请求不自动重试，提示直连 / Idempotency-Key
+    let stderr = run_case(504, "gateway timeout");
+    assert!(stderr.contains("504"), "{stderr}");
+    assert!(stderr.contains("Idempotency-Key"), "{stderr}");
 }
 
 #[test]

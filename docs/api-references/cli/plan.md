@@ -23,7 +23,7 @@
 - 退出码：`0` 成功；`1` 业务/网络错误（含 provider 4xx/5xx、条目歧义）；参数错误由 clap 返回非 0。
 - 进度百分比向下取整；空 plan 显示 `0/0 0%`，表示没有待办条目而非未完成（完成判定看是否还有 `done=false` 条目）。
 - 写命令未登录或令牌无效时，provider 返回 401，文本模式提示先执行 `qtcloud-devops auth login`；`--json` 原样保留 provider 错误体；写请求不自动重试。provider 开启写鉴权时，plan 响应的 `reported_by` 由登录身份推导。
-- `plan export` 调用 DeepSeek 导出端点（按次计费，含 `GET`），同样需要登录；未登录 401 提示先登录。
+- `plan export` / `plan import` 调用 DeepSeek 导出 / 导入端点（按次计费，含导出 `GET`），同样需要登录；未登录 401 提示先登录。
 
 ## 命令总览
 
@@ -32,6 +32,7 @@
 | `plan status` | `GET /repos/{repo}/scopes/{scope}/plans` | 查看 scope 下各版本规划进度 |
 | `plan show` | `GET /repos/{repo}/scopes/{scope}/versions/{version}/plan` | 查看单个版本 plan 与条目 |
 | `plan export` | `GET /repos/{repo}/scopes/{scope}/roadmap` / `GET .../versions/{version}/todo` | 导出 ROADMAP（正式版本）或 TODO（正式版下预发布版本）Markdown |
+| `plan import` | `PUT /repos/{repo}/scopes/{scope}/roadmap` / `PUT .../versions/{version}/todo` | 读取 ROADMAP（正式版本）或 TODO（正式版下预发布版本）Markdown 并导入 plan |
 | `plan init` | `POST /repos/{repo}/scopes/{scope}/versions/{version}/plan` | 创建版本 plan（可带初始条目） |
 | `plan add` | `POST /repos/{repo}/scopes/{scope}/versions/{version}/plan/items` | 新增条目 |
 | `plan update` | `PATCH .../plan/items/{item_id}` | 修改条目标题/分类 |
@@ -88,6 +89,19 @@ qtcloud-devops plan export [-v <正式版>] [-o|--output <file>] [--scope <scope
 - `--json` 以 `?format=json` 请求，stdout 原样输出 `{"markdown":"..."}`（同时给 `--output` 时文件写 Markdown、stdout 输出 JSON）。
 - 导出端点按次计费，需登录（`qtcloud-devops auth login` 或 `QTCLOUD_DEVOPS_TOKEN`）。
 - 网关 / FC 冷启动的 `502` / `503` / `504` 与网络错误沿用 `GET` 自动重试；重试耗尽后，`502 llm_error` 提示 LLM 上游失败，`503 llm_unavailable` 提示 provider 未配置 DeepSeek。
+
+### plan import — 读取 ROADMAP / TODO Markdown
+
+```bash
+qtcloud-devops plan import --file <ROADMAP.md|-> [-v <正式版>] [--scope <scope>] [--repo <repo>] [--json]
+```
+
+- 省略 `-v`：读取 ROADMAP Markdown 并调 `PUT /repos/{repo}/scopes/{scope}/roadmap`，导入 scope 下正式版本计划。
+- 指定 `-v <正式版>`：调 `PUT .../versions/{version}/todo`，导入该正式版下预发布版本计划；`-v` 传预发布版本透传 provider `400 invalid_request`，并提示传其所属正式版。
+- `--file` 必填：本地 Markdown 文件路径，`-` 表示从 stdin 读取；文件不存在或读取失败本地报错退出 1（不发请求）。
+- 导入由 provider 语义解析并按版本整体替换 `items`（plan 不存在则创建，Markdown 未出现的版本不变）；版本范围或条目非法返回 `400` 且不写入。
+- 文本模式打印导入摘要（涉及版本数、条目数、各版本进度）；`--json` 原样输出 provider 返回的 `PlanResponse[]`。
+- 写请求（`PUT`）需要登录；不自动重试：遇 `504` 提示改用直连地址或带 `Idempotency-Key`，`401` 提示 `auth login`，`502 llm_error` / `503 llm_unavailable` 提示 LLM 上游失败 / 未配置。
 
 ### plan init — 创建版本 plan
 
@@ -205,6 +219,11 @@ qtcloud-devops plan delete -v <version> [-y|--yes] [--scope <scope>] [--repo <re
 | `plan export` 的 `-v` 为预发布版本（400） | 透传 provider `invalid_request`，并提示传其所属正式版 |
 | provider 未配置 LLM（503 `llm_unavailable`） | 提示 provider 未配置 DeepSeek（`LLM_API_KEY` / `DEEPSEEK_API_KEY`） |
 | LLM 调用失败（502 `llm_error`） | 提示上游失败并透传 provider 消息 |
+| `plan import` 的 `--file` 不存在 / 读取失败 | 本地报错退出 1（含路径），不发请求 |
+| `plan import` 未登录（401） | 提示先执行 `qtcloud-devops auth login`，退出 1 |
+| `plan import` 的 `-v` 为预发布版本（400） | 透传 provider `invalid_request`，并提示传其所属正式版 |
+| `plan import` 写入内容不合法（400） | 透传 provider `invalid_request`（含版本 / 条目定位） |
+| `plan import` 遇 504 | 写请求不自动重试，提示改用直连地址或带 `Idempotency-Key` |
 | `title` 为空、`category` 非法 | 本地/服务端校验失败，退出非 0 |
 | 条目歧义或不存在 | 退出 1，歧义时列出候选 |
 

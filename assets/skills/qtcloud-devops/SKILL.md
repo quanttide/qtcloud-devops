@@ -25,7 +25,7 @@ status（看数据）→ audit（对照标准做评价）→ 按生命周期执�
 | `qtcloud-devops contract status` | 查看契约配置与状态（配置 `QTCLOUD_DEVOPS_API_BASE_URL` 时走 provider `GET /contract`，未配置时按仓库结构自动推断）；在线时同步 registry `Scope.package` 与本地清单包名 |
 | `qtcloud-devops develop status` | 查看开发阶段状态（scope、配置版本、工作区） |
 | `qtcloud-devops auth <login\|status\|logout>` | 身份认证：qtcloud-auth 设备码登录 / 查看身份与令牌有效期 / 退出（不打印令牌明文） |
-| `qtcloud-devops plan <status\|show\|export\|init\|add\|update\|done\|reopen\|remove\|clean\|delete>` | 版本规划（provider plan API，默认线上网关；读公开，写需登录；`export` 导出 ROADMAP / TODO Markdown 需登录、DeepSeek 按次计费；读请求 504 自动重试） |
+| `qtcloud-devops plan <status\|show\|export\|import\|init\|add\|update\|done\|reopen\|remove\|clean\|delete>` | 版本规划（provider plan API，默认线上网关；读公开，写需登录；`export` / `import` 读写 ROADMAP / TODO Markdown 需登录、DeepSeek 按次计费；读请求 502/503/504 自动重试） |
 | `qtcloud-devops build status` | 查看构建状态（编译、依赖、版本一致性） |
 | `qtcloud-devops build clean` | 清理构建产物（target/、dist/ 等） |
 | `qtcloud-devops build audit [--summary]` | 构建审计：检查编译器配置、CI 工作流、依赖声明；`--summary` 按 scope 聚合 `cargo check` 警告 |
@@ -108,8 +108,8 @@ status（看数据）→ audit（对照标准做评价）→ 按生命周期执�
 > 本地 `ROADMAP.md` / `TODO.md` 文件方案已废弃，本地规划命令（`plan doctor` / `plan audit` /
 > `plan todo-from-audit` / `plan roadmap-from-audit` / `plan status` / `plan clean`）已随本地规划文件下线。
 
-- CLI 侧已提供 `qtcloud-devops plan`（v0.12.0-beta.1 起，`status / show / init / add / update / done / reopen / remove / clean / delete`；`export` 自 v0.12.0-beta.6 起）；默认基址为线上网关，`QTCLOUD_DEVOPS_API_BASE_URL` 可覆盖，网关 / FC 冷启动的 `502` / `503` / `504` 自动重试。
-- 写命令（`init / add / update / done / reopen / remove / clean / delete`）需要登录（`qtcloud-devops auth login` 或 `QTCLOUD_DEVOPS_TOKEN`）；`status` / `show` 为公开读；`plan export`（DeepSeek 导出，按次计费）也需登录，`-v` 传正式版导出该版本 TODO、省略导出 ROADMAP，`-o` 写文件、`--json` 取 `{"markdown":"..."}`。
+- CLI 侧已提供 `qtcloud-devops plan`（v0.12.0-beta.1 起，`status / show / init / add / update / done / reopen / remove / clean / delete`；`export` 自 v0.12.0-beta.6 起，`import` 自 v0.12.0-beta.7 起）；默认基址为线上网关，`QTCLOUD_DEVOPS_API_BASE_URL` 可覆盖，网关 / FC 冷启动的 `502` / `503` / `504` 自动重试。
+- 写命令（`init / add / update / done / reopen / remove / clean / delete`）需要登录（`qtcloud-devops auth login` 或 `QTCLOUD_DEVOPS_TOKEN`）；`status` / `show` 为公开读；`plan export` / `plan import`（DeepSeek 导出 / 导入，按次计费）也需登录；`export` 的 `-v` 传正式版导出该版本 TODO、省略导出 ROADMAP，`-o` 写文件、`--json` 取 `{"markdown":"..."}`；`import --file <md|->` 读取 Markdown 并调 `PUT`（`-v` 传正式版导入 TODO，省略导入 ROADMAP），`--json` 原样输出 `PlanResponse[]`。
 - 设计：`docs/api-references/provider/plan.md`（provider）、`docs/api-references/cli/plan.md`（CLI 对接设计）
 - 教程：`docs/user-guide/plan.md`
 
@@ -119,6 +119,8 @@ status（看数据）→ audit（对照标准做评价）→ 按生命周期执�
 | 查看版本 plan | `GET /repos/{repo}/scopes/{scope}/versions/{version}/plan` |
 | 导出 ROADMAP Markdown（需登录，DeepSeek） | `GET /repos/{repo}/scopes/{scope}/roadmap` |
 | 导出 TODO Markdown（需登录，DeepSeek） | `GET /repos/{repo}/scopes/{scope}/versions/{version}/todo` |
+| 导入 ROADMAP Markdown（需登录，DeepSeek） | `PUT /repos/{repo}/scopes/{scope}/roadmap` |
+| 导入 TODO Markdown（需登录，DeepSeek） | `PUT /repos/{repo}/scopes/{scope}/versions/{version}/todo` |
 | 创建版本 plan | `POST /repos/{repo}/scopes/{scope}/versions/{version}/plan` |
 | 新增条目 | `POST .../plan/items` |
 | 修改条目 | `PATCH .../plan/items/{item_id}`（`title` / `category` / `done`） |
