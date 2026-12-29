@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## [0.12.0-beta.5] - 2026-12-29
+
+### Added
+
+- `release publish` 按契约 `sources.release.type` 分流：`release` 时先 `POST /releases` 登记 `staged`（repo / scope / version / 说明 / `reported_by`），再 `gh workflow run <scopes[].ci_workflow> -f version=<完整版本>` 触发 CI；`tag` 保持 tag + push + GitHub Release；登记 / 触发失败仅告警不阻断；新增 `release/remote.rs` 与 `platform::gh::dispatch_workflow`
+- `release status --remote` / `release audit --remote`：读 provider `GET .../versions/{version}/ledger`（发布记录状态 / readiness / 计划进度 / 账本四件套）与 `GET /release-audits`（七项合规检查）
+- `release publish` CHANGELOG 版本段缺失时优先取 provider revision 账本 `notes`，或按 plan 条目 `category` 分组生成（`### Added` 等），再回退 git log + LLM
+- `release audit` 新增包元数据完整性检查：Rust（`Cargo.toml` `description` / `license` / `repository`）、Python（`pyproject.toml` `description` / `readme`）、Dart（`pubspec.yaml` `description` / `homepage`）
+- `release-cli.yml` 支持 `workflow_dispatch`（`version` 输入）
+
+### Changed
+
+- `release status` / `release audit` 以契约 `sources.release.type` 选定发布正本：`tag` 走 git tag / GitHub Release，`release` 走 provider 账本；GitHub（`gh`）降为可选适配器，`contract.platform` 不再决定行为
+- `release publish` 发布前接入 provider 账本 `readiness` 门禁（plan 完成 + revision / artifact / use-case 已登记），未就绪阻断并列出缺失项
+- 文档：`docs/user-guide/release.md`、`docs/api-references/cli/release.md`、`src/cli/docs/release/publish.md`、`docs/user-guide/index.md` 同步
+
 ## [0.12.0-beta.4] - 2026-12-28
 
 ### Added
