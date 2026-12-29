@@ -34,7 +34,8 @@
   不再手工维护路由清单；`manifests/terraform/outputs.tf` 的 `apigateway_apis` 审计清单由
   `go test ./internal/handler`（`TestRouteCatalogMatchesTerraformOutputs`）校验，不一致会列出差异。
 - 新增路由：在对应服务 `Routes()` 加一项 → 更新 `manifests/terraform/outputs.tf` → `go test ./...` →
-  部署 provider → 运行 `scripts/api-gateway/deploy.sh`（当前共 55 条网关路由）。
+  部署 provider → 运行 `scripts/api-gateway/deploy.sh`（当前共 63 条网关路由）。
+  registry 另提供仓库 / scope / 版本的删除与改名路由（`DELETE` / `PATCH`），改名经 storage 同步各集合的 `repo` / `scope` 引用。
 
 ## 3. 校验实现口径
 

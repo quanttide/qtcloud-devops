@@ -39,6 +39,9 @@ project:
             - file: api-references/provider/use-case.md
             - file: api-references/provider/deployment.md
             - file: api-references/provider/dependency.md
+            - file: api-references/provider/registry.md
+            - file: api-references/provider/release.md
+            - file: api-references/provider/views.md
     - title: 开发指南
       children:
         - file: dev-guide/provider-persistence.md

@@ -9,7 +9,7 @@
 - Deployment 是一个版本在 deploy 阶段的部署登记：记录该版本被部署到哪些目标、每个目标的环境、生效状态、访问入口与证据引用。
 - 与 Plan / Revision / Artifact / UseCase / Release 同为版本锚定记录：唯一键 `(repo, scope, version)`，一个版本至多一份当前 Deployment 登记；版本必须先存在于 registry，Deployment 不创建版本。
 - deploy 只作为阶段名，实体名用可数名词 `Deployment`，不设 `Deploy` 实体。
-- **与 Release 的分工**：Release 是版本层面「发没发、退没退」的状态机（`staged → published → retired`）；Deployment 是「版本实际部署到了哪里、生效没有」的事实快照。两者独立，不互相驱动状态：可以先部署到 staging（`pending` / `deployed`）再发布；也可以已发布但尚未部署（Deployment 缺位由就绪度视图体现）。
+- **与 Release 的分工**：Release 是版本层面「发没发、退没退」的状态机（`staged → published → yanked`）；Deployment 是「版本实际部署到了哪里、生效没有」的事实快照。两者独立，不互相驱动状态：可以先部署到 staging（`pending` / `deployed`）再发布；也可以已发布但尚未部署（Deployment 缺位由就绪度视图体现）。
 - **可多目标 / 多环境**：同一个版本可以部署到多个目标或环境（如静态站的 `production` 与 `staging`、Web 与 app store、provider 的 FC 与网关）。目标以 `targets` 数组表达，一个目标一条 `DeploymentTarget`；同一 Deployment 内以 `name` 唯一（推荐写法 `<scope>-<environment>`，如 `site-prod`；名字本身只要求唯一，不做格式校验）。
 - **多环境**：`environment` 为可选自由文本（如 `production` / `staging`），不做枚举限制，便于跨仓库使用。
 - **不定义部署执行器语义**：provider 不生成 workflow、不调 CI、不调云厂商 API、不探测 `endpoint` 可达性、不校验 `evidence` 指向对象是否存在；只持有上报的部署事实。

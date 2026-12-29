@@ -24,14 +24,14 @@ qtcloud-devops plan status --scope cli
 - `qtcloud-devops` CLI 是接入 provider 的统一入口：CLI 内部调用 provider HTTP API（`GET /contract`、`/repos/...`、`/releases...`），用户与 CI 直接使用 CLI 命令即可。
 - `QTCLOUD_DEVOPS_API_BASE_URL` 指向线上网关或本地 provider；`GET` 遇 502 / 503 / 504 与网络错误自动重试，写请求不自动重试（网关 504 超时后 FC 可能已处理完成，重试会重复写入）；需要重试时给写请求带 `Idempotency-Key` 请求头：去重窗口（默认 24h）内同键同请求重放首次响应（响应头 `Idempotent-Replayed: true`，不重复写入），同键不同请求返回 409，5xx 不缓存（见 `src/provider/docs/idempotency.md`）。
 - 写操作需要登录：令牌解析优先级 `QTCLOUD_DEVOPS_TOKEN` 环境变量 → 本地凭据文件（0600，与 `qtcloud-auth` CLI 共用）；未登录时写请求被 provider 拒绝（401），CLI 提示先 `auth login`；读请求保持公开。详见 [认证教程](auth.md)。
-- provider HTTP 接口的模型与校验见 [Provider API 参考](../api-references/provider/plan.md) 及 `src/provider/docs/`（`registry.md` / `release.md` / `contract.md`），用于接口设计与排查。
+- provider HTTP 接口的模型与校验见 [Provider API 参考](../api-references/provider/plan.md)（另见 [registry](../api-references/provider/registry.md) / [release](../api-references/provider/release.md) / [views](../api-references/provider/views.md)），用于接口设计与排查。
 
 ## 阶段与 provider 实体
 
 | 阶段 | 实体 | 说明 | CLI 接入 |
 |------|------|------|----------|
 | 认证 | auth | qtcloud-auth 设备授权登录；写端点需 Bearer 令牌，读端点公开 | `qtcloud-devops auth`（login / status / logout；v0.12.0-beta.2 起） |
-| 前置 | registry | 登记仓库 → scope → 版本；后续记录都以已登记版本为前提 | 暂无 CLI 命令（过渡期用 provider API） |
+| 前置 | registry | 登记仓库 → scope → 版本；provider API 支持删除与改名（关联记录 409、scope 级联清理 versions 与 plans），CLI 接入规划于 v0.12.1 | 暂无 CLI 命令（过渡期用 provider API） |
 | 规划 | plan | 该版本要交付什么、每条做完没有（只读计算 `progress`；条目可用 `use_case_keys` 关联能力） | `qtcloud-devops plan`（status / show / export / import / init / add / update / done / reopen / remove / clean / delete；v0.12.0-beta.1 起，`export` 自 v0.12.0-beta.6，`import` 自 v0.12.0-beta.7） |
 | 开发 | revision | develop 阶段的修订登记与相关 scope 的版本对位 | `qtcloud-devops develop status` 查看开发状态（v0.12.0-beta.1）；revision 上报由 `build` / `test` 阶段自动完成（v0.12.0-beta.4） |
 | 构建 | artifact | 构建制品元数据（只存元数据，不存二进制） | `qtcloud-devops build status/clean/audit` 本地视图；artifact 上报由 build 阶段自动完成（v0.12.0-beta.4） |
@@ -45,7 +45,21 @@ qtcloud-devops plan status --scope cli
 [plan](../api-references/provider/plan.md) / [revision](../api-references/provider/revision.md) /
 [artifact](../api-references/provider/artifact.md) / [use-case](../api-references/provider/use-case.md) /
 [deployment](../api-references/provider/deployment.md) / [dependency](../api-references/provider/dependency.md)。
-registry / release / contract 的接口说明见 `src/provider/docs/`（`registry.md` / `release.md` / `contract.md`）。
+registry / release / contract / views 的接口说明见 [Provider API 参考](../api-references/provider/registry.md)（[registry](../api-references/provider/registry.md) / [release](../api-references/provider/release.md) / [views](../api-references/provider/views.md)）。
+
+### provider ↔ CLI 兼容矩阵
+
+CLI `v0.12.0` 依赖的 provider 端点均已就绪（provider `v0.1.0-beta.8` 起，共 63 条路由）：
+
+| CLI 能力 | provider 端点 | 状态 |
+|----------|---------------|------|
+| 契约读取（`contract status`） | `GET /contract`、`GET /routes` | 就绪 |
+| 规划读写（`plan`） | `/repos/{repo}/scopes/{scope}/versions/{version}/plan` 及其条目、`/plan/clean`、`/plan/export`、`/plan/import` 等 | 就绪 |
+| 阶段产出入账（`build` / `test` 自动上报） | `PUT .../revision`、`.../artifact`、`.../use-case` | 就绪 |
+| 发布账本与门禁（`release publish/status/audit --remote`） | `/releases`、`/releases/{id}/publish`、`/releases/{id}/yank`、`.../release-audits`、`.../ledger` | 就绪 |
+| 能力目录与云视图 | `GET .../use-cases/catalog`、`GET /repos/{repo}/scopes/drift`、`GET /scopes`、`GET /deployments` | 就绪 |
+| ROADMAP / TODO（`plan export` 语义，DeepSeek 语义转换） | `GET/PUT /repos/{repo}/scopes/{scope}/roadmap`、`GET/PUT .../versions/{version}/todo` | 就绪（需 provider 配置 LLM 密钥；未配置返回 503 `llm_unavailable`） |
+| registry 删除 / 改名 | `PATCH/DELETE /repos/{repo}`、`.../scopes/{scope}`、`.../versions/{version}` | provider 就绪，CLI `v0.12.1` 规划消费 |
 
 ## 阶段流程
 
@@ -173,5 +187,5 @@ qtcloud-devops contract status
 | [auth CLI 参考](../api-references/cli/auth.md) | auth 命令详解 |
 | [plan CLI 参考](../api-references/cli/plan.md) | plan 命令详解 |
 | [develop CLI 参考](../api-references/cli/develop.md) | develop status 命令详解 |
-| [Provider API 参考](../api-references/provider/plan.md) | provider HTTP 接口模型（plan / revision / artifact / use-case / deployment / dependency） |
+| [Provider API 参考](../api-references/provider/plan.md) | provider HTTP 接口模型（plan / revision / artifact / use-case / deployment / dependency / [registry](../api-references/provider/registry.md) / [release](../api-references/provider/release.md) / [views](../api-references/provider/views.md)） |
 | [版本发布规范](../dev-guide/version-release.md) | 版本序列、rc 冻结、交付账本与发布收口约定 |
