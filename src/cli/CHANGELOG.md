@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## [0.12.0-rc.1] - 2026-12-29
+
+### 升级指引（v0.12.0 破坏性变更）
+
+`v0.12.0` 是破坏性重构版本；自 `v0.12.0-alpha.5` 起对外可见的破坏性变更：
+
+- 命令组 `code` 下线：编码阶段命令统一为 `develop`（`develop status`）；`code audit` 下线
+- Git 子模块功能全部下线：移除 submodule 状态 / 同步视图与 `--offline` 等子模块参数，跨仓库协作改由 provider registry / dependency 承载
+- 本地规划与本地契约不再是正本：`ROADMAP.md` / `TODO.md` 与 `.quanttide/devops/contract.yaml` 不再被 CLI 读取；规划以 provider plan 为准（`plan status/show/init/add/update/done/reopen/remove/clean/delete`），新增 `plan export` / `plan import` 与 ROADMAP / TODO Markdown 双向 DeepSeek 语义互转；契约由 provider `GET /contract` 下发（离线回退本地缓存 / 自动推断）
+- `release` 以契约 `sources.release.type` 选定发布事实源：`tag`（默认，git tag + GitHub Release）或 `release`（provider 发布记录 / 版本账本）；新增 `release status --remote` / `release audit --remote`，`release` 事实源下 `release publish` 先校验账本 readiness 并登记 `staged` 再触发 CI
+- 旧本地规划命令（`plan doctor` / `plan audit` / `plan todo-from-audit` / `plan roadmap-from-audit`）下线
+
+迁移：删除本地规划 / 契约文件，改用 `qtcloud-devops plan` 与 `contract status`；脚本中的 `code *` 改为 `develop *`；子模块依赖迁移到 provider registry / dependency。
+
+### Changed
+
+- 预发布准备收口：功能冻结（`v0.12.0-beta.3` ～ `v0.12.0-beta.7` 全部交付；其余计划延后至 `v0.12.1`）；provider 路由与契约字段（`sources.release.type`、`stages.release.trigger.status`）对齐；文档清理（`code` 示例、`submodule` 关键词、测试说明）；补齐 `POST /releases` / `ledger` / `release-audits` 离线测试；`docs/dev-guide/version-release.md` 增加 `v0.12.0` 发布前检查项
+
 ## [0.12.0-beta.7] - 2026-12-29
 
 ### Added
