@@ -2,6 +2,7 @@ mod audit;
 mod detect;
 mod plan;
 mod publish;
+pub(crate) mod remote;
 mod status;
 
 pub use crate::platform::gh::{check_gh_installed, create_release, delete_release};
@@ -14,10 +15,10 @@ pub use crate::source::git::tag::{
 pub use crate::source::git::{
     git, git_check, is_git_repo, is_working_tree_dirty, ref_exists, rev_list_count,
 };
-pub use audit::{audit, AuditItem};
+pub use audit::{audit, audit_with, AuditItem};
 pub use detect::DetectError;
 pub use publish::publish;
-pub use status::{collect_all, status, ReleaseState, ReleaseStatus};
+pub use status::{collect_all, status, status_with, ReleaseState, ReleaseStatus};
 
 // ═══════════════════════════════════════════════════════════════════════
 // 业务逻辑（保留在 mod.rs）
@@ -39,6 +40,38 @@ pub fn validate_version(version: &str) -> bool {
 
 pub fn normalize_version(version: &str) -> String {
     crate::contract::normalize_version(version)
+}
+
+/// 版本号中的 scope 名：`cli/v0.12.0` → `"cli"`，无前缀 → `"root"`。
+pub fn scope_name_of(version: &str) -> String {
+    version
+        .split_once('/')
+        .map(|(scope, _)| scope.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "root".to_string())
+}
+
+/// provider registry / ledger 使用的裸版本号（带 `v` 前缀、不带 scope 前缀）。
+///
+/// `cli/v0.12.0-beta.5` → `v0.12.0-beta.5`；`v0.12.0` → `v0.12.0`。
+pub fn provider_bare_version(version: &str) -> String {
+    format!("v{}", normalize_version(version))
+}
+
+/// provider release 记录使用的版本键：非 root scope 带 scope 前缀，root 不带。
+///
+/// `cli/v0.12.0-beta.5` → `cli/v0.12.0-beta.5`；`v0.12.0` → `v0.12.0`。
+pub fn provider_release_version(version: &str) -> String {
+    let bare = provider_bare_version(version);
+    match version.split_once('/') {
+        Some((scope, _)) if !scope.trim().is_empty() => format!("{}/{}", scope.trim(), bare),
+        _ => bare,
+    }
+}
+
+/// 契约选定的发布事实源（`sources.release.type`，缺省 `tag`）。
+pub(crate) fn release_source_type(repo_path: &Path) -> crate::contract::ReleaseSourceType {
+    crate::contract::load(repo_path).sources.release.source_type
 }
 
 /// 判断版本号是否为预发布版（`v1.0.0-alpha.1`、`cli/v1.0.0-rc.2`）。
@@ -192,6 +225,22 @@ pub fn parse_github_repo(url: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_scope_name_and_provider_versions() {
+        assert_eq!(scope_name_of("cli/v0.12.0-beta.5"), "cli");
+        assert_eq!(scope_name_of("v0.12.0"), "root");
+        assert_eq!(
+            provider_bare_version("cli/v0.12.0-beta.5"),
+            "v0.12.0-beta.5"
+        );
+        assert_eq!(provider_bare_version("v0.12.0"), "v0.12.0");
+        assert_eq!(
+            provider_release_version("cli/v0.12.0-beta.5"),
+            "cli/v0.12.0-beta.5"
+        );
+        assert_eq!(provider_release_version("v0.12.0"), "v0.12.0");
+    }
 
     #[test]
     fn test_extract_notes_found() {

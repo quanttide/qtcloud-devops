@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 
 use super::plan::{build_plan, print_plan, validate_plan, ReleasePlan};
 use super::PublishTarget;
+use crate::contract::ReleaseSourceType;
+use crate::provider::ProviderClient;
 use crate::source::changelog::write_changelog_content;
 use crate::source::git::worktree;
 
@@ -30,14 +32,31 @@ pub fn publish(
     let plan = build_plan(repo_path, &version, force)?;
     validate_plan(&plan)?;
 
-    // ── Phase 2: Confirm ───────────────────────────────────────────
+    let source = super::release_source_type(repo_path);
+    // release 事实源：publish 前校验 provider 账本 readiness（与 POST /releases 同源）
+    if source == ReleaseSourceType::Release {
+        let client = ProviderClient::from_env();
+        let repo = crate::plan::resolve_repo(None, repo_path);
+        let scope = super::scope_name_of(&plan.version);
+        let bare = super::provider_bare_version(&plan.version);
+        check_readiness(&client, &repo, &scope, &bare)?;
+    }
+
+    // ── Phase 2: Confirm ─────────────────────────────────────────
     print_plan(&plan);
     confirm_or_abort(yes, &plan.version)?;
 
-    // ── Phase 3: Execute（只写）────────────────────────────────────
-    execute_plan(&plan, repo_path, registry)?;
+    // ── Phase 3: Execute（只写）────────────────────────────────
+    execute_plan(&plan, repo_path, registry, source)?;
 
-    println!("✓ 版本 {} 已发布", plan.version);
+    if source == ReleaseSourceType::Release {
+        println!(
+            "✓ 版本 {} 已登记发布（staged），由 CI 完成发布",
+            plan.version
+        );
+    } else {
+        println!("✓ 版本 {} 已发布", plan.version);
+    }
     Ok(())
 }
 
@@ -90,10 +109,17 @@ fn execute_plan(
     plan: &ReleasePlan,
     repo_path: &Path,
     registry: Option<PublishTarget>,
+    source: ReleaseSourceType,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // 1. 强制重新发布时清理旧 tag 和 Release
+    // 1. 强制重新发布时清理旧 tag 和 Release（仅 tag 事实源）
     if plan.force {
-        prepare_force_release(&plan.version, repo_path);
+        if source == ReleaseSourceType::Tag {
+            prepare_force_release(&plan.version, repo_path);
+        } else {
+            eprintln!(
+                "ℹ release 事实源下 --force 不清理旧 tag / Release（由 provider 发布记录管理）"
+            );
+        }
     }
 
     // 2. 写配置文件
@@ -112,10 +138,120 @@ fn execute_plan(
         lock_changed || changelog_written || !plan.config_updates.is_empty(),
     );
 
-    // 6. Git tag + push + GitHub Release
-    execute_release(&plan.version, repo_path, &plan.scope_dir, registry)?;
+    // 6. 按事实源发布：tag → tag/push/GitHub Release；release → provider 登记 + workflow_dispatch
+    match source {
+        ReleaseSourceType::Tag => {
+            execute_release(&plan.version, repo_path, &plan.scope_dir, registry)?
+        }
+        ReleaseSourceType::Release => execute_provider_release(plan, repo_path, registry)?,
+    }
 
     Ok(())
+}
+
+/// 发布就绪门禁（纯函数部分）：未就绪时返回带缺失项的错误说明。
+fn readiness_error(readiness: &super::remote::Readiness) -> Option<String> {
+    if readiness.ready {
+        return None;
+    }
+    let missing = if readiness.missing.is_empty() {
+        "未知".to_string()
+    } else {
+        readiness.missing.join(", ")
+    };
+    Some(format!("发布就绪检查未通过：缺少 {}", missing))
+}
+
+/// 读取 provider 账本并校验发布就绪，未就绪阻断发布。
+fn check_readiness(
+    client: &ProviderClient,
+    repo: &str,
+    scope: &str,
+    version: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let ledger = super::remote::fetch_ledger(client, repo, scope, version)
+        .map_err(|e| format!("读取 provider 发布账本失败: {}", e))?;
+    if let Some(err) = readiness_error(&ledger.readiness) {
+        return Err(err.into());
+    }
+    Ok(())
+}
+
+/// release 事实源发布：先登记 provider 发布记录（staged），再触发 CI workflow。
+/// 两步失败都只告警，不阻断发布流程。
+fn execute_provider_release(
+    plan: &ReleasePlan,
+    repo_path: &Path,
+    registry: Option<PublishTarget>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let changelog_path = changelog_for_notes(repo_path, &plan.scope_dir);
+    let notes = super::extract_notes(&plan.version, &changelog_path).unwrap_or_default();
+    if notes.trim().is_empty() {
+        return Err(format!(
+            "CHANGELOG 中 {} 版本段没有内容，无法登记发布说明；请先补写再发布",
+            plan.version
+        )
+        .into());
+    }
+
+    let repo = crate::plan::resolve_repo(None, repo_path);
+    let scope = super::scope_name_of(&plan.version);
+    let full_version = super::provider_release_version(&plan.version);
+    let body = super::remote::ReleaseCreateBody {
+        repo: &repo,
+        scope: if scope == "root" { "" } else { &scope },
+        version: &full_version,
+        notes: notes.trim(),
+        status: super::remote::RELEASE_STATUS_STAGED,
+        reported_by: "cli",
+    };
+    let client = ProviderClient::from_env();
+    match super::remote::create_release(&client, &body) {
+        Ok(_) => println!("✓ 已向 provider 登记发布记录（staged）：{}", full_version),
+        Err(e) => eprintln!("⚠ provider 发布登记失败（仅告警，不阻断）: {}", e),
+    }
+
+    dispatch_ci_workflow(repo_path, &scope, &full_version);
+
+    if let Some(reg) = registry {
+        println!("  {:?} 由 CI 自动发布，无需本地操作", reg);
+    }
+    Ok(())
+}
+
+/// 触发契约的 `scopes[].ci_workflow`（版本号走 workflow_dispatch 输入）。
+fn dispatch_ci_workflow(repo_path: &Path, scope: &str, version: &str) {
+    let contract = crate::contract::load(repo_path);
+    let workflow = contract
+        .scopes
+        .iter()
+        .find(|s| s.name == scope || (scope == "root" && s.dir == "."))
+        .and_then(|s| s.ci_workflow.clone())
+        .filter(|w| !w.trim().is_empty());
+    let workflow = match workflow {
+        Some(w) => w,
+        None => {
+            eprintln!(
+                "⚠ 契约中 scope `{}` 未配置 ci_workflow，跳过 workflow_dispatch（仅告警）",
+                scope
+            );
+            return;
+        }
+    };
+    let gh_repo = match super::get_remote_repo(repo_path) {
+        Some(r) => r,
+        None => {
+            eprintln!("⚠ 未配置 GitHub 远程仓库，跳过 workflow_dispatch（仅告警）");
+            return;
+        }
+    };
+    match crate::platform::gh::dispatch_workflow(&workflow, &gh_repo, version) {
+        Ok(()) => println!("✓ 已触发 CI workflow `{}`（version={}）", workflow, version),
+        Err(e) => eprintln!(
+            "⚠ 触发 CI workflow `{}` 失败（仅告警，不阻断）: {}",
+            workflow, e
+        ),
+    }
 }
 
 fn prepare_force_release(version: &str, repo_path: &Path) {
@@ -480,5 +616,42 @@ mod tests {
         let root = d.path();
         std::fs::write(root.join("CHANGELOG.md"), "## [1.0.0]\n\nroot\n").unwrap();
         assert_eq!(changelog_for_notes(root, root), root.join("CHANGELOG.md"));
+    }
+
+    #[test]
+    fn test_readiness_error_ready_and_missing() {
+        let ready = super::super::remote::Readiness {
+            ready: true,
+            missing: vec![],
+        };
+        assert!(readiness_error(&ready).is_none());
+
+        let missing = super::super::remote::Readiness {
+            ready: false,
+            missing: vec!["revision".into(), "artifact".into()],
+        };
+        let msg = readiness_error(&missing).unwrap();
+        assert!(msg.contains("revision"));
+        assert!(msg.contains("artifact"));
+    }
+
+    #[test]
+    fn test_execute_provider_release_rejects_empty_notes() {
+        let d = tempfile::tempdir().unwrap();
+        git_init(d.path());
+        git_commit(d.path(), "init");
+        std::fs::write(d.path().join("CHANGELOG.md"), "## [1.0.0]\n\n").unwrap();
+        let plan = ReleasePlan {
+            version: "v1.0.0".into(),
+            ver: "1.0.0".into(),
+            repo_path: d.path().to_path_buf(),
+            scope_dir: d.path().to_path_buf(),
+            force: false,
+            config_updates: vec![],
+            changelog_content: None,
+            lockfile_needs_update: false,
+        };
+        let err = execute_provider_release(&plan, d.path(), None).unwrap_err();
+        assert!(err.to_string().contains("没有内容"), "应报正文为空: {err}");
     }
 }

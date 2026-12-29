@@ -126,9 +126,9 @@ revision 登记（`notes` 说明做到哪，`scopes` 记录相关 scope 的版�
 
 发布记录状态机 `staged → published → yanked`；`version` 带 scope 前缀（如 `cli/v0.14.0`），无前缀的 `v1.0.0` 归仓库 `default_scope`（本仓 `root`）；记录属于仓库 `repo`（缺省 `qtcloud-devops`）。`published`（含直发）需账本四件套齐全（plan 完成 + revision / artifact / use-case 已登记）。
 
-- CLI 侧：`qtcloud-devops release publish` / `release status` / `release audit`（当前以 tag / GitHub Release 为主，见 [发布教程](release.md)）。
+- CLI 侧：`qtcloud-devops release publish` / `release status [--remote]` / `release audit [--scope] [--remote]`，发布事实源由契约 `sources.release.type` 选定，详见 [发布教程](release.md)。
 - v0.12.0-beta.5 起 `release publish` 按契约 `sources.release.type` 分流：`release` 时先向 provider 登记 `staged`（`POST /releases`），再由 CI 回写 `published`；`release status` / `release audit` 支持 `--remote` 读 provider 账本。
-- v0.12.0-beta.5 起 `release status` / `release audit` 以 provider 账本为正本（`tag` 回退 git tag / GitHub Release），发布门禁接入账本 `readiness`。
+- v0.12.0-beta.5 起 `release status` / `release audit` 以 provider 账本为正本（`tag` 回退 git tag / GitHub Release），发布门禁接入账本 `readiness`；本地 `release audit` 另含包元数据完整性检查（Rust / Python / Dart），CHANGELOG 版本段缺失时可由 provider revision 账本或 plan 条目按 category 分组生成。
 - provider 自身发版：`deploy-provider` 在部署并验证 `/healthz` 后用 `scripts/ci/provider-writeback.sh` 回写本次发布事实（artifact 的 ACR digest、revision、use-case 能力快照与 release 状态）；需 workflow secret `QTCLOUD_DEVOPS_TOKEN`，缺失时跳过并 warning（见 [CI 回写 provider](../dev-guide/ci-writeback.md)）。
 - 过渡期如需直接写 provider 发布记录（`POST /releases`、`POST /releases/{id}/publish`、`POST /releases/{id}/yank`），接口说明见 `src/provider/docs/release.md`。
 

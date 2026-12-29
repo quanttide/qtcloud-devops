@@ -1,71 +1,58 @@
 # 发布管理
 
-所有发布命令在 `release` 子命令组下。
-
-## 状态机
-
-```
-Staged → Published → Yanked
-```
-
-| 状态 | 含义 |
-|------|------|
-| Staged | 版本已标记（预发布），等待 CI 验证 |
-| Published | 版本已正式上线（标签推送 + GitHub Release；需账本四件套齐全） |
-| Yanked | 版本已撤回，终态不可逆 |
+所有发布命令在 `release` 子命令组下。发布事实源由契约 `sources.release.type` 决定（缺省 `tag`）：`tag` 使用 git tag + GitHub Release；`release` 使用 provider 发布记录与版本账本。
 
 ## 命令
 
-### release stage — 标记预发布版本
+### release status
 
 ```bash
-qtcloud-devops release stage -v cli/v0.4.1-rc.1
+qtcloud-devops release status [--remote]
 ```
 
-仅用于预发布版本（含 `-rc.N`、`-alpha.N` 等后缀）。推送 tag + 创建 GitHub Release，触发 CI。
+| 选项 | 说明 |
+|------|------|
+| `--remote` | 强制读 provider 账本（`GET /repos/{repo}/scopes/{scope}/versions/{version}/ledger`），忽略契约事实源 |
 
-### release publish — 正式发布
+默认按契约 `sources.release.type`：`tag` 显示本地 tag / 未发布提交 / CHANGELOG 一致性；`release` 显示 provider 账本状态（发布记录、`readiness`、计划进度、账本四件套）。
+
+### release audit
 
 ```bash
-qtcloud-devops release publish -v cli/v0.4.1
-qtcloud-devops release publish -v cli/v0.4.1 -y   # 跳过确认
+qtcloud-devops release audit [--scope <scope>] [--remote]
 ```
 
-创建正式 tag + GitHub Release。正式版不需要先执行 stage。
+| 选项 | 说明 |
+|------|------|
+| `--scope` | 仅审计指定 scope |
+| `--remote` | 强制读 provider 发布合规审计（`GET /release-audits?repo=&scope=`） |
 
-### release yank — 撤回版本
+- 本地（`tag` 正本）检查项：版本格式、Release 对账（`gh` 可用时）、tag ↔ CHANGELOG、Release body、配置版本、包元数据完整性（Rust `description`/`license`/`repository`；Python `description`/`readme`；Dart `description`/`homepage`）。
+- 远程（`release` 正本）逐条展示 provider `/release-audits` 的七项检查（`plan` / `revision` / `artifact` / `use_case` / `audit_test` / `audit_build` / `release_status`）。
+
+### release publish
 
 ```bash
-qtcloud-devops release yank -v v1.0.0
+qtcloud-devops release publish [-v <version>] [-y] [--force] [--dry-run] [--registry <target>]
 ```
 
-仅允许 Published → Yanked。终态操作，撤回后不可逆。
+| 选项 | 说明 |
+|------|------|
+| `-v`, `--version` | `vX.Y.Z` 或 `scope/vX.Y.Z`；省略时自动检测 |
+| `-y`, `--yes` | 跳过确认 |
+| `-f`, `--force` | 强制重新发布（仅 `tag` 事实源：删除旧 tag / Release 后重建） |
+| `--dry-run` | 仅预览，不执行写操作 |
+| `--registry` | CI 发布目标提示（`crates` / `pypi` / `pub-dev`） |
 
-### release status — 查看发布状态
+发布前门禁：`release` 事实源下校验 `GET .../ledger` 的 `readiness`（plan 完成 + revision / artifact / use-case 已登记），未就绪阻断并列出缺失项。
 
-```bash
-qtcloud-devops release status
-```
+执行差异：
 
-从 journal 读取发布记录，输出当前版本状态摘要。
+- `tag`：校验 CHANGELOG → 更新配置版本 / CHANGELOG 并提交 → 建 tag 并推送 → `gh release create`。
+- `release`：更新配置 / CHANGELOG 并提交 → `POST /releases` 登记 `staged`（repo / scope / version / notes / `reported_by`）→ `gh workflow run <ci_workflow> -f version=<完整版本>`；登记 / 触发失败仅告警，不阻断。
 
-## 推荐工作流
+CHANGELOG 段落来源：本地版本段优先；缺失时取 provider 账本 revision `notes`，或按 plan 条目 `category` 分组生成（`### Added` 等），最后回退 git log + LLM。
 
-```bash
-# 1. 标记预发布，触发 CI
-qtcloud-devops release stage -v cli/v0.4.1-rc.1
+## 退出码
 
-# 2. CI 验证通过后，正式发布
-qtcloud-devops release publish -v cli/v0.4.1 -y
-
-# 预发布失败时：递增序号重新 stage
-qtcloud-devops release stage -v cli/v0.4.1-rc.2
-```
-
-## 回滚
-
-| 失败点 | 行为 |
-|--------|------|
-| 创建标签失败 | 直接返回错误（幂等，已存在时跳过） |
-| 推送标签失败 | 删除本地标签 |
-| GitHub Release 失败 | 删除本地和远程标签（幂等，已存在时跳过） |
+`0` 成功；`1` 业务 / 网络 / 审计未通过（含 provider 4xx/5xx、readiness 未就绪、账本读取失败）；参数错误由 clap 返回非 0。

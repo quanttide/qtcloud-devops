@@ -108,6 +108,11 @@ fn llm_changelog(git_log: &str, version: &str) -> Result<String, ChangelogError>
     Ok(content)
 }
 
+/// 读取本地 CHANGELOG 的 `## Unreleased` 正文（非空时返回）。
+pub fn unreleased_content(scope_dir: &Path) -> Option<String> {
+    lib_changelog::unreleased_body(&scope_dir.join("CHANGELOG.md"))
+}
+
 /// 只读地生成 CHANGELOG 内容（不写盘），供 Plan 阶段使用。
 ///
 /// 返回 `Some(content)` 表示需要写入新条目，`None` 表示版本已有非空条目无需修改。

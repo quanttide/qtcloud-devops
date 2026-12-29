@@ -293,6 +293,9 @@ enum ReleaseAction {
         /// 仅审计指定 scope（不传时审计全部，含契约外 tag）
         #[arg(long)]
         scope: Option<String>,
+        /// 强制读取 provider 发布合规审计（GET /release-audits），忽略契约事实源
+        #[arg(long)]
+        remote: bool,
     },
     /// 发布版本：校验 CHANGELOG → 创建 tag → 推送到远端 → 创建 GitHub Release
     Publish {
@@ -313,7 +316,11 @@ enum ReleaseAction {
         registry: Option<PublishTarget>,
     },
     /// 查看发布状态：版本号、标签、CHANGELOG、工作区状态
-    Status,
+    Status {
+        /// 强制读取 provider 账本（GET .../ledger），忽略契约事实源
+        #[arg(long)]
+        remote: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -880,7 +887,7 @@ fn confirm_delete(repo: &str, scope: &str, version: &str) -> Result<bool, String
 
 fn run_release(action: ReleaseAction) -> Result<(), String> {
     match action {
-        ReleaseAction::Audit { scope } => run_release_audit(scope),
+        ReleaseAction::Audit { scope, remote } => run_release_audit(scope, remote),
         ReleaseAction::Publish {
             version,
             yes,
@@ -889,7 +896,7 @@ fn run_release(action: ReleaseAction) -> Result<(), String> {
             registry,
         } => {
             let rp = repo_path();
-            qtcloud_devops_cli::release::status(&rp);
+            qtcloud_devops_cli::release::status_with(&rp, false);
             println!();
             let result = qtcloud_devops_cli::release::publish(
                 version.as_deref(),
@@ -900,11 +907,11 @@ fn run_release(action: ReleaseAction) -> Result<(), String> {
                 registry,
             );
             println!();
-            qtcloud_devops_cli::release::status(&rp);
+            qtcloud_devops_cli::release::status_with(&rp, false);
             result.map_err(|e| format!("{}", e))
         }
-        ReleaseAction::Status => {
-            qtcloud_devops_cli::release::status(&repo_path());
+        ReleaseAction::Status { remote } => {
+            qtcloud_devops_cli::release::status_with(&repo_path(), remote);
             Ok(())
         }
     }
@@ -1025,9 +1032,9 @@ fn run_deploy(action: DeployAction) -> Result<(), String> {
     }
 }
 
-fn run_release_audit(scope: Option<String>) -> Result<(), String> {
+fn run_release_audit(scope: Option<String>, remote: bool) -> Result<(), String> {
     let rp = repo_path();
-    let all_items = qtcloud_devops_cli::release::audit(&rp, scope.as_deref())?;
+    let all_items = qtcloud_devops_cli::release::audit_with(&rp, scope.as_deref(), remote)?;
     print_audit_results(&all_items)
 }
 

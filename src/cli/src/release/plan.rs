@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::contract;
-use crate::source::changelog::generate_changelog_content;
+use crate::source::changelog::{generate_changelog_content, Changelog};
 
 // ── 类型定义 ──────────────────────────────────────────────────────────
 
@@ -58,14 +58,8 @@ pub fn build_plan(
     let lockfile_needs_update = !config_updates.is_empty() && scope_dir.join("Cargo.toml").exists();
 
     // 计算 CHANGELOG 新内容（只读）
-    let changelog_content = match generate_changelog_content(repo_path, &scope_dir, version) {
-        Ok(c) => c,
-        Err(e) => {
-            // LLM 不可用时不阻断流程，用户可手动维护 CHANGELOG
-            eprintln!("⚠ 生成 CHANGELOG 失败: {} （发布继续，请手动维护）", e);
-            None
-        }
-    };
+    let source = crate::contract::load(repo_path).sources.release.source_type;
+    let changelog_content = compute_changelog_content(repo_path, &scope_dir, version, source);
 
     Ok(ReleasePlan {
         version: version.to_string(),
@@ -77,6 +71,63 @@ pub fn build_plan(
         changelog_content,
         lockfile_needs_update,
     })
+}
+
+/// 计算 CHANGELOG 版本段内容：
+/// - 本地 CHANGELOG 已有非空版本段 → `None`（无需更新）；
+/// - 本地 `## Unreleased` 有手写内容 → 直接采用；
+/// - 本地缺版本段时优先取 provider 账本（revision notes，或 plan 按 category 分组）；
+/// - 最后回退原有 git log + LLM 生成。
+fn compute_changelog_content(
+    repo_path: &Path,
+    scope_dir: &Path,
+    version: &str,
+    source: crate::contract::ReleaseSourceType,
+) -> Option<String> {
+    if local_version_notes(scope_dir, version).is_some() {
+        return None;
+    }
+    if let Some(body) = crate::source::changelog::unreleased_content(scope_dir) {
+        return Some(body);
+    }
+    if let Some(notes) = ledger_notes_for_version(repo_path, version, source) {
+        return Some(notes);
+    }
+    match generate_changelog_content(repo_path, scope_dir, version) {
+        Ok(c) => c,
+        Err(e) => {
+            // LLM 不可用时不阻断流程，用户可手动维护 CHANGELOG
+            eprintln!("⚠ 生成 CHANGELOG 失败: {} （发布继续，请手动维护）", e);
+            None
+        }
+    }
+}
+
+fn local_version_notes(scope_dir: &Path, version: &str) -> Option<String> {
+    let changelog_path = scope_dir.join("CHANGELOG.md");
+    let cl = Changelog::from_path(&changelog_path).ok()?;
+    let ver = contract::normalize_version(version);
+    cl.release_notes(&ver)
+        .map(|s| s.to_string())
+        .filter(|s| !s.trim().is_empty())
+}
+
+/// 从 provider 账本派生版本段正文（仅在有 provider 配置，或事实源为 release 时尝试）。
+fn ledger_notes_for_version(
+    repo_path: &Path,
+    version: &str,
+    source: crate::contract::ReleaseSourceType,
+) -> Option<String> {
+    let client = if source == crate::contract::ReleaseSourceType::Release {
+        Some(crate::provider::ProviderClient::from_env())
+    } else {
+        crate::provider::ProviderClient::from_env_if_configured()
+    }?;
+    let repo = crate::plan::resolve_repo(None, repo_path);
+    let scope = super::scope_name_of(version);
+    let bare = super::provider_bare_version(version);
+    let ledger = super::remote::fetch_ledger(&client, &repo, &scope, &bare).ok()?;
+    super::remote::notes_from_ledger(&ledger)
 }
 
 /// 只读地计算配置文件版本更新内容。有变更才返回。
@@ -281,6 +332,37 @@ pub fn print_plan(plan: &ReleasePlan) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_compute_changelog_content_prefers_local_notes() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("CHANGELOG.md"), "## [1.0.0]\n\ncontent\n").unwrap();
+        let content = compute_changelog_content(
+            d.path(),
+            d.path(),
+            "v1.0.0",
+            contract::ReleaseSourceType::Tag,
+        );
+        assert!(content.is_none());
+    }
+
+    #[test]
+    fn test_compute_changelog_content_uses_unreleased_body() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("CHANGELOG.md"),
+            "# CHANGELOG\n\n## Unreleased\n\n### Fixed\n- 手写\n",
+        )
+        .unwrap();
+        let content = compute_changelog_content(
+            d.path(),
+            d.path(),
+            "v1.0.0",
+            contract::ReleaseSourceType::Tag,
+        )
+        .unwrap();
+        assert!(content.contains("手写"));
+    }
 
     #[test]
     fn test_update_version_in_content_toml() {

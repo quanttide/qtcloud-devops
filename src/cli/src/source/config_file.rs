@@ -524,6 +524,113 @@ fn collect_gomod_dependencies(content: &str, deps: &mut BTreeSet<String>) {
     }
 }
 
+// ═══════════════════════════════════════════════════════════════════════
+// 包元数据完整性检查
+// ═══════════════════════════════════════════════════════════════════════
+
+/// 一个 scope 的包元数据检查结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageMetadata {
+    /// 清单文件名（如 `Cargo.toml`）。
+    pub manifest: &'static str,
+    /// 该语言必需的字段名。
+    pub required: Vec<&'static str>,
+    /// 缺失的字段名（按 `required` 顺序）。
+    pub missing: Vec<&'static str>,
+}
+
+/// 按语言检查包元数据完整性：Rust（Cargo.toml）要求 `description` / `license` /
+/// `repository`；Python（pyproject.toml）要求 `description` / `readme`；
+/// Dart（pubspec.yaml）要求 `description` / `homepage`。
+///
+/// 返回 `None` 表示目录下没有上述任一清单文件（无受支持语言，调用方应跳过检查）。
+pub fn check_package_metadata(dir: &Path) -> Option<PackageMetadata> {
+    if let Ok(content) = std::fs::read_to_string(dir.join("Cargo.toml")) {
+        let required = vec!["description", "license", "repository"];
+        let missing = required
+            .iter()
+            .copied()
+            .filter(|key| !has_cargo_package_key(&content, key))
+            .collect();
+        return Some(PackageMetadata {
+            manifest: "Cargo.toml",
+            required,
+            missing,
+        });
+    }
+    if let Ok(content) = std::fs::read_to_string(dir.join("pyproject.toml")) {
+        let required = vec!["description", "readme"];
+        let missing = required
+            .iter()
+            .copied()
+            .filter(|key| {
+                extract_section_key(&content, "[project]", key).is_none()
+                    && extract_section_key(&content, "[tool.poetry]", key).is_none()
+            })
+            .collect();
+        return Some(PackageMetadata {
+            manifest: "pyproject.toml",
+            required,
+            missing,
+        });
+    }
+    if let Ok(content) = std::fs::read_to_string(dir.join("pubspec.yaml")) {
+        let required = vec!["description", "homepage"];
+        let missing = required
+            .iter()
+            .copied()
+            .filter(|key| !has_yaml_top_level_key(&content, key))
+            .collect();
+        return Some(PackageMetadata {
+            manifest: "pubspec.yaml",
+            required,
+            missing,
+        });
+    }
+    None
+}
+
+/// Cargo `[package]` 字段是否存在（支持 `key = "..."` 与 `key.workspace = true`）。
+fn has_cargo_package_key(content: &str, key: &str) -> bool {
+    if extract_section_key(content, "[package]", key).is_some() {
+        return true;
+    }
+    let workspace_key = format!("{}.workspace", key);
+    let mut in_section = false;
+    for line in content.lines() {
+        let t = line.trim();
+        if t.starts_with('[') {
+            in_section = t == "[package]";
+            continue;
+        }
+        if in_section && t.starts_with(&workspace_key) && t.contains("true") {
+            return true;
+        }
+    }
+    false
+}
+
+/// YAML 顶层 key 是否存在且值非空。
+fn has_yaml_top_level_key(content: &str, key: &str) -> bool {
+    let prefix = format!("{}:", key);
+    for line in content.lines() {
+        if line.trim_start().len() != line.len() {
+            continue;
+        }
+        let trimmed = line.trim_start();
+        if trimmed.starts_with('#') {
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix(&prefix) {
+            let value = rest.trim();
+            if !value.is_empty() && !value.starts_with('#') {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -804,5 +911,72 @@ mod tests {
             deps,
             vec!["github.com/a/b".to_string(), "github.com/c/d".to_string()]
         );
+    }
+
+    // ── 包元数据完整性检查 ──────────────────────────────────
+
+    #[test]
+    fn test_check_package_metadata_cargo_complete() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("Cargo.toml"),
+            "[package]\nname = \"x\"\ndescription = \"d\"\nlicense = \"MIT\"\nrepository = \"https://example.com/r\"\n",
+        )
+        .unwrap();
+        let meta = check_package_metadata(d.path()).unwrap();
+        assert_eq!(meta.manifest, "Cargo.toml");
+        assert!(meta.missing.is_empty());
+    }
+
+    #[test]
+    fn test_check_package_metadata_cargo_missing_and_workspace_license() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("Cargo.toml"),
+            "[package]\nname = \"x\"\nlicense.workspace = true\n",
+        )
+        .unwrap();
+        let meta = check_package_metadata(d.path()).unwrap();
+        assert_eq!(meta.missing, vec!["description", "repository"]);
+    }
+
+    #[test]
+    fn test_check_package_metadata_python() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("pyproject.toml"),
+            "[project]\nname = \"x\"\ndescription = \"d\"\n",
+        )
+        .unwrap();
+        let meta = check_package_metadata(d.path()).unwrap();
+        assert_eq!(meta.manifest, "pyproject.toml");
+        assert_eq!(meta.missing, vec!["readme"]);
+    }
+
+    #[test]
+    fn test_check_package_metadata_dart() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("pubspec.yaml"),
+            "name: demo\ndescription: demo app\nhomepage: https://example.com\n",
+        )
+        .unwrap();
+        let meta = check_package_metadata(d.path()).unwrap();
+        assert_eq!(meta.manifest, "pubspec.yaml");
+        assert!(meta.missing.is_empty());
+
+        std::fs::write(
+            d.path().join("pubspec.yaml"),
+            "name: demo\ndescription: demo app\n",
+        )
+        .unwrap();
+        let meta = check_package_metadata(d.path()).unwrap();
+        assert_eq!(meta.missing, vec!["homepage"]);
+    }
+
+    #[test]
+    fn test_check_package_metadata_none_for_unknown() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(check_package_metadata(d.path()).is_none());
     }
 }

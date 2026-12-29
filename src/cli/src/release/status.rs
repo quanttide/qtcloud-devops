@@ -10,6 +10,9 @@
 
 use std::path::Path;
 
+use crate::contract::ReleaseSourceType;
+use crate::provider::ProviderClient;
+
 pub use crate::stage::release::{ReleaseState, ReleaseStatus};
 
 /// 收集仓库中所有 scope 的发布状态。
@@ -134,6 +137,157 @@ pub fn status_to(writer: &mut impl std::io::Write, repo_path: &Path) -> std::io:
     Ok(())
 }
 
+/// 按契约 `sources.release.type` 选择发布状态正本；`--remote` 可强制读 provider 账本。
+pub fn status_with(repo_path: &Path, force_remote: bool) {
+    if force_remote || super::release_source_type(repo_path) == ReleaseSourceType::Release {
+        let client = ProviderClient::from_env();
+        let rows = collect_remote_states(repo_path, &client);
+        let mut stdout = std::io::stdout();
+        render_remote_status_to(&mut stdout, &rows).ok();
+    } else {
+        status(repo_path);
+    }
+}
+
+/// 远程账本发布状态行。
+#[derive(Debug, Clone)]
+pub struct RemoteReleaseState {
+    pub scope: String,
+    pub version: String,
+    pub ledger: Option<super::remote::Ledger>,
+    pub error: Option<String>,
+}
+
+/// 收集各 scope 当前版本在 provider 账本中的状态。
+///
+/// 版本取本地最新 tag（优先）或配置文件中声明的版本，再换算为 provider 裸版本。
+pub(crate) fn collect_remote_states(
+    repo_path: &Path,
+    client: &ProviderClient,
+) -> Vec<RemoteReleaseState> {
+    let scopes_map = super::load_scopes_map(repo_path);
+    let latest_tags: std::collections::HashMap<String, String> =
+        super::get_latest_tags_by_scope(repo_path)
+            .into_iter()
+            .collect();
+    let repo = crate::plan::resolve_repo(None, repo_path);
+
+    let mut names: Vec<String> = scopes_map.keys().cloned().collect();
+    names.sort();
+
+    names
+        .into_iter()
+        .map(|scope| {
+            let dir = scopes_map.get(&scope).cloned().unwrap_or_default();
+            let scope_dir = if dir.is_empty() || dir == "." {
+                repo_path.to_path_buf()
+            } else {
+                repo_path.join(&dir)
+            };
+            let raw_version = latest_tags.get(&scope).cloned().or_else(|| {
+                crate::source::config_file::read_config_versions(&scope_dir)
+                    .into_iter()
+                    .find_map(|(_, v)| v)
+            });
+            let version = match raw_version {
+                Some(v) => super::provider_bare_version(&v),
+                None => {
+                    return RemoteReleaseState {
+                        scope,
+                        version: "(无)".into(),
+                        ledger: None,
+                        error: Some("无本地 tag 且配置未声明版本".into()),
+                    };
+                }
+            };
+            match super::remote::fetch_ledger(client, &repo, &scope, &version) {
+                Ok(ledger) => RemoteReleaseState {
+                    scope,
+                    version,
+                    ledger: Some(ledger),
+                    error: None,
+                },
+                Err(e) => RemoteReleaseState {
+                    scope,
+                    version,
+                    ledger: None,
+                    error: Some(format!("{}", e)),
+                },
+            }
+        })
+        .collect()
+}
+
+/// 向 writer 渲染远程账本发布状态。
+pub(crate) fn render_remote_status_to(
+    writer: &mut impl std::io::Write,
+    rows: &[RemoteReleaseState],
+) -> std::io::Result<()> {
+    writeln!(writer, "发布状态（provider 账本）")?;
+    writeln!(writer, "{}", "─".repeat(40))?;
+
+    for row in rows {
+        writeln!(writer, "  [{}] {}", row.scope, row.version)?;
+        if let Some(err) = &row.error {
+            writeln!(writer, "    错误:         {}", err)?;
+            continue;
+        }
+        let ledger = match &row.ledger {
+            Some(l) => l,
+            None => continue,
+        };
+        let release_status = ledger
+            .release
+            .as_ref()
+            .map(|r| r.status.as_str())
+            .unwrap_or("—");
+        writeln!(writer, "    发布记录:     {}", release_status)?;
+        if ledger.readiness.ready {
+            writeln!(writer, "    发布就绪:     是")?;
+        } else {
+            let missing = if ledger.readiness.missing.is_empty() {
+                "未知".to_string()
+            } else {
+                ledger.readiness.missing.join(", ")
+            };
+            writeln!(writer, "    发布就绪:     否（缺少 {}）", missing)?;
+        }
+        let progress = ledger
+            .plan
+            .as_ref()
+            .map(|p| {
+                let (done, total) = match &p.progress {
+                    Some(pr) => (pr.done, pr.total),
+                    None => {
+                        let total = p.items.len() as u32;
+                        let done = p.items.iter().filter(|i| i.done).count() as u32;
+                        (done, total)
+                    }
+                };
+                format!("{}/{}", done, total)
+            })
+            .unwrap_or_else(|| "—".to_string());
+        writeln!(writer, "    计划进度:     {}", progress)?;
+        writeln!(
+            writer,
+            "    账本:         plan {} · revision {} · artifact {} · use-case {}",
+            yes_no(ledger.plan.is_some()),
+            yes_no(ledger.revision.is_some()),
+            yes_no(ledger.artifact.is_some()),
+            yes_no(ledger.use_case.is_some()),
+        )?;
+    }
+    Ok(())
+}
+
+fn yes_no(present: bool) -> &'static str {
+    if present {
+        "✓"
+    } else {
+        "✗"
+    }
+}
+
 /// 统计 scope 目录中自指定标签以来的未发布提交数。
 ///
 /// 返回 `Some(n)` 表示成功，`None` 表示 git 命令失败。
@@ -152,6 +306,65 @@ fn count_unreleased_in_dir(repo_path: &Path, tag: &str, scope_dir: &Path) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sample_ledger(ready: bool, missing: Vec<String>) -> super::super::remote::Ledger {
+        super::super::remote::Ledger {
+            repo: "r".into(),
+            scope: "cli".into(),
+            version: "v0.12.0-beta.5".into(),
+            prerelease: true,
+            plan: Some(super::super::remote::LedgerPlan {
+                items: vec![super::super::remote::LedgerPlanItem {
+                    title: "x".into(),
+                    category: "added".into(),
+                    done: true,
+                }],
+                progress: Some(super::super::remote::PlanProgress { done: 1, total: 1 }),
+            }),
+            revision: None,
+            artifact: Some(serde_json::json!({})),
+            use_case: None,
+            release: Some(super::super::remote::ReleaseRecord {
+                status: "staged".into(),
+                ..Default::default()
+            }),
+            readiness: super::super::remote::Readiness { ready, missing },
+        }
+    }
+
+    #[test]
+    fn test_render_remote_status_ready_and_missing() {
+        let rows = vec![RemoteReleaseState {
+            scope: "cli".into(),
+            version: "v0.12.0-beta.5".into(),
+            ledger: Some(sample_ledger(false, vec!["revision".into()])),
+            error: None,
+        }];
+        let mut out = Vec::new();
+        render_remote_status_to(&mut out, &rows).unwrap();
+        let s = String::from_utf8(out).unwrap();
+        assert!(s.contains("发布状态（provider 账本）"));
+        assert!(s.contains("发布记录:     staged"));
+        assert!(s.contains("发布就绪:     否（缺少 revision）"));
+        assert!(s.contains("计划进度:     1/1"));
+        assert!(s.contains("plan ✓"));
+        assert!(s.contains("revision ✗"));
+    }
+
+    #[test]
+    fn test_render_remote_status_error_row() {
+        let rows = vec![RemoteReleaseState {
+            scope: "cli".into(),
+            version: "v1.0.0".into(),
+            ledger: None,
+            error: Some("404".into()),
+        }];
+        let mut out = Vec::new();
+        render_remote_status_to(&mut out, &rows).unwrap();
+        let s = String::from_utf8(out).unwrap();
+        assert!(s.contains("[cli] v1.0.0"));
+        assert!(s.contains("404"));
+    }
 
     #[test]
     fn test_get_latest_tags_semver_v10_greater_than_v9() {

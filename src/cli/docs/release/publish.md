@@ -2,9 +2,9 @@
 
 ## 定位
 
-发布管理：版本检测、CHANGELOG 管理、git tag 创建、GitHub Release 创建。对应 DevOps 生命周期中的 **Release** 阶段。
+发布管理：版本检测、CHANGELOG 管理、发布记录登记、git tag / GitHub Release / CI 触发、发布合规审计。对应 DevOps 生命周期中的 **Release** 阶段。
 
-CLI 只负责编排与调 LLM；CHANGELOG 的结构与落位规则（版本段插入位置、空段回填、`## Unreleased` 搬运、分类标题归整、按路径收提交）在 `src/cli/src/source/changelog/rules.rs`（v0.12.0-beta.3 起内化自 `quanttide-devops` toolkit 0.5，本仓不再依赖 toolkit）。
+发布事实源由契约 `sources.release.type` 决定：`tag`（默认）以 git tag + GitHub Release 为正本；`release` 以 provider 发布记录与版本账本为正本。
 
 ## 命令
 
@@ -13,22 +13,25 @@ qtcloud-devops release publish                       自动检测版本 + 发布
 qtcloud-devops release publish -v cli/v0.10.0-rc.1   指定版本
 qtcloud-devops release publish --dry-run              仅预览不执行
 qtcloud-devops release publish -y                     跳过确认
-qtcloud-devops release publish -f                     强制重新发布
+qtcloud-devops release publish -f                     强制重新发布（tag 事实源）
 qtcloud-devops release publish --registry crates      指定 CI 目标
-qtcloud-devops release status                         查看发布状态
-qtcloud-devops release audit                          发布合规审计（历史 tag/Release/CHANGELOG 对账）
+qtcloud-devops release status                         查看发布状态（按契约事实源）
+qtcloud-devops release status --remote                强制读 provider 账本
+qtcloud-devops release audit                          发布合规审计（按契约事实源）
 qtcloud-devops release audit --scope cli              按 scope 过滤审计
+qtcloud-devops release audit --remote                 强制读 provider /release-audits
 ```
 
 ## 模块架构
 
 ```
 release/
-├── mod.rs         re-exports + 工具函数（tag/gh/release 操作）
-├── publish.rs     发布主流程
-├── audit.rs       发布合规审计（历史 tag/Release/CHANGELOG 对账，环境缺失降级不判红）
+├── mod.rs         re-exports + 工具函数（tag/gh/release 操作、版本/scope 规范化）
+├── publish.rs     发布主流程（按事实源分流、readiness 门禁、provider 登记 + workflow_dispatch）
+├── audit.rs       发布合规审计（本地对账 / 远程 release-audits；含包元数据检查）
+├── status.rs      发布状态查看（本地 / 远程账本）
+├── remote.rs      provider 发布事实源客户端与模型（releases / ledger / release-audits）
 ├── detect.rs      版本自动检测（LLM + fallback heuristic）
-├── status.rs      发布状态查看
 └── (source/changelog.rs — CHANGELOG 生成与校验，位于外层 source 模块)
 ```
 
@@ -40,39 +43,36 @@ release/
 1. 确定版本号
    ├── 有 -v → 校验格式
    └── 无 -v → detect_version() 自动检测
-       ├── 读取 scope 的最新 tag
-       ├── 统计未发布提交数量
-       ├── LLM 决策（quanttide-agent）或 fallback heuristic
-       └── 建议版本号
 
 2. 解析 scope（从版本号提取 scope 名，查契约得到子目录）
 
-3. 更新配置文件版本号
-   ├── Cargo.toml
-   └── pyproject.toml
+3. 构建发布计划
+   ├── 配置文件版本号更新（Cargo.toml / pyproject.toml）
+   ├── CHANGELOG 段落：
+   │   ├── 本地已有非空版本段 → 不更新
+   │   ├── 本地 ## Unreleased 有手写条目 → 直接采用
+   │   ├── 本地缺失 → provider 账本 revision.notes，或 plan 条目按 category 分组生成
+   │   └── 最后回退 git log + LLM
+   └── 校验配置一致性与 CHANGELOG
 
-4. 一致性检查
-   ├── git add 配置文件
+4. release 事实源门禁
+   └── GET .../ledger 校验 readiness（plan 完成 + revision / artifact / use-case）
+       未就绪 → 阻断并列出缺失项
+
+5. 用户确认（除非 -y）
+
+6. 执行公共写操作
+   ├── 写配置文件
    ├── cargo generate-lockfile 同步 Cargo.lock
-   └── 验证所有配置文件版本一致（带构建号的如 pubspec `0.1.0+4` 按同版处理）
+   ├── 写入 CHANGELOG
+   └── git add + commit
 
-5. CHANGELOG 管理
-   ├── 自动生成缺失条目（LLM）
-   ├── 生成范围：本 scope 目录 + 本 scope 最新 tag，不扫全仓、不借别的 scope 当起点
-   ├── 分类标题统一为 `###`，空分类丢弃（`## Added` 会被当成版本段标题，把正文括空）
-   ├── `## Unreleased` 有条目时直接采用为版本正文，发布后清空该段
-   ├── 新版本段插到已有版本段之前，不追加到文件末尾
-   ├── 版本段存在但正文为空：视为待补，重新生成并回填
-   └── 验证 CHANGELOG 包含非空版本记录
-
-6. 用户确认（除非 -y）
-
-7. 执行
-   ├── 校验取出的 Release 正文非空，空则拒绝打 tag
-   ├── git tag {version}
-   ├── git push origin {version}
-   ├── gh release create {version}（带 `-alpha`/`-beta`/`-rc` 后缀时加 `--prerelease`）
-   └── 打印 GitHub Release URL
+7. 按事实源发布
+   ├── tag：创建 tag → 推送 → gh release create（预发布加 --prerelease）
+   └── release：
+       ├── POST /releases 登记 staged（repo / scope / version / notes / reported_by）
+       └── gh workflow run <contract.scopes[].ci_workflow> --repo <owner/repo> -f version=<完整版本>
+           （登记与触发失败仅告警，不阻断）
 ```
 
 ### 版本号格式
@@ -82,67 +82,26 @@ release/
 
 ### 自动版本检测逻辑
 
-1. 从契约读取 scope（或自动检测）
+1. 读取契约 scope（或自动检测）
 2. 获取该 scope 的最新 tag
 3. 统计自最新 tag 以来的 commit 数
-4. 用 `quanttide-agent` LLM 决策版本增量（major/minor/patch/prerelease）
-5. LLM 不可用时用 fallback heuristic（feat → minor, fix → patch, breaking → major）
-6. 预发布版本按 stage 递增（alpha → beta → rc → formal）
+4. LLM 决策版本增量（major/minor/patch/prerelease）
+5. LLM 不可用时用 fallback heuristic
 
 ### force 模式（-f）
 
-清理已存在的 tag 和 GitHub Release 后重新发布：
-
-1. `gh release delete {version}`
-2. `git push --delete origin {version}`
-3. `git tag -d {version}`
-4. 从头执行发布流程
+仅 `tag` 事实源生效：清理已存在的 tag 和 GitHub Release 后重新发布。
 
 ### dry-run 模式
 
-仅预览，不执行任何 git/config 操作：
-
-```
-💡 预览发布: cli/v0.10.0-rc.1
-   将更新 Cargo.toml/pyproject.toml 版本号
-   将更新 CHANGELOG.md
-   将创建 git tag 并推送到远端
-   将创建 GitHub Release
-   使用 -y 跳过确认直接发布
-```
+仅预览，不执行任何 git / config / provider 写操作。
 
 ## release status — 查看发布状态
 
-逐 scope 展示发布状态。调用 `collect_all()` 组合 scope 配置、git 标签、CHANGELOG 检查，产出各 scope 的 `ReleaseState` 快照。
+- 默认（`tag` 正本）：逐 scope 展示本地 tag、未发布提交、CHANGELOG 一致性与发布阶段。
+- `--remote` 或契约 `sources.release.type: release`：按 scope 取当前版本（本地最新 tag，其次配置版本）读 `GET .../ledger`，输出发布记录状态、`readiness`、计划进度、账本四件套。
 
-```
-发布状态
-────────────────────────────────────────
-  [qtcloud-core]
-    状态:         待发布
-    路径:         apps/qtcloud-core
-    最新标签:     v2.1.0
-    未发布提交:   3
-    变更日志:     CHANGELOG.md
-    版本一致:     是
-
-  [root]
-    状态:         已是最新
-    路径:         .
-    最新标签:     v5.0.0
-    未发布提交:   0
-    变更日志:     CHANGELOG.md
-    版本一致:     是
-
-  [studio]
-    状态:         未发布
-    路径:         apps/studio
-    最新标签:     (无)
-    未发布提交:   0
-    变更日志:     CHANGELOG.md
-```
-
-### `ReleaseStatus` 枚举
+### `ReleaseStatus` 枚举（本地视图）
 
 | 变体 | 标签 | 含义 |
 |------|------|------|
@@ -152,28 +111,15 @@ release/
 | `Inconsistent` | 版本冲突 | CHANGELOG 中缺失对应版本条目 |
 | `Unknown` | 状态未知 | git 命令失败 |
 
-### 状态判定逻辑
+## release audit — 发布合规审计
 
-```
-有 tag → CHANGELOG 版本缺失 → Inconsistent
-       └── 有新提交 → Pending
-           └── 无新提交 → Latest
-无 tag → Unreleased
-```
+- 本地（`tag` 正本）：版本格式、Release 对账（`gh` 可选）、tag ↔ CHANGELOG、Release body、配置版本、包元数据完整性。
+- 包元数据完整性按语言检查：Rust（`Cargo.toml`：`description` / `license` / `repository`）、Python（`pyproject.toml`：`description` / `readme`）、Dart（`pubspec.yaml`：`description` / `homepage`）。
+- 远程（`release` 正本或 `--remote`）：读 `GET /release-audits?repo=&scope=`，逐条展示七项检查（`plan` / `revision` / `artifact` / `use_case` / `audit_test` / `audit_build` / `release_status`）。
 
 ## 公共 API
 
 ```rust
-// publish
-pub fn publish(
-    version: Option<&str>,     // None = auto-detect
-    repo_path: &Path,
-    yes: bool,                  // 跳过确认
-    force: bool,               // 强制重新发布
-    dry_run: bool,
-    registry: Option<PublishTarget>,
-) -> Result<(), Box<dyn std::error::Error>>
-
 // publish
 pub fn publish(
     version: Option<&str>,
@@ -187,47 +133,24 @@ pub fn publish(
 // audit
 pub fn audit(repo_path: &Path, scope_filter: Option<&str>)
     -> Result<Vec<(String, Vec<AuditItem>)>, String>
-pub struct AuditItem {
-    pub name: &'static str,
-    pub passed: bool,
-    pub detail: String,
-    pub warn: bool,
-}
-
-// detect
-pub fn detect_version(repo_path: &Path) -> Result<DetectResult, DetectError>
-pub struct DetectResult { pub version: String }
-pub enum DetectError {
-    Git(String), Llm(String), Version(String), Other(String),
-}
+pub fn audit_with(repo_path: &Path, scope_filter: Option<&str>, force_remote: bool)
+    -> Result<Vec<(String, Vec<AuditItem>)>, String>
 
 // status
 pub fn status(repo_path: &Path)
+pub fn status_with(repo_path: &Path, force_remote: bool)
 pub fn collect_all(repo_path: &Path) -> Vec<ReleaseState>
-pub use crate::stage::release::{ReleaseState, ReleaseStatus}
-
-// changelog (位于 crate::source::changelog)
-pub fn ensure_changelog(repo_path: &Path, scope_dir: &Path, version: &str)
-    -> Result<Option<String>, ChangelogError>
 
 // mod.rs 公共函数
 pub fn validate_version(version: &str) -> bool
 pub fn normalize_version(version: &str) -> String
+pub fn scope_name_of(version: &str) -> String
+pub fn provider_bare_version(version: &str) -> String
+pub fn provider_release_version(version: &str) -> String
 pub fn precheck_version_changelog(version: &str, changelog_path: &Path) -> Vec<String>
 pub fn extract_notes(version: &str, changelog_path: &Path) -> Option<String>
-pub fn confirm_release(version: &str, yes: bool) -> bool
-pub fn create_tag(version: &str, repo_path: &Path) -> bool
-pub fn push_tag(version: &str, repo_path: &Path) -> Result<(), String>
-pub fn create_release(version: &str, notes: &str, repo: &str) -> bool
-pub fn delete_local_tag(version: &str, repo_path: &Path) -> bool
-pub fn delete_remote_tag(version: &str, repo_path: &Path) -> bool
-pub fn delete_release(version: &str, repo: &str) -> bool
-pub fn rollback_tag(version: &str, repo_path: &Path)
 pub fn get_remote_repo(repo_path: &Path) -> Option<String>
-pub fn parse_github_repo(url: &str) -> Option<String>
 pub fn load_scopes_map(repo_path: &Path) -> HashMap<String, String>
 pub fn get_latest_tags_by_scope(repo_path: &Path) -> Vec<(String, String)>
 pub fn resolve_scope_dir(version: &str, repo_path: &Path) -> PathBuf
-
-pub enum PublishTarget { Crates, PyPI, PubDev }
 ```

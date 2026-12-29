@@ -3,13 +3,19 @@ on:
   push:
     tags:
       - 'cli/*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '完整版本标签（如 cli/v0.12.0-beta.5）'
+        required: true
+        type: string
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   check:
-    if: startsWith(github.ref, 'refs/tags/cli/')
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/cli/')
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -20,9 +26,13 @@ jobs:
       - uses: actions/checkout@v5
       - name: extract version from tag
         id: version
-        run: echo "value=${GITHUB_REF_NAME#cli/}" >> $GITHUB_OUTPUT
+        env:
+          RELEASE_REF: ${{ inputs.version || github.ref_name }}
+        run: echo "value=${RELEASE_REF#cli/}" >> $GITHUB_OUTPUT
       - name: validate version
-        run: ./scripts/validate-version.sh "${{ github.ref_name }}"
+        env:
+          RELEASE_REF: ${{ inputs.version || github.ref_name }}
+        run: ./scripts/validate-version.sh "$RELEASE_REF"
       - name: validate changelog
         run: |
           VERSION="${{ steps.version.outputs.value }}"

@@ -11,12 +11,14 @@
 //! 分级：违规（fail）影响退出码；警告（warn，如预发布登记不全）只提示；
 //! 环境缺失（无 remote、gh 不可用）降级为跳过（skip），不判红。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::source::changelog::Changelog;
 
 use crate::contract;
+use crate::contract::ReleaseSourceType;
+use crate::provider::ProviderClient;
 
 /// 审计结果项。
 #[derive(Debug)]
@@ -117,6 +119,7 @@ struct ScopeFacts {
     changelog: Option<Changelog>,
     changelog_error: Option<String>,
     config_versions: Vec<(String, Option<String>)>,
+    package_metadata: Option<crate::source::config_file::PackageMetadata>,
 }
 
 impl ScopeFacts {
@@ -142,6 +145,7 @@ impl ScopeFacts {
             changelog,
             changelog_error,
             config_versions: contract::read_config_versions(dir),
+            package_metadata: crate::source::config_file::check_package_metadata(dir),
         }
     }
 }
@@ -158,10 +162,30 @@ fn scope_of(name: &str) -> String {
 // 入口
 // ═══════════════════════════════════════════════════════════════════════
 
-/// 发布审计：遍历历史发布事实，逐条对照契约判违规。
+/// 发布审计：遍历历史发布事实，逐条对照契约判违规（本地 tag / GitHub Release 正本）。
 ///
 /// 返回按 scope 分组的结果；`Err` 仅当 `scope_filter` 指向不存在的 scope。
 pub fn audit(
+    repo_path: &Path,
+    scope_filter: Option<&str>,
+) -> Result<Vec<(String, Vec<AuditItem>)>, String> {
+    audit_local(repo_path, scope_filter)
+}
+
+/// 发布审计：按契约 `sources.release.type` 选择正本；`--remote` 可强制读 provider 发布合规审计。
+pub fn audit_with(
+    repo_path: &Path,
+    scope_filter: Option<&str>,
+    force_remote: bool,
+) -> Result<Vec<(String, Vec<AuditItem>)>, String> {
+    if force_remote || super::release_source_type(repo_path) == ReleaseSourceType::Release {
+        audit_remote(repo_path, scope_filter)
+    } else {
+        audit_local(repo_path, scope_filter)
+    }
+}
+
+fn audit_local(
     repo_path: &Path,
     scope_filter: Option<&str>,
 ) -> Result<Vec<(String, Vec<AuditItem>)>, String> {
@@ -208,6 +232,59 @@ pub fn audit(
     }
 
     Ok(results)
+}
+
+/// 远程发布合规审计：读 provider `GET /release-audits`（账本 + 审计报告云视图）。
+fn audit_remote(
+    repo_path: &Path,
+    scope_filter: Option<&str>,
+) -> Result<Vec<(String, Vec<AuditItem>)>, String> {
+    let repo = crate::plan::resolve_repo(None, repo_path);
+    let client = ProviderClient::from_env();
+    let audits = super::remote::fetch_release_audits(&client, &repo, scope_filter)
+        .map_err(|e| format!("读取 provider 发布合规审计失败：{}", e))?;
+    Ok(audits_to_groups(&audits))
+}
+
+fn audit_check_name(name: &str) -> &'static str {
+    match name {
+        "plan" => "plan",
+        "revision" => "revision",
+        "artifact" => "artifact",
+        "use_case" => "use_case",
+        "audit_test" => "audit_test",
+        "audit_build" => "audit_build",
+        "release_status" => "release_status",
+        _ => "provider 检查",
+    }
+}
+
+/// 将 provider 发布合规审计视图转换为 CLI 审计分组（纯函数）。
+fn audits_to_groups(audits: &[super::remote::ReleaseAudit]) -> Vec<(String, Vec<AuditItem>)> {
+    let mut map: BTreeMap<String, Vec<AuditItem>> = BTreeMap::new();
+    for record in audits {
+        let items = map.entry(record.scope.clone()).or_default();
+        if record.checks.is_empty() {
+            items.push(AuditItem::fail(
+                "发布合规",
+                format!(
+                    "{} 无检查项（release_status={}）",
+                    record.version, record.release_status
+                ),
+            ));
+            continue;
+        }
+        for check in &record.checks {
+            let name = audit_check_name(&check.name);
+            let detail = format!("{}（{}）：{}", record.version, check.name, check.detail);
+            if check.passed {
+                items.push(AuditItem::pass(name, detail));
+            } else {
+                items.push(AuditItem::fail(name, detail));
+            }
+        }
+    }
+    map.into_iter().collect()
 }
 
 /// 契约声明的 scope 列表，`root` 恒在。
@@ -535,6 +612,27 @@ fn reconcile(facts: &ScopeFacts, releases: Option<&[ReleaseFact]>) -> Vec<AuditI
         }
     }
 
+    // ── 规则 6：包元数据完整性 ────────────────────────────────
+    match &facts.package_metadata {
+        Some(meta) if meta.missing.is_empty() => items.push(AuditItem::pass(
+            "包元数据",
+            format!(
+                "{} 必需字段齐全（{}）",
+                meta.manifest,
+                meta.required.join(" / ")
+            ),
+        )),
+        Some(meta) => items.push(AuditItem::fail(
+            "包元数据",
+            format!(
+                "{} 缺少必需字段: {}",
+                meta.manifest,
+                meta.missing.join(", ")
+            ),
+        )),
+        None => items.push(AuditItem::skip("包元数据", "无受支持语言的清单文件，跳过")),
+    }
+
     items
 }
 
@@ -545,6 +643,63 @@ fn reconcile(facts: &ScopeFacts, releases: Option<&[ReleaseFact]>) -> Vec<AuditI
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_reconcile_package_metadata_missing_fails() {
+        let mut facts = clean_facts();
+        facts.package_metadata = Some(crate::source::config_file::PackageMetadata {
+            manifest: "Cargo.toml",
+            required: vec!["description", "license", "repository"],
+            missing: vec!["license"],
+        });
+        let items = reconcile(&facts, Some(&clean_releases()));
+        assert!(fails(&items)
+            .iter()
+            .any(|i| i.name == "包元数据" && i.detail.contains("license")));
+    }
+
+    #[test]
+    fn test_reconcile_package_metadata_skipped_when_none() {
+        let mut facts = clean_facts();
+        facts.package_metadata = None;
+        let items = reconcile(&facts, Some(&clean_releases()));
+        assert!(items
+            .iter()
+            .any(|i| i.name == "包元数据" && i.detail.contains("跳过")));
+    }
+
+    #[test]
+    fn test_audits_to_groups() {
+        let audits = vec![super::super::remote::ReleaseAudit {
+            repo: "r".into(),
+            scope: "cli".into(),
+            version: "cli/v1.0.0".into(),
+            prerelease: false,
+            release_status: "published".into(),
+            checks: vec![
+                super::super::remote::AuditCheck {
+                    name: "plan".into(),
+                    passed: true,
+                    detail: "plan 已完成".into(),
+                },
+                super::super::remote::AuditCheck {
+                    name: "audit_test".into(),
+                    passed: false,
+                    detail: "缺失".into(),
+                },
+            ],
+            passed: false,
+        }];
+        let groups = audits_to_groups(&audits);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].0, "cli");
+        let items = &groups[0].1;
+        assert_eq!(items.len(), 2);
+        assert!(items[0].passed);
+        assert_eq!(items[0].name, "plan");
+        assert!(!items[1].passed);
+        assert_eq!(items[1].name, "audit_test");
+    }
 
     fn tag(full: &str) -> TagFact {
         TagFact::new(full)
@@ -566,6 +721,11 @@ mod tests {
             changelog: Changelog::from_str("## [1.0.0]\n\nnotes\n").ok(),
             changelog_error: None,
             config_versions: vec![("Cargo.toml".to_string(), Some("1.0.0".to_string()))],
+            package_metadata: Some(crate::source::config_file::PackageMetadata {
+                manifest: "Cargo.toml",
+                required: vec!["description", "license", "repository"],
+                missing: vec![],
+            }),
         }
     }
 
@@ -791,6 +951,7 @@ mod tests {
             changelog: None,
             changelog_error: None,
             config_versions: vec![],
+            package_metadata: None,
         };
         let items = reconcile(&facts, Some(&[]));
         assert!(fails(&items).is_empty());

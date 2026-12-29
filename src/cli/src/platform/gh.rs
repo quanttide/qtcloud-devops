@@ -106,6 +106,26 @@ pub fn list_releases(repo: &str) -> Option<Vec<ReleaseInfo>> {
     Some(result)
 }
 
+/// 触发 GitHub Actions `workflow_dispatch`，版本号通过 `version` 输入传入。
+pub fn dispatch_workflow(workflow: &str, repo: &str, version: &str) -> Result<(), String> {
+    let out = Command::new("gh")
+        .args([
+            "workflow",
+            "run",
+            workflow,
+            "--repo",
+            repo,
+            "-f",
+            &format!("version={}", version),
+        ])
+        .output();
+    match out {
+        Ok(out) if out.status.success() => Ok(()),
+        Ok(out) => Err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// 删除 GitHub Release（等价于 `gh release delete <version> --yes`）。
 pub fn delete_release(version: &str, repo: &str) -> bool {
     let out = Command::new("gh")
