@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.12.0-beta.7] - 2026-12-29
+
 ### Added
 
 - `plan import`：读取 ROADMAP（`plan import --file <ROADMAP.md|->` 调 `PUT /repos/{repo}/scopes/{scope}/roadmap`）与 TODO（`plan import -v <正式版> --file <TODO.md|->` 调 `PUT .../versions/{version}/todo`）Markdown（DeepSeek 语义解析，需登录）；文本模式打印导入摘要（版本数 / 条目数 / 进度），`--json` 原样输出 `PlanResponse[]`；`--file` 不存在或读取失败本地报错退出 1；401 提示 `auth login`、400 透传版本 / 条目定位（`-v` 预发布版本提示传所属正式版）、`502 llm_error` / `503 llm_unavailable` 提示；写请求不自动重试，504 提示改用直连地址或带 `Idempotency-Key`
