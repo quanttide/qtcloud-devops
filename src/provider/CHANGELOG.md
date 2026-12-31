@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [0.1.1] - 2026-12-31
+
+### Fixed
+
+- 列表接口经网关 504：`quanttide-core-toolkit/packages/go` 升至 `v0.1.0-alpha.7`，OSS 集合 `List` 改为固定 16 并发读取对象（顺序保持、首个错误返回），`versions` / `plans` / `revisions` / `artifacts` / `use-cases` / `deployments` / `dependencies` / `release-audits` 等全集合列表处理耗时从约 2.5s 降到网关 ~1s 截断以内
+
 ## [0.1.0] - 2026-12-29
 
 ### Changed

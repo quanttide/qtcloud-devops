@@ -3,7 +3,7 @@ module github.com/quanttide/qtcloud-devops/provider
 go 1.26.0
 
 require (
-	github.com/quanttide/quanttide-core-toolkit/packages/go v0.1.0-alpha.6
+	github.com/quanttide/quanttide-core-toolkit/packages/go v0.1.0-alpha.7
 	gopkg.in/yaml.v3 v3.0.1
 )
 
